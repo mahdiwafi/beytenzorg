@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
@@ -20,11 +21,12 @@ type Server struct {
 	authSvc   *auth.AccountService
 	eventsSvc *events.Service
 	regSvc    *registration.Service
+	checkSvc  *checkin.Service
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service) *Server {
-	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc}
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service) *Server {
+	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc}
 }
 
 // Handler returns the root HTTP handler.
@@ -50,6 +52,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/events/{id}/register", s.requireAuth(s.handleRegisterForEvent))
 	mux.HandleFunc("GET /api/me/registrations", s.requireAuth(s.handleMyRegistrations))
 	mux.HandleFunc("GET /api/me/registrations/{id}", s.requireAuth(s.handleMyRegistration))
+
+	// R4 bey photo + parts submission (participant uploads photos themselves)
+	mux.HandleFunc("POST /api/registrations/{id}/beys", s.requireAuth(s.handleSubmitBey))
+	mux.HandleFunc("GET /api/registrations/{id}/beys", s.requireAuth(s.handleMyBeys))
+	mux.HandleFunc("DELETE /api/registrations/{id}/beys/{beyID}", s.requireAuth(s.handleDeleteBey))
+	mux.HandleFunc("GET /api/beys/{id}/photo", s.requireAuth(s.handleBeyPhoto))
+
+	// Catalog (public read; admin add — R7)
+	mux.HandleFunc("GET /api/catalog", s.handleListCatalog)
+	mux.HandleFunc("POST /api/admin/parts", s.requireAdmin(s.handleCreatePart))
+
+	// R5 admin confirmation queue + actions
+	mux.HandleFunc("GET /api/admin/events/{id}/registrations", s.requireAdmin(s.handleEventQueue))
+	mux.HandleFunc("GET /api/admin/registrations/{id}", s.requireAdmin(s.handleAdminRegistration))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/confirm", s.requireAdmin(s.handleConfirm))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/retake", s.requireAdmin(s.handleRetake))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/capture", s.requireAdmin(s.handleCapture))
 
 	return withCORS(logRequests(mux))
 }
@@ -416,11 +435,14 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrEmailTaken), errors.Is(err, domain.ErrUsernameTaken),
-		errors.Is(err, domain.ErrSeasonNameTaken), errors.Is(err, domain.ErrAlreadyRegistered):
+		errors.Is(err, domain.ErrSeasonNameTaken), errors.Is(err, domain.ErrAlreadyRegistered),
+		errors.Is(err, domain.ErrPartNameTaken):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):
-		writeError(w, http.StatusUnprocessableEntity, "invalid email, password or username")
-	case errors.Is(err, domain.ErrEventNotOpen):
+		writeError(w, http.StatusUnprocessableEntity, "invalid input")
+	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
+		errors.Is(err, domain.ErrInvalidImage), errors.Is(err, domain.ErrBeyRequired),
+		errors.Is(err, domain.ErrBeyNotEditable):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")

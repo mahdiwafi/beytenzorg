@@ -83,6 +83,25 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    CONSTRAINT uq_reg_event_user UNIQUE (event_id, user_id),
 		    CONSTRAINT uq_reg_proof    UNIQUE (proof_code)
 		);`,
+		`CREATE TABLE IF NOT EXISTS parts (
+		    id         TEXT PRIMARY KEY,
+		    type       TEXT NOT NULL,
+		    name       TEXT NOT NULL,
+		    enabled    BOOLEAN NOT NULL DEFAULT true,
+		    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		    CONSTRAINT uq_part_type_name UNIQUE (type, name)
+		);`,
+		`CREATE TABLE IF NOT EXISTS beys (
+		    id              TEXT PRIMARY KEY,
+		    registration_id TEXT NOT NULL REFERENCES registrations(id),
+		    blade_id        TEXT NOT NULL REFERENCES parts(id),
+		    ratchet_id      TEXT NOT NULL REFERENCES parts(id),
+		    bit_id          TEXT NOT NULL REFERENCES parts(id),
+		    photo           BYTEA NOT NULL,
+		    content_type    TEXT NOT NULL,
+		    source          TEXT NOT NULL,
+		    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
 	}
 	for _, q := range stmts {
 		if _, err := p.pool.Exec(ctx, q); err != nil {
@@ -105,6 +124,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 
 func (p *PostgresStore) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
 	return p.get(ctx, "email = $1", email)
+}
+
+func (p *PostgresStore) GetUserByID(ctx context.Context, id string) (domain.User, error) {
+	return p.get(ctx, "id = $1", id)
 }
 
 func (p *PostgresStore) GetUserByUsername(ctx context.Context, username string) (domain.User, error) {

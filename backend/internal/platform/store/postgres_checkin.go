@@ -1,0 +1,159 @@
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+)
+
+// --- registrations by event (R5 admin queue) ---
+
+func (p *PostgresStore) ListRegistrationsByEvent(ctx context.Context, eventID string) ([]domain.Registration, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+FROM registrations WHERE event_id = $1 ORDER BY created_at`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Registration{}
+	for rows.Next() {
+		r, err := scanRegistration(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// --- catalog (R7 seed; R4 validation) ---
+
+func (p *PostgresStore) CreatePart(ctx context.Context, part domain.BeyPart) error {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO parts (id, type, name, enabled, created_at)
+VALUES ($1, $2, $3, $4, $5)`,
+		part.ID, string(part.Type), part.Name, part.Enabled, part.CreatedAt)
+	if isUniqueViolation(err) {
+		return domain.ErrPartNameTaken
+	}
+	return err
+}
+
+func (p *PostgresStore) UpdatePart(ctx context.Context, part domain.BeyPart) error {
+	tag, err := p.pool.Exec(ctx, `
+UPDATE parts SET enabled = $2 WHERE id = $1`, part.ID, part.Enabled)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (p *PostgresStore) GetPart(ctx context.Context, id string) (domain.BeyPart, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT id, type, name, enabled, created_at FROM parts WHERE id = $1`, id)
+	var pt domain.BeyPart
+	if err := row.Scan(&pt.ID, &pt.Type, &pt.Name, &pt.Enabled, &pt.CreatedAt); err != nil {
+		return domain.BeyPart{}, mapNoRows(err)
+	}
+	return pt, nil
+}
+
+func (p *PostgresStore) ListParts(ctx context.Context) ([]domain.BeyPart, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, type, name, enabled, created_at FROM parts
+ORDER BY type, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.BeyPart{}
+	for rows.Next() {
+		var pt domain.BeyPart
+		if err := rows.Scan(&pt.ID, &pt.Type, &pt.Name, &pt.Enabled, &pt.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, pt)
+	}
+	return out, rows.Err()
+}
+
+// --- beys (R4/R5) ---
+
+func (p *PostgresStore) CreateBey(ctx context.Context, b domain.Bey) (domain.Bey, error) {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO beys (id, registration_id, blade_id, ratchet_id, bit_id, photo, content_type, source, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		b.ID, b.RegistrationID, b.BladeID, b.RatchetID, b.BitID, b.Photo,
+		b.ContentType, string(b.Source), b.CreatedAt)
+	if isFKViolation(err) {
+		return domain.Bey{}, domain.ErrNotFound // registration or part missing
+	}
+	return b, err
+}
+
+func (p *PostgresStore) GetBey(ctx context.Context, id string) (domain.Bey, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT id, registration_id, blade_id, ratchet_id, bit_id, photo, content_type, source, created_at
+FROM beys WHERE id = $1`, id)
+	return scanBey(row)
+}
+
+func (p *PostgresStore) UpdateBey(ctx context.Context, b domain.Bey) error {
+	tag, err := p.pool.Exec(ctx, `
+UPDATE beys SET blade_id = $2, ratchet_id = $3, bit_id = $4, photo = $5, content_type = $6
+WHERE id = $1`,
+		b.ID, b.BladeID, b.RatchetID, b.BitID, b.Photo, b.ContentType)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (p *PostgresStore) DeleteBey(ctx context.Context, id string) error {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM beys WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (p *PostgresStore) ListBeysByRegistration(ctx context.Context, registrationID string) ([]domain.Bey, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, registration_id, blade_id, ratchet_id, bit_id, photo, content_type, source, created_at
+FROM beys WHERE registration_id = $1 ORDER BY created_at`, registrationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Bey{}
+	for rows.Next() {
+		b, err := scanBey(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func scanBey(row pgx.Row) (domain.Bey, error) {
+	var b domain.Bey
+	if err := row.Scan(&b.ID, &b.RegistrationID, &b.BladeID, &b.RatchetID, &b.BitID,
+		&b.Photo, &b.ContentType, &b.Source, &b.CreatedAt); err != nil {
+		return domain.Bey{}, mapNoRows(err)
+	}
+	return b, nil
+}
+

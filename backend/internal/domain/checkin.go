@@ -1,0 +1,56 @@
+package domain
+
+import (
+	"errors"
+	"time"
+)
+
+// PartType is a slot in a Beyblade X combination.
+type PartType string
+
+const (
+	PartTypeBlade   PartType = "blade"
+	PartTypeRatchet PartType = "ratchet"
+	PartTypeBit     PartType = "bit"
+)
+
+// BeyPart is one catalog entry for a Blade, Ratchet or Bit (SPEC R7).
+type BeyPart struct {
+	ID        string
+	Type      PartType
+	Name      string
+	Enabled   bool
+	CreatedAt time.Time
+}
+
+// BeySource records who photographed/recorded the bey (SPEC R5.2: the admin may
+// capture the photo themselves instead of the participant).
+type BeySource string
+
+const (
+	BeySourceParticipant BeySource = "participant"
+	BeySourceAdmin       BeySource = "admin"
+)
+
+// Bey is one verified combination — exactly 1 Blade + 1 Ratchet + 1 Bit — with
+// its photo (SPEC R4.1).
+type Bey struct {
+	ID             string
+	RegistrationID string
+	BladeID        string
+	RatchetID      string
+	BitID          string
+	Photo          []byte
+	ContentType    string
+	Source         BeySource
+	CreatedAt      time.Time
+}
+
+// Sentinel errors for bey submission / check-in confirmation.
+var (
+	ErrPartUnavailable = errors.New("catalog part does not exist or is disabled")
+	ErrPartNameTaken   = errors.New("catalog part name already exists")
+	ErrInvalidImage    = errors.New("photo must be an image (png/jpeg/gif/webp) up to 5 MB")
+	ErrBeyRequired     = errors.New("a bey photo is required before confirming")
+	ErrBeyNotEditable  = errors.New("registration is not in a state that allows bey changes")
+)

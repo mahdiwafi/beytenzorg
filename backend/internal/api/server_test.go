@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
@@ -21,7 +22,8 @@ func newTestServer(t *testing.T) http.Handler {
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc).Handler()
+	checkSvc := checkin.NewService(st)
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc).Handler()
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path, body string, token string) (*httptest.ResponseRecorder, map[string]any) {

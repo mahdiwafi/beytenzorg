@@ -15,6 +15,7 @@ type Store interface {
 	CreateUser(ctx context.Context, u domain.User) error
 	GetUserByEmail(ctx context.Context, email string) (domain.User, error)
 	GetUserByUsername(ctx context.Context, username string) (domain.User, error)
+	GetUserByID(ctx context.Context, id string) (domain.User, error)
 	CountAdmins(ctx context.Context) (int, error)
 	UpdateUser(ctx context.Context, u domain.User) error
 
@@ -34,5 +35,19 @@ type Store interface {
 	GetRegistrationByID(ctx context.Context, id string) (domain.Registration, error)
 	GetRegistrationByEventUser(ctx context.Context, eventID, userID string) (domain.Registration, error)
 	ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error)
+	ListRegistrationsByEvent(ctx context.Context, eventID string) ([]domain.Registration, error) // admin queue (R5)
 	UpdateRegistration(ctx context.Context, r domain.Registration) error
+
+	// Catalog (R7 seed; R4 part validation)
+	CreatePart(ctx context.Context, p domain.BeyPart) error // ErrPartNameTaken when type+name exists
+	UpdatePart(ctx context.Context, p domain.BeyPart) error // enable/disable etc.
+	GetPart(ctx context.Context, id string) (domain.BeyPart, error)
+	ListParts(ctx context.Context) ([]domain.BeyPart, error)
+
+	// Beys (R4/R5)
+	CreateBey(ctx context.Context, b domain.Bey) (domain.Bey, error)
+	GetBey(ctx context.Context, id string) (domain.Bey, error)
+	UpdateBey(ctx context.Context, b domain.Bey) error
+	DeleteBey(ctx context.Context, id string) error
+	ListBeysByRegistration(ctx context.Context, registrationID string) ([]domain.Bey, error)
 }

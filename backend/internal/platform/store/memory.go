@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -23,6 +24,11 @@ type MemoryStore struct {
 	regsByID       map[string]domain.Registration
 	regByEventUser map[string]string // "<eventID>|<userID>" -> registration id
 	proofCodeOwner map[string]string // proof code -> registration id
+
+	partsByID   map[string]domain.BeyPart
+	partByUniq  map[string]string // "<type>|<name>" -> part id
+	beysByID    map[string]domain.Bey
+	beysByRegID map[string][]string // registration id -> bey ids (insertion order)
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -36,6 +42,11 @@ func NewMemoryStore() *MemoryStore {
 		regsByID:       map[string]domain.Registration{},
 		regByEventUser: map[string]string{},
 		proofCodeOwner: map[string]string{},
+
+		partsByID:   map[string]domain.BeyPart{},
+		partByUniq:  map[string]string{},
+		beysByID:    map[string]domain.Bey{},
+		beysByRegID: map[string][]string{},
 	}
 }
 
@@ -70,6 +81,16 @@ func (m *MemoryStore) GetUserByEmail(_ context.Context, email string) (domain.Us
 		return domain.User{}, domain.ErrNotFound
 	}
 	return m.byID[id], nil
+}
+
+func (m *MemoryStore) GetUserByID(_ context.Context, id string) (domain.User, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	u, ok := m.byID[id]
+	if !ok {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return u, nil
 }
 
 func (m *MemoryStore) GetUserByUsername(_ context.Context, username string) (domain.User, error) {
@@ -276,4 +297,163 @@ func (m *MemoryStore) UpdateRegistration(_ context.Context, r domain.Registratio
 
 func regKey(eventID, userID string) string {
 	return fmt.Sprintf("%s|%s", eventID, userID)
+}
+
+// --- registrations by event (R5 admin queue) ---
+
+func (m *MemoryStore) ListRegistrationsByEvent(_ context.Context, eventID string) ([]domain.Registration, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []domain.Registration{}
+	for _, r := range m.regsByID {
+		if r.EventID == eventID {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// --- catalog (R7 seed; R4 validation) ---
+
+func (m *MemoryStore) CreatePart(_ context.Context, p domain.BeyPart) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := partKey(p.Type, p.Name)
+	if _, ok := m.partByUniq[key]; ok {
+		return domain.ErrPartNameTaken
+	}
+	if p.ID == "" {
+		p.ID = newID()
+	}
+	p.CreatedAt = now()
+	m.partsByID[p.ID] = p
+	m.partByUniq[key] = p.ID
+	return nil
+}
+
+func (m *MemoryStore) UpdatePart(_ context.Context, p domain.BeyPart) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.partsByID[p.ID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if old.Name != p.Name {
+		// Renaming would require re-keying the unique index; forbid for MVP.
+		p.Name = old.Name
+	}
+	p.Type = old.Type
+	p.CreatedAt = old.CreatedAt
+	m.partsByID[p.ID] = p
+	return nil
+}
+
+func (m *MemoryStore) GetPart(_ context.Context, id string) (domain.BeyPart, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	p, ok := m.partsByID[id]
+	if !ok {
+		return domain.BeyPart{}, domain.ErrNotFound
+	}
+	return p, nil
+}
+
+func (m *MemoryStore) ListParts(_ context.Context) ([]domain.BeyPart, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]domain.BeyPart, 0, len(m.partsByID))
+	for _, p := range m.partsByID {
+		out = append(out, p)
+	}
+	rank := func(t domain.PartType) int {
+		switch t {
+		case domain.PartTypeBlade:
+			return 0
+		case domain.PartTypeRatchet:
+			return 1
+		default:
+			return 2
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if rank(out[i].Type) != rank(out[j].Type) {
+			return rank(out[i].Type) < rank(out[j].Type)
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
+func partKey(t domain.PartType, name string) string {
+	return fmt.Sprintf("%s|%s", t, name)
+}
+
+// --- beys (R4/R5) ---
+
+func (m *MemoryStore) CreateBey(_ context.Context, b domain.Bey) (domain.Bey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.regsByID[b.RegistrationID]; !ok {
+		return domain.Bey{}, domain.ErrNotFound // registration must exist
+	}
+	if b.ID == "" {
+		b.ID = newID()
+	}
+	b.CreatedAt = now()
+	m.beysByID[b.ID] = b
+	m.beysByRegID[b.RegistrationID] = append(m.beysByRegID[b.RegistrationID], b.ID)
+	return b, nil
+}
+
+func (m *MemoryStore) GetBey(_ context.Context, id string) (domain.Bey, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	b, ok := m.beysByID[id]
+	if !ok {
+		return domain.Bey{}, domain.ErrNotFound
+	}
+	return b, nil
+}
+
+func (m *MemoryStore) UpdateBey(_ context.Context, b domain.Bey) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.beysByID[b.ID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	b.RegistrationID = old.RegistrationID
+	b.Source = old.Source
+	b.CreatedAt = old.CreatedAt
+	m.beysByID[b.ID] = b
+	return nil
+}
+
+func (m *MemoryStore) DeleteBey(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, ok := m.beysByID[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	delete(m.beysByID, id)
+	ids := m.beysByRegID[b.RegistrationID]
+	for i, x := range ids {
+		if x == id {
+			ids = append(ids[:i], ids[i+1:]...)
+			break
+		}
+	}
+	m.beysByRegID[b.RegistrationID] = ids
+	return nil
+}
+
+func (m *MemoryStore) ListBeysByRegistration(_ context.Context, registrationID string) ([]domain.Bey, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []domain.Bey{}
+	for _, id := range m.beysByRegID[registrationID] {
+		out = append(out, m.beysByID[id])
+	}
+	return out, nil
 }

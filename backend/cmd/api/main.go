@@ -10,6 +10,8 @@ import (
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/api"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/catalog"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
@@ -36,11 +38,18 @@ func main() {
 		log.Printf("using in-memory persistence (set DATABASE_URL for postgres)")
 	}
 
+	// Seed the initial Beyblade X catalog (R7.2). Idempotent; never touches
+	// entries an admin has created or disabled.
+	if err := catalog.Seed(ctx, st); err != nil {
+		log.Fatalf("seed catalog: %v", err)
+	}
+
 	issuer := auth.NewTokenIssuer([]byte(secret), 24*time.Hour)
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
-	srv := api.NewServer(authSvc, eventsSvc, regSvc)
+	checkSvc := checkin.NewService(st) // WhatsApp adapter stays mock (D8) until credentials exist
+	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc)
 
 	addr := ":" + port
 	log.Printf("beytenzorg api listening on %s", addr)

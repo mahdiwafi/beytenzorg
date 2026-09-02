@@ -1,6 +1,15 @@
 # Resume here (Azure deployment)
 
-Status: **deployed & verified** — both apps running; register + login work end-to-end through the frontend proxy (201/200). Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
+Status: **deployed & verified** — register + login + R2/R3 (seasons/events/registration/proof lifecycle) work live. **R4+R5 backend complete & unit/API tested** (participant bey photo+parts upload; admin queue/confirm/retake/capture; WhatsApp mock record; catalog seeded). Frontend R4/R5 UI + deploy are the next step. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
+
+## R4/R5 backend summary (commit after 748c0ad/aa8feb5/c40e694)
+- `internal/domain/checkin.go` — `BeyPart`, `Bey`, `BeySource`, errors.
+- `internal/catalog` — seeded Beyblade X parts (Seed is idempotent; main seeds on boot).
+- `internal/checkin` — Service: SubmitBey (→`submitted`), ListOwnBeys/DeleteOwnBey, BeyPhoto (owner/admin only), EventQueue + AdminDetail, Confirm (WhatsApp forward, never blocks), Retake, CaptureBey; Sender interface (Recorder/failSender test doubles; default logs).
+- Store: parts + beys tables (photo `BYTEA`), `GetUserByID`, `ListRegistrationsByEvent` in memory + Postgres.
+- API routes: participant `POST|GET /api/registrations/{id}/beys`, `DELETE .../beys/{beyID}`, `GET /api/beys/{id}/photo`; catalog `GET /api/catalog`, admin `POST /api/admin/parts`; admin `GET /api/admin/events/{id}/registrations`, `GET /api/admin/registrations/{id}`, `POST .../{id}/confirm|retake|capture`.
+- Photos: sniffed magic bytes (png/jpeg/gif/webp ≤5MB), stored in Postgres; proof code shows to participant only once `confirmed`.
+- Admin confirm button does not yet exist in the UI — that's the current build target.
 
 ## What exists in Azure (all ready)
 - Resource group `beytenzorg-rg` (canadacentral)
