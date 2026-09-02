@@ -7,33 +7,53 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 )
 
 // Server holds handlers' dependencies.
 type Server struct {
-	auth *auth.AccountService
+	authSvc   *auth.AccountService
+	eventsSvc *events.Service
+	regSvc    *registration.Service
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService) *Server {
-	return &Server{auth: authSvc}
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service) *Server {
+	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc}
 }
 
 // Handler returns the root HTTP handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+
+	// R1 auth
 	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/google", s.handleGoogleLogin)
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
+
+	// R2 seasons & events
+	mux.HandleFunc("POST /api/seasons", s.requireAdmin(s.handleCreateSeason))
+	mux.HandleFunc("GET /api/seasons", s.handleListSeasons)
+	mux.HandleFunc("POST /api/events", s.requireAdmin(s.handleCreateEvent))
+	mux.HandleFunc("PATCH /api/events/{id}", s.requireAdmin(s.handleUpdateEvent))
+	mux.HandleFunc("GET /api/events", s.handleListEvents)
+
+	// R3 registration + proof
+	mux.HandleFunc("POST /api/events/{id}/register", s.requireAuth(s.handleRegisterForEvent))
+	mux.HandleFunc("GET /api/me/registrations", s.requireAuth(s.handleMyRegistrations))
+	mux.HandleFunc("GET /api/me/registrations/{id}", s.requireAuth(s.handleMyRegistration))
+
 	return withCORS(logRequests(mux))
 }
 
-// --- handlers ---
+// --- R1 handlers ---
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -49,7 +69,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	user, token, err := s.auth.Register(r.Context(), auth.RegisterInput{
+	user, token, err := s.authSvc.Register(r.Context(), auth.RegisterInput{
 		Email: in.Email, Password: in.Password, Username: in.Username,
 	})
 	if err != nil {
@@ -71,7 +91,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	user, token, err := s.auth.LoginWithPassword(r.Context(), in.Email, in.Password)
+	user, token, err := s.authSvc.LoginWithPassword(r.Context(), in.Email, in.Password)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -90,7 +110,7 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	user, token, err := s.auth.LoginWithGoogle(r.Context(), in.Code)
+	user, token, err := s.authSvc.LoginWithGoogle(r.Context(), in.Code)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -111,6 +131,195 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// --- R2 handlers ---
+
+func (s *Server) handleCreateSeason(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name     string    `json:"name"`
+		StartsAt time.Time `json:"starts_at"`
+		EndsAt   time.Time `json:"ends_at"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	sn, err := s.eventsSvc.CreateSeason(r.Context(), events.SeasonInput{
+		Name: in.Name, StartsAt: in.StartsAt, EndsAt: in.EndsAt,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, seasonView(sn))
+}
+
+func (s *Server) handleListSeasons(w http.ResponseWriter, r *http.Request) {
+	seasons, err := s.eventsSvc.ListSeasons(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(seasons))
+	for _, sn := range seasons {
+		out = append(out, seasonView(sn))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"seasons": out})
+}
+
+func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SeasonID     string    `json:"season_id"`
+		Name         string    `json:"name"`
+		Date         time.Time `json:"date"`
+		Location     string    `json:"location"`
+		Notes        string    `json:"notes"`
+		PriceIDR     int64     `json:"price_idr"`
+		Status       string    `json:"status"`
+		IsRated      bool      `json:"is_rated"`
+		ChallongeURL *string   `json:"challonge_url"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ev, err := s.eventsSvc.CreateEvent(r.Context(), events.EventInput{
+		SeasonID: in.SeasonID, Name: in.Name, Date: in.Date, Location: in.Location,
+		Notes: in.Notes, PriceIDR: in.PriceIDR, Status: domain.EventStatus(in.Status),
+		IsRated: &in.IsRated, ChallongeURL: in.ChallongeURL,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, eventView(ev))
+}
+
+func (s *Server) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name         string    `json:"name"`
+		Date         time.Time `json:"date"`
+		Location     string    `json:"location"`
+		Notes        string    `json:"notes"`
+		PriceIDR     int64     `json:"price_idr"`
+		Status       string    `json:"status"`
+		IsRated      *bool     `json:"is_rated"`
+		ChallongeURL *string   `json:"challonge_url"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ev, err := s.eventsSvc.UpdateEvent(r.Context(), r.PathValue("id"), events.EventInput{
+		Name: in.Name, Date: in.Date, Location: in.Location, Notes: in.Notes,
+		PriceIDR: in.PriceIDR, Status: domain.EventStatus(in.Status),
+		IsRated: in.IsRated, ChallongeURL: in.ChallongeURL,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, eventView(ev))
+}
+
+func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
+	seasonID := r.URL.Query().Get("season_id")
+	eventsList, season, err := s.eventsSvc.ListPublicEvents(r.Context(), seasonID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(eventsList))
+	for _, ev := range eventsList {
+		out = append(out, eventView(ev))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"season": seasonView(season),
+		"events": out,
+	})
+}
+
+// --- R3 handlers ---
+
+func (s *Server) handleRegisterForEvent(w http.ResponseWriter, r *http.Request) {
+	reg, err := s.regSvc.Register(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	v, err := s.regSvc.OwnRegistration(r.Context(), reg.UserID, reg.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"registration": registrationView(v),
+		"message":      "registered — awaiting bey photo + admin confirmation",
+	})
+}
+
+func (s *Server) handleMyRegistrations(w http.ResponseWriter, r *http.Request) {
+	views, err := s.regSvc.ListOwn(r.Context(), currentUser(r).Subject)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(views))
+	for _, v := range views {
+		out = append(out, registrationView(v))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"registrations": out})
+}
+
+func (s *Server) handleMyRegistration(w http.ResponseWriter, r *http.Request) {
+	v, err := s.regSvc.OwnRegistration(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationView(v)})
+}
+
+// --- views ---
+
+func seasonView(s domain.Season) map[string]any {
+	return map[string]any{
+		"id": s.ID, "name": s.Name,
+		"starts_at": s.StartsAt, "ends_at": s.EndsAt,
+	}
+}
+
+func eventView(e domain.Event) map[string]any {
+	return map[string]any{
+		"id":            e.ID,
+		"season_id":     e.SeasonID,
+		"season_name":   e.SeasonName,
+		"name":          e.Name,
+		"date":          e.Date,
+		"location":      e.Location,
+		"notes":         e.Notes,
+		"price_idr":     e.PriceIDR,
+		"status":        e.Status,
+		"is_rated":      e.IsRated,
+		"challonge_url": e.ChallongeURL,
+	}
+}
+
+func registrationView(v registration.View) map[string]any {
+	m := map[string]any{
+		"id":         v.Registration.ID,
+		"event":      eventView(v.Event),
+		"status":     v.Registration.Status,
+		"created_at": v.Registration.CreatedAt,
+	}
+	if v.Registration.ConfirmedAt != nil {
+		m["confirmed_at"] = v.Registration.ConfirmedAt
+	}
+	if v.ShowProof {
+		m["proof_code"] = v.Registration.ProofCode
+	}
+	return m
+}
+
 // --- middleware ---
 
 // requireAuth verifies the Bearer token before allowing the handler (AC-R1.3).
@@ -121,13 +330,24 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "missing bearer token")
 			return
 		}
-		claims, err := s.auth.VerifyToken(token)
+		claims, err := s.authSvc.VerifyToken(token)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "invalid or expired token")
 			return
 		}
 		next(w, r.WithContext(withClaims(r.Context(), claims)))
 	}
+}
+
+// requireAdmin restricts a handler to admins (AC-R2.2).
+func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if domain.Role(currentUser(r).Role) != domain.RoleAdmin {
+			writeError(w, http.StatusForbidden, "admin role required")
+			return
+		}
+		next(w, r)
+	})
 }
 
 type ctxKey int
@@ -181,10 +401,13 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, domain.ErrEmailTaken), errors.Is(err, domain.ErrUsernameTaken):
+	case errors.Is(err, domain.ErrEmailTaken), errors.Is(err, domain.ErrUsernameTaken),
+		errors.Is(err, domain.ErrSeasonNameTaken), errors.Is(err, domain.ErrAlreadyRegistered):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):
 		writeError(w, http.StatusUnprocessableEntity, "invalid email, password or username")
+	case errors.Is(err, domain.ErrEventNotOpen):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
 	case errors.Is(err, domain.ErrNotFound):

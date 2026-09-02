@@ -1,0 +1,39 @@
+package domain
+
+import (
+	"errors"
+	"time"
+)
+
+// RegistrationStatus tracks a participant through the check-in flow
+// (see SPEC §6).
+type RegistrationStatus string
+
+const (
+	RegStatusRegistered     RegistrationStatus = "registered"
+	RegStatusSubmitted      RegistrationStatus = "submitted"
+	RegStatusConfirmed      RegistrationStatus = "confirmed"
+	RegStatusAddedToBracket RegistrationStatus = "added_to_bracket"
+	RegStatusCancelled      RegistrationStatus = "cancelled"
+)
+
+// Registration is a participant's sign-up for one event. The proof code is
+// generated at registration time but only surfaced to the participant once the
+// registration is confirmed (SPEC R3.2, §6).
+type Registration struct {
+	ID          string
+	EventID     string
+	UserID      string
+	Status      RegistrationStatus
+	ProofCode   string
+	AdminNote   string
+	CreatedAt   time.Time
+	ConfirmedAt *time.Time
+}
+
+// Sentinel errors for registrations.
+var (
+	ErrAlreadyRegistered = errors.New("already registered for this event")
+	ErrProofHidden       = errors.New("proof code is only visible after confirmation")
+	ErrProofCodeTaken    = errors.New("generated proof code collided")
+)

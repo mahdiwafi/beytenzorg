@@ -9,15 +9,19 @@ import (
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 )
 
 func newTestServer(t *testing.T) http.Handler {
 	t.Helper()
 	st := store.NewMemoryStore()
 	issuer := auth.NewTokenIssuer([]byte("test-secret-32-bytes-minimum!!"), time.Hour)
-	svc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
-	return NewServer(svc).Handler()
+	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
+	eventsSvc := events.NewService(st)
+	regSvc := registration.NewService(st)
+	return NewServer(authSvc, eventsSvc, regSvc).Handler()
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path, body string, token string) (*httptest.ResponseRecorder, map[string]any) {

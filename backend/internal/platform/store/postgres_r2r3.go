@@ -1,0 +1,214 @@
+package store
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+)
+
+// --- seasons (R2) ---
+
+func (p *PostgresStore) CreateSeason(ctx context.Context, s domain.Season) (domain.Season, error) {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO seasons (id, name, starts_at, ends_at, created_at)
+VALUES ($1, $2, $3, $4, $5)`,
+		s.ID, s.Name, s.StartsAt, s.EndsAt, s.CreatedAt)
+	if isUniqueViolation(err) {
+		return domain.Season{}, domain.ErrSeasonNameTaken
+	}
+	return s, err
+}
+
+func (p *PostgresStore) GetSeason(ctx context.Context, id string) (domain.Season, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT id, name, starts_at, ends_at, created_at FROM seasons WHERE id = $1`, id)
+	var s domain.Season
+	if err := row.Scan(&s.ID, &s.Name, &s.StartsAt, &s.EndsAt, &s.CreatedAt); err != nil {
+		return domain.Season{}, mapNoRows(err)
+	}
+	return s, nil
+}
+
+func (p *PostgresStore) ListSeasons(ctx context.Context) ([]domain.Season, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, name, starts_at, ends_at, created_at FROM seasons ORDER BY starts_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Season{}
+	for rows.Next() {
+		var s domain.Season
+		if err := rows.Scan(&s.ID, &s.Name, &s.StartsAt, &s.EndsAt, &s.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// --- events (R2) ---
+
+func (p *PostgresStore) CreateEvent(ctx context.Context, e domain.Event) (domain.Event, error) {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO events (id, season_id, name, date, location, notes, price_idr, status, is_rated, challonge_url, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		e.ID, e.SeasonID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR,
+		string(e.Status), e.IsRated, e.ChallongeURL, e.CreatedAt)
+	if isFKViolation(err) {
+		return domain.Event{}, domain.ErrNotFound // referenced season does not exist
+	}
+	return e, err
+}
+
+func (p *PostgresStore) GetEvent(ctx context.Context, id string) (domain.Event, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
+       e.price_idr, e.status, e.is_rated, e.challonge_url, e.created_at
+FROM events e JOIN seasons s ON s.id = e.season_id
+WHERE e.id = $1`, id)
+	return scanEvent(row)
+}
+
+func (p *PostgresStore) ListEvents(ctx context.Context) ([]domain.Event, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
+       e.price_idr, e.status, e.is_rated, e.challonge_url, e.created_at
+FROM events e JOIN seasons s ON s.id = e.season_id
+ORDER BY e.date`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Event{}
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) UpdateEvent(ctx context.Context, e domain.Event) error {
+	tag, err := p.pool.Exec(ctx, `
+UPDATE events SET name = $2, date = $3, location = $4, notes = $5,
+       price_idr = $6, status = $7, is_rated = $8, challonge_url = $9
+WHERE id = $1`,
+		e.ID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR,
+		string(e.Status), e.IsRated, e.ChallongeURL)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func scanEvent(row pgx.Row) (domain.Event, error) {
+	var e domain.Event
+	var url *string
+	if err := row.Scan(&e.ID, &e.SeasonID, &e.SeasonName, &e.Name, &e.Date, &e.Location,
+		&e.Notes, &e.PriceIDR, &e.Status, &e.IsRated, &url, &e.CreatedAt); err != nil {
+		return domain.Event{}, mapNoRows(err)
+	}
+	e.ChallongeURL = url
+	return e, nil
+}
+
+// --- registrations (R3) ---
+
+func (p *PostgresStore) CreateRegistration(ctx context.Context, r domain.Registration) (domain.Registration, error) {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		r.ID, r.EventID, r.UserID, string(r.Status), r.ProofCode, r.AdminNote,
+		r.CreatedAt, r.ConfirmedAt)
+	if isUniqueViolation(err) {
+		// Either the (event,user) pair or the proof code already exists.
+		if _, dup := p.GetRegistrationByEventUser(ctx, r.EventID, r.UserID); dup == nil {
+			return domain.Registration{}, domain.ErrAlreadyRegistered
+		}
+		return domain.Registration{}, domain.ErrProofCodeTaken
+	}
+	if isFKViolation(err) {
+		return domain.Registration{}, domain.ErrNotFound // event or user missing
+	}
+	return r, err
+}
+
+func (p *PostgresStore) GetRegistrationByID(ctx context.Context, id string) (domain.Registration, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+FROM registrations WHERE id = $1`, id)
+	return scanRegistration(row)
+}
+
+func (p *PostgresStore) GetRegistrationByEventUser(ctx context.Context, eventID, userID string) (domain.Registration, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+FROM registrations WHERE event_id = $1 AND user_id = $2`, eventID, userID)
+	return scanRegistration(row)
+}
+
+func (p *PostgresStore) ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Registration{}
+	for rows.Next() {
+		r, err := scanRegistration(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) UpdateRegistration(ctx context.Context, r domain.Registration) error {
+	tag, err := p.pool.Exec(ctx, `
+UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, confirmed_at = $5
+WHERE id = $1`,
+		r.ID, string(r.Status), r.ProofCode, r.AdminNote, r.ConfirmedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func scanRegistration(row pgx.Row) (domain.Registration, error) {
+	var r domain.Registration
+	if err := row.Scan(&r.ID, &r.EventID, &r.UserID, &r.Status, &r.ProofCode,
+		&r.AdminNote, &r.CreatedAt, &r.ConfirmedAt); err != nil {
+		return domain.Registration{}, mapNoRows(err)
+	}
+	return r, nil
+}
+
+// --- helpers ---
+
+func mapNoRows(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
+func isFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}

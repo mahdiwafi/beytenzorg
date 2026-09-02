@@ -1,0 +1,252 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
+)
+
+// newApp builds a full test server and returns it together with the store so
+// tests can seed confirmation state directly.
+func newApp(t *testing.T) (http.Handler, *store.MemoryStore) {
+	t.Helper()
+	st := store.NewMemoryStore()
+	issuer := auth.NewTokenIssuer([]byte("test-secret-32-bytes-minimum!!"), time.Hour)
+	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
+	eventsSvc := events.NewService(st)
+	regSvc := registration.NewService(st)
+	return NewServer(authSvc, eventsSvc, regSvc).Handler(), st
+}
+
+func registerToken(t *testing.T, h http.Handler, email, username string) string {
+	t.Helper()
+	rec, body := doJSON(t, h, http.MethodPost, "/api/auth/register",
+		`{"email":"`+email+`","password":"password123","username":"`+username+`"}`, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register %s: got %d; body=%v", email, rec.Code, body)
+	}
+	tok, _ := body["token"].(string)
+	if tok == "" {
+		t.Fatal("expected token")
+	}
+	return tok
+}
+
+func ts(t time.Time) string { return t.Format(time.RFC3339) }
+
+func seasonBody(t time.Time) string {
+	start := ts(t.Add(-time.Hour))
+	end := ts(t.Add(200 * 24 * time.Hour))
+	return `{"name":"2026-1","starts_at":"` + start + `","ends_at":"` + end + `"}`
+}
+
+func createSeason(t *testing.T, h http.Handler, adminTok string) string {
+	t.Helper()
+	rec, body := doJSON(t, h, http.MethodPost, "/api/seasons", seasonBody(time.Now()), adminTok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create season: got %d; body=%v", rec.Code, body)
+	}
+	id, _ := body["id"].(string)
+	if id == "" {
+		t.Fatal("season id missing")
+	}
+	return id
+}
+
+func eventBody(seasonID string, status string, url string) string {
+	date := ts(time.Now().Add(48 * time.Hour))
+	cu := "null"
+	if url != "" {
+		cu = `"` + url + `"`
+	}
+	return `{"season_id":"` + seasonID + `","name":"Blaze Cup","date":"` + date +
+		`","location":"Bandung","price_idr":50000,"status":"` + status + `","is_rated":true,"challonge_url":` + cu + `}`
+}
+
+// AC-R2.1: an admin creates a season and an event (price set, Challonge link
+// optional); once open the event shows on the public list.
+func TestAC_R2_1_AdminCreatesSeasonEventAppearsPublic(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	seasonID := createSeason(t, h, admin)
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events",
+		eventBody(seasonID, "open", "https://challonge.com/blaze"), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	evtID, _ := body["id"].(string)
+	if evtID == "" {
+		t.Fatal("event id missing")
+	}
+	if body["challonge_url"] != "https://challonge.com/blaze" {
+		t.Fatalf("challonge_url = %v", body["challonge_url"])
+	}
+
+	// Public list requires no token.
+	rec, list := doJSON(t, h, http.MethodGet, "/api/events", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list events: got %d", rec.Code)
+	}
+	events, _ := list["events"].([]any)
+	found := false
+	for _, e := range events {
+		if m, ok := e.(map[string]any); ok && m["id"] == evtID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("open event not in public list: %v", events)
+	}
+}
+
+// AC-R2.2: non-admins are forbidden from creating/updating seasons or events.
+func TestAC_R2_2_NonAdminForbidden(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	// Player attempts to create a season.
+	rec, _ := doJSON(t, h, http.MethodPost, "/api/seasons", seasonBody(time.Now()), player)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("player create season: got %d, want 403", rec.Code)
+	}
+	// Player attempts to create an event.
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), player)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("player create event: got %d, want 403", rec.Code)
+	}
+	// Player attempts to update an event.
+	evtID := createEventFor(t, h, admin, seasonID)
+	rec, _ = doJSON(t, h, http.MethodPatch, "/api/events/"+evtID, `{"status":"closed"}`, player)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("player update event: got %d, want 403", rec.Code)
+	}
+	// Unauthenticated request is 401, not 403.
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/seasons", seasonBody(time.Now()), "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anon create season: got %d, want 401", rec.Code)
+	}
+}
+
+func createEventFor(t *testing.T, h http.Handler, adminTok, seasonID string) string {
+	t.Helper()
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "draft", ""), adminTok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	id, _ := body["id"].(string)
+	return id
+}
+
+// AC-R2.3 + AC-R3.1 + AC-R3.2: draft events refuse registration; open events
+// accept once; a second registration for the same event is 409.
+func TestAC_R2_3_And_R3_DraftRefused_OpenAccepted_Duplicate409(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	draftID := createEventFor(t, h, admin, seasonID)
+
+	// Draft -> rejected with a reason (AC-R2.3).
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events/"+draftID+"/register", "", player)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("draft register: got %d, want 422; body=%v", rec.Code, body)
+	}
+
+	// Open it, then a participant registers (AC-R3.1).
+	openID := createEventFor(t, h, admin, seasonID)
+	rec, _ = doJSON(t, h, http.MethodPatch, "/api/events/"+openID, `{"status":"open"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("open event: got %d", rec.Code)
+	}
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+openID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register open: got %d; body=%v", rec.Code, regBody)
+	}
+	regMap, _ := regBody["registration"].(map[string]any)
+	if regMap["status"] != string(domain.RegStatusRegistered) {
+		t.Fatalf("status = %v, want registered", regMap["status"])
+	}
+	if _, present := regMap["proof_code"]; present {
+		t.Fatal("proof_code must be hidden right after registering")
+	}
+
+	// Duplicate registration -> 409 (AC-R3.2).
+	rec, body = doJSON(t, h, http.MethodPost, "/api/events/"+openID+"/register", "", player)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate register: got %d, want 409; body=%v", rec.Code, body)
+	}
+}
+
+// AC-R3.3 + AC-R3.4 (HTTP): proof code hidden until confirmed; once the
+// registration is confirmed the participant's proof code is returned.
+func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
+	h, st := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	openID := createEventFor(t, h, admin, seasonID)
+	doJSON(t, h, http.MethodPatch, "/api/events/"+openID, `{"status":"open"}`, admin)
+
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+openID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register: got %d", rec.Code)
+	}
+	regMap := regBody["registration"].(map[string]any)
+	regID := regMap["id"].(string)
+
+	// List + single fetch hide the code before confirmation (AC-R3.3).
+	rec, list := doJSON(t, h, http.MethodGet, "/api/me/registrations", "", player)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: got %d", rec.Code)
+	}
+	regs := list["registrations"].([]any)
+	first := regs[0].(map[string]any)
+	if _, present := first["proof_code"]; present {
+		t.Fatal("list must hide proof_code before confirmation")
+	}
+
+	rec, single := doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("single: got %d", rec.Code)
+	}
+	singleReg := single["registration"].(map[string]any)
+	if _, present := singleReg["proof_code"]; present {
+		t.Fatal("single must hide proof_code before confirmation")
+	}
+
+	// Admin confirms (R5 wires the real HTTP action; here we seed the state).
+	ctx := context.Background()
+	reg, err := st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		t.Fatalf("get reg: %v", err)
+	}
+	now := time.Now().UTC()
+	reg.Status = domain.RegStatusConfirmed
+	reg.ConfirmedAt = &now
+	if err := st.UpdateRegistration(ctx, reg); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+
+	// Now the code is visible (AC-R3.4).
+	rec, single = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("single after confirm: got %d", rec.Code)
+	}
+	singleReg = single["registration"].(map[string]any)
+	code, present := singleReg["proof_code"].(string)
+	if !present || code == "" {
+		t.Fatal("expected proof_code after confirmation")
+	}
+}

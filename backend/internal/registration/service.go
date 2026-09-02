@@ -1,0 +1,142 @@
+// Package registration implements SPEC R3 — registering for an event and the
+// proof code lifecycle. Confirmation (R5) is modelled here so the proof code
+// can be kept hidden until the registration is confirmed.
+package registration
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/id"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+)
+
+// Service contains the registration use-cases of SPEC R3.
+type Service struct {
+	st  store.Store
+	now func() time.Time
+}
+
+func NewService(st store.Store) *Service {
+	return &Service{st: st, now: time.Now}
+}
+
+// View is a registration joined with its event, plus whether the proof code is
+// visible to the participant yet (SPEC R3.2: only after confirmation).
+type View struct {
+	Registration domain.Registration
+	Event        domain.Event
+	ShowProof    bool
+}
+
+// proofChars omits visually ambiguous characters.
+const proofChars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+func newProofCode() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	for i, c := range b {
+		b[i] = proofChars[int(c)%len(proofChars)]
+	}
+	return string(b)
+}
+
+// Register signs the participant up for an open event (AC-R3.1) and refuses
+// duplicates (AC-R3.2) and draft/closed events (AC-R2.3).
+func (s *Service) Register(ctx context.Context, userID, eventID string) (domain.Registration, error) {
+	ev, err := s.st.GetEvent(ctx, eventID)
+	if err != nil {
+		return domain.Registration{}, err
+	}
+	if ev.Status != domain.EventStatusOpen {
+		return domain.Registration{}, domain.ErrEventNotOpen
+	}
+
+	existing, err := s.st.GetRegistrationByEventUser(ctx, eventID, userID)
+	if err == nil {
+		if existing.Status != domain.RegStatusCancelled {
+			return domain.Registration{}, domain.ErrAlreadyRegistered
+		}
+		// A cancelled registration may register again: reactivate the same row.
+		return s.activate(ctx, existing)
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return domain.Registration{}, err
+	}
+
+	base := domain.Registration{
+		ID: id.New(), EventID: eventID, UserID: userID,
+		Status: domain.RegStatusRegistered, CreatedAt: s.now().UTC(),
+	}
+	for i := 0; i < 10; i++ {
+		base.ProofCode = newProofCode()
+		created, err := s.st.CreateRegistration(ctx, base)
+		if err == nil {
+			return created, nil
+		}
+		if !errors.Is(err, domain.ErrProofCodeTaken) {
+			return domain.Registration{}, err
+		}
+	}
+	return domain.Registration{}, domain.ErrInvalidInput
+}
+
+// activate re-issues a new proof code for a previously cancelled registration.
+func (s *Service) activate(ctx context.Context, r domain.Registration) (domain.Registration, error) {
+	for i := 0; i < 10; i++ {
+		r.Status = domain.RegStatusRegistered
+		r.ProofCode = newProofCode()
+		r.AdminNote = ""
+		r.ConfirmedAt = nil
+		if err := s.st.UpdateRegistration(ctx, r); err == nil {
+			return r, nil
+		} else if !errors.Is(err, domain.ErrProofCodeTaken) {
+			return domain.Registration{}, err
+		}
+	}
+	return domain.Registration{}, domain.ErrInvalidInput
+}
+
+// OwnRegistration returns one of the caller's registrations (AC-R3.3/R3.4).
+// Requests for another participant's registration behave as not-found.
+func (s *Service) OwnRegistration(ctx context.Context, userID, regID string) (View, error) {
+	r, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return View{}, err
+	}
+	if r.UserID != userID {
+		return View{}, domain.ErrNotFound
+	}
+	return s.view(ctx, r)
+}
+
+// ListOwn returns all registrations belonging to the participant.
+func (s *Service) ListOwn(ctx context.Context, userID string) ([]View, error) {
+	regs, err := s.st.ListRegistrationsByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]View, 0, len(regs))
+	for _, r := range regs {
+		v, err := s.view(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (s *Service) view(ctx context.Context, r domain.Registration) (View, error) {
+	ev, err := s.st.GetEvent(ctx, r.EventID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return View{}, err
+	}
+	show := r.Status == domain.RegStatusConfirmed || r.Status == domain.RegStatusAddedToBracket
+	return View{Registration: r, Event: ev, ShowProof: show}, nil
+}

@@ -10,7 +10,9 @@ import (
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/api"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 )
 
 func main() {
@@ -35,8 +37,10 @@ func main() {
 	}
 
 	issuer := auth.NewTokenIssuer([]byte(secret), 24*time.Hour)
-	svc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
-	srv := api.NewServer(svc)
+	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
+	eventsSvc := events.NewService(st)
+	regSvc := registration.NewService(st)
+	srv := api.NewServer(authSvc, eventsSvc, regSvc)
 
 	addr := ":" + port
 	log.Printf("beytenzorg api listening on %s", addr)

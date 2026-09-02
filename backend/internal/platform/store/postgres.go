@@ -41,18 +41,53 @@ func NewPostgres(ctx context.Context, url string) (*PostgresStore, error) {
 func (p *PostgresStore) Close() { p.pool.Close() }
 
 func (p *PostgresStore) ensureSchema(ctx context.Context) error {
-	_, err := p.pool.Exec(ctx, `
-CREATE TABLE IF NOT EXISTS users (
-    id            TEXT PRIMARY KEY,
-    email         TEXT NOT NULL UNIQUE,
-    username      TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL DEFAULT '',
-    google_sub    TEXT,
-    role          TEXT NOT NULL,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-);`)
-	if err != nil {
-		return fmt.Errorf("ensure schema: %w", err)
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS users (
+		    id            TEXT PRIMARY KEY,
+		    email         TEXT NOT NULL UNIQUE,
+		    username      TEXT NOT NULL UNIQUE,
+		    password_hash TEXT NOT NULL DEFAULT '',
+		    google_sub    TEXT,
+		    role          TEXT NOT NULL,
+		    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
+		`CREATE TABLE IF NOT EXISTS seasons (
+		    id         TEXT PRIMARY KEY,
+		    name       TEXT NOT NULL UNIQUE,
+		    starts_at  TIMESTAMPTZ NOT NULL,
+		    ends_at    TIMESTAMPTZ NOT NULL,
+		    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
+		`CREATE TABLE IF NOT EXISTS events (
+		    id            TEXT PRIMARY KEY,
+		    season_id     TEXT NOT NULL REFERENCES seasons(id),
+		    name          TEXT NOT NULL,
+		    date          TIMESTAMPTZ NOT NULL,
+		    location      TEXT NOT NULL DEFAULT '',
+		    notes         TEXT NOT NULL DEFAULT '',
+		    price_idr     BIGINT NOT NULL DEFAULT 0,
+		    status        TEXT NOT NULL,
+		    is_rated      BOOLEAN NOT NULL DEFAULT false,
+		    challonge_url TEXT,
+		    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
+		`CREATE TABLE IF NOT EXISTS registrations (
+		    id           TEXT PRIMARY KEY,
+		    event_id     TEXT NOT NULL REFERENCES events(id),
+		    user_id      TEXT NOT NULL REFERENCES users(id),
+		    status       TEXT NOT NULL,
+		    proof_code   TEXT NOT NULL,
+		    admin_note   TEXT NOT NULL DEFAULT '',
+		    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+		    confirmed_at TIMESTAMPTZ,
+		    CONSTRAINT uq_reg_event_user UNIQUE (event_id, user_id),
+		    CONSTRAINT uq_reg_proof    UNIQUE (proof_code)
+		);`,
+	}
+	for _, q := range stmts {
+		if _, err := p.pool.Exec(ctx, q); err != nil {
+			return fmt.Errorf("ensure schema: %w", err)
+		}
 	}
 	return nil
 }
