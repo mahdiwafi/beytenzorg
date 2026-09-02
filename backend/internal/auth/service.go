@@ -46,6 +46,9 @@ func NewAccountService(st store.Store, tokens TokenIssuer, google googleVerifier
 	if cfg.MinPasswordLen == 0 {
 		cfg.MinPasswordLen = 8
 	}
+	if google == nil {
+		google = noopGoogle{}
+	}
 	return &AccountService{st: st, tokens: tokens, google: google, cfg: cfg}
 }
 
@@ -96,7 +99,7 @@ func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain
 	if err := s.st.CreateUser(ctx, u); err != nil {
 		return domain.User{}, "", err
 	}
-	tok, err := s.tokens.Issue(u.ID, u.Email)
+	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
 	return u, tok, err
 }
 
@@ -112,7 +115,7 @@ func (s *AccountService) LoginWithPassword(ctx context.Context, email, password 
 	if u.PasswordHash == "" || !verifyPassword(u.PasswordHash, password) {
 		return domain.User{}, "", domain.ErrWrongPassword
 	}
-	tok, err := s.tokens.Issue(u.ID, u.Email)
+	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
 	return u, tok, err
 }
 
@@ -134,7 +137,7 @@ func (s *AccountService) LoginWithGoogle(ctx context.Context, code string) (doma
 				return domain.User{}, "", err
 			}
 		}
-		tok, err := s.tokens.Issue(existing.ID, existing.Email)
+		tok, err := s.tokens.Issue(existing.ID, existing.Email, existing.Username, existing.Role)
 		return existing, tok, err
 	case errors.Is(err, domain.ErrNotFound):
 		// fall through to create
@@ -165,7 +168,7 @@ func (s *AccountService) LoginWithGoogle(ctx context.Context, code string) (doma
 	if err := s.st.CreateUser(ctx, u); err != nil {
 		return domain.User{}, "", err
 	}
-	tok, err := s.tokens.Issue(u.ID, u.Email)
+	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
 	return u, tok, err
 }
 

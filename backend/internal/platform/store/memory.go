@@ -9,11 +9,11 @@ import (
 
 // MemoryStore is an in-memory Store for tests and single-node dev.
 type MemoryStore struct {
-	mu    sync.RWMutex
-	byID  map[string]domain.User
-	byEm  map[string]string // email -> id
-	byUn  map[string]string // username -> id
-	next  int
+	mu   sync.RWMutex
+	byID map[string]domain.User
+	byEm map[string]string // email -> id
+	byUn map[string]string // username -> id
+	next int
 }
 
 func NewMemoryStore() *MemoryStore {

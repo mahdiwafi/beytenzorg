@@ -9,18 +9,22 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
 
 // Claims are the verified contents of a session token.
 type Claims struct {
 	Subject   string `json:"sub"`
 	Email     string `json:"email"`
+	Username  string `json:"username"`
+	Role      string `json:"role"`
 	ExpiresAt int64  `json:"exp"`
 }
 
 // TokenIssuer mints and verifies session tokens.
 type TokenIssuer interface {
-	Issue(userID, email string) (string, error)
+	Issue(userID, email, username string, role domain.Role) (string, error)
 	Verify(token string) (Claims, error)
 }
 
@@ -45,10 +49,11 @@ func (t *hmacTokenIssuer) sign(header, payload string) []byte {
 	return mac.Sum(nil)
 }
 
-func (t *hmacTokenIssuer) Issue(userID, email string) (string, error) {
+func (t *hmacTokenIssuer) Issue(userID, email, username string, role domain.Role) (string, error) {
 	header := b64([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	payloadJSON, err := json.Marshal(Claims{
-		Subject: userID, Email: email, ExpiresAt: time.Now().Add(t.ttl).Unix(),
+		Subject: userID, Email: email, Username: username, Role: string(role),
+		ExpiresAt: time.Now().Add(t.ttl).Unix(),
 	})
 	if err != nil {
 		return "", err
