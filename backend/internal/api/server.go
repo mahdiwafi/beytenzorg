@@ -44,6 +44,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/events", s.requireAdmin(s.handleCreateEvent))
 	mux.HandleFunc("PATCH /api/events/{id}", s.requireAdmin(s.handleUpdateEvent))
 	mux.HandleFunc("GET /api/events", s.handleListEvents)
+	mux.HandleFunc("GET /api/admin/events", s.requireAdmin(s.handleListAllEvents))
 
 	// R3 registration + proof
 	mux.HandleFunc("POST /api/events/{id}/register", s.requireAuth(s.handleRegisterForEvent))
@@ -239,6 +240,19 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- R3 handlers ---
+
+func (s *Server) handleListAllEvents(w http.ResponseWriter, r *http.Request) {
+	all, err := s.eventsSvc.ListAllEvents(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(all))
+	for _, ev := range all {
+		out = append(out, eventView(ev))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": out})
+}
 
 func (s *Server) handleRegisterForEvent(w http.ResponseWriter, r *http.Request) {
 	reg, err := s.regSvc.Register(r.Context(), currentUser(r).Subject, r.PathValue("id"))

@@ -1,9 +1,59 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { login, me, register, User } from "@/lib/api";
+import {
+  ApiAuthError,
+  createEvent,
+  createSeason,
+  EventView,
+  listAllEvents,
+  listEvents,
+  listSeasons,
+  login,
+  me,
+  myRegistrations,
+  register,
+  registerForEvent,
+  RegistrationView,
+  Season,
+  updateEvent,
+  User,
+} from "@/lib/api";
 
 type Mode = "register" | "login";
+type Tab = "events" | "mine" | "admin";
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: "Draft",
+  open: "Open",
+  closed: "Closed",
+  completed: "Completed",
+  registered: "Registered",
+  submitted: "Photo submitted",
+  confirmed: "Confirmed",
+  added_to_bracket: "In bracket",
+  cancelled: "Cancelled",
+};
+
+const STATUS_COLOR: Record<string, string> = {
+  draft: "#6b7280",
+  open: "#16a34a",
+  closed: "#2563eb",
+  completed: "#9333ea",
+  registered: "#6b7280",
+  submitted: "#d97706",
+  confirmed: "#16a34a",
+  added_to_bracket: "#2563eb",
+  cancelled: "#dc2626",
+};
+
+function fmtDateTime(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function fmtPrice(n: number) {
+  return "Rp " + n.toLocaleString("id-ID");
+}
 
 export default function Home() {
   const [mode, setMode] = useState<Mode>("register");
@@ -12,22 +62,61 @@ export default function Home() {
   const [username, setUsername] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<User | null>(null);
-  const [error, setError] = useState("");
+  const [authError, setAuthError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const [tab, setTab] = useState<Tab>("events");
+  const [events, setEvents] = useState<EventView[]>([]);
+  const [publicSeason, setPublicSeason] = useState<Season | null>(null);
+  const [mine, setMine] = useState<RegistrationView[]>([]);
+  const [seasons, setSeasons] = useState<Season[]>([]);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const t = localStorage.getItem("beytenzorg_token");
-    if (t) {
-      setToken(t);
-      me(t)
-        .then(setAccount)
-        .catch(() => localStorage.removeItem("beytenzorg_token"));
-    }
+    if (!t) return;
+    me(t)
+      .then((u) => {
+        setToken(t);
+        setAccount(u);
+      })
+      .catch(() => localStorage.removeItem("beytenzorg_token"));
   }, []);
 
-  async function submit(e: FormEvent) {
+  // Refresh data whenever a session exists.
+  useEffect(() => {
+    if (!token) return;
+    const t = token;
+    let alive = true;
+    async function load() {
+      try {
+        const pub = await listEvents();
+        if (!alive) return;
+        setEvents(pub.events);
+        setPublicSeason(pub.season);
+        const regs = await myRegistrations(t);
+        if (!alive) return;
+        setMine(regs.registrations);
+      } catch (err) {
+        if (err instanceof ApiAuthError) handleExpired();
+      }
+    }
+    load();
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  function handleExpired() {
+    localStorage.removeItem("beytenzorg_token");
+    setToken(null);
+    setAccount(null);
+    setNotice("Session expired — please sign in again.");
+  }
+
+  async function submitAuth(e: FormEvent) {
     e.preventDefault();
-    setError("");
+    setAuthError("");
     setNotice("");
     try {
       const res =
@@ -39,7 +128,7 @@ export default function Home() {
       setAccount(res.user);
       setNotice(mode === "register" ? "Account created ✓" : "Signed in ✓");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Request failed");
+      setAuthError(err instanceof Error ? err.message : "Request failed");
     }
   }
 
@@ -47,117 +136,514 @@ export default function Home() {
     localStorage.removeItem("beytenzorg_token");
     setToken(null);
     setAccount(null);
+    setUsername("");
+    setEmail("");
+    setPassword("");
   }
 
-  if (account) {
-    return (
-      <main style={styles.card}>
-        <h1 style={styles.h1}>Beytenzorg</h1>
-        <p style={styles.muted}>Signed in as</p>
-        <p style={styles.big}>{account.username}</p>
-        <p style={styles.muted}>
-          {account.email} · role: <strong>{account.role}</strong>
-          {account.role === "admin" && " (first account = admin)"}
-        </p>
-        <p style={styles.notice}>{notice}</p>
-        <button style={styles.button} onClick={logout}>
-          Log out
-        </button>
-      </main>
-    );
+  async function loadSeasons() {
+    if (!token) return;
+    try {
+      const res = await listSeasons(token);
+      setSeasons(res.seasons);
+    } catch (err) {
+      if (err instanceof ApiAuthError) handleExpired();
+      else setNotice(err instanceof Error ? err.message : "Failed to load seasons");
+    }
   }
 
+  async function doRegister(eventId: string) {
+    if (!token) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await registerForEvent(token, eventId);
+      setNotice(res.message);
+      const pub = await listEvents();
+      setEvents(pub.events);
+      const regs = await myRegistrations(token);
+      setMine(regs.registrations);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Registration failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeStatus(eventId: string, status: string) {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await updateEvent(token, eventId, { status: status as EventView["status"] });
+      if (tab === "admin") {
+        await loadAdminEvents();
+      } else {
+        await refreshEvents();
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+
+  if (!account) {
+    return <AuthScreen mode={mode} setMode={setMode} email={email} setEmail={setEmail}
+      password={password} setPassword={setPassword} username={username} setUsername={setUsername}
+      error={authError} notice={notice} onSubmit={submitAuth} />;
+  }
+
+  const isAdmin = account.role === "admin";
+
+  return (
+    <main style={styles.app}>
+      <header style={styles.header}>
+        <div style={styles.brand}>
+          <span style={styles.brandMark}>B</span> Beytenzorg
+        </div>
+        <div style={styles.userBox}>
+          <span style={styles.userName}>
+            {account.username} <em style={styles.roleChip}>{account.role}</em>
+          </span>
+          <button style={styles.linkBtn} onClick={logout}>Log out</button>
+        </div>
+      </header>
+
+      <nav style={styles.tabs}>
+        <TabBtn active={tab === "events"} label="Events" onClick={() => setTab("events")} />
+        <TabBtn active={tab === "mine"} label="My registrations" onClick={() => setTab("mine")} />
+        {isAdmin && <TabBtn active={tab === "admin"} label="Admin" onClick={() => { setTab("admin"); loadSeasons(); }} />}
+      </nav>
+
+      {notice && <p style={styles.notice}>{notice}</p>}
+
+      {tab === "events" && (
+        <EventsPanel
+          season={publicSeason}
+          events={events}
+          mine={mine}
+          busy={busy}
+          onRegister={doRegister}
+          onRefresh={refreshEvents}
+        />
+      )}
+      {tab === "mine" && <MyPanel registrations={mine} />}
+      {isAdmin && tab === "admin" && (
+        <AdminPanel
+          token={token!}
+          seasons={seasons}
+          events={events}
+          onSeasonsChanged={() => { loadSeasons(); refreshEvents(); }}
+          onStatus={changeStatus}
+          onAdminEvents={loadAdminEvents}
+        />
+      )}
+    </main>
+  );
+
+  async function refreshEvents() {
+    try {
+      const pub = await listEvents();
+      setEvents(pub.events);
+      setPublicSeason(pub.season);
+    } catch (err) {
+      if (err instanceof ApiAuthError) handleExpired();
+    }
+  }
+
+  async function loadAdminEvents() {
+    if (!token) return;
+    try {
+      const res = await listAllEvents(token);
+      setEvents(res.events);
+    } catch (err) {
+      if (err instanceof ApiAuthError) handleExpired();
+      else setNotice(err instanceof Error ? err.message : "Failed to load events");
+    }
+  }
+}
+
+/* ---------- auth ---------- */
+
+function AuthScreen(props: {
+  mode: Mode;
+  setMode: (m: Mode) => void;
+  email: string; setEmail: (s: string) => void;
+  password: string; setPassword: (s: string) => void;
+  username: string; setUsername: (s: string) => void;
+  error: string; notice: string; onSubmit: (e: FormEvent) => void;
+}) {
+  const s = props;
   return (
     <main style={styles.card}>
       <h1 style={styles.h1}>Beytenzorg</h1>
-      <p style={styles.muted}>
-        Registration &amp; check-in for the community. (Backend reachable via{" "}
-        <code>/api</code> proxy.)
-      </p>
+      <p style={styles.muted}>Beyblade X registration &amp; check-in</p>
 
-      <div style={styles.tabs}>
-        <button
-          style={mode === "register" ? styles.tabActive : styles.tab}
-          onClick={() => setMode("register")}
-        >
-          Register
-        </button>
-        <button
-          style={mode === "login" ? styles.tabActive : styles.tab}
-          onClick={() => setMode("login")}
-        >
-          Log in
-        </button>
+      <div style={styles.seg}>
+        <button style={s.mode === "register" ? styles.segActive : styles.segBtn}
+          onClick={() => s.setMode("register")}>Register</button>
+        <button style={s.mode === "login" ? styles.segActive : styles.segBtn}
+          onClick={() => s.setMode("login")}>Log in</button>
       </div>
 
-      <form onSubmit={submit} style={styles.form}>
-        {mode === "register" && (
-          <input
-            style={styles.input}
-            placeholder="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
+      <form onSubmit={s.onSubmit} style={styles.form}>
+        {s.mode === "register" && (
+          <input style={styles.input} placeholder="Username (unique)" value={s.username}
+            onChange={(e) => s.setUsername(e.target.value)} required />
         )}
-        <input
-          style={styles.input}
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          style={styles.input}
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-        {error && <p style={styles.error}>{error}</p>}
-        <button style={styles.button} type="submit">
-          {mode === "register" ? "Create account" : "Sign in"}
+        <input style={styles.input} type="email" placeholder="Email" value={s.email}
+          onChange={(e) => s.setEmail(e.target.value)} required />
+        <input style={styles.input} type="password" placeholder="Password (8+ chars)" value={s.password}
+          onChange={(e) => s.setPassword(e.target.value)} required />
+        {s.error && <p style={styles.error}>{s.error}</p>}
+        {s.notice && <p style={styles.notice}>{s.notice}</p>}
+        <button style={styles.primary} type="submit">
+          {s.mode === "register" ? "Create account" : "Sign in"}
         </button>
       </form>
-
-      <p style={styles.muted}>
-        Tip: the very first account automatically becomes an admin.
-      </p>
+      <p style={styles.muted}>Tip: the very first account automatically becomes an admin.</p>
     </main>
   );
 }
 
+/* ---------- events ---------- */
+
+function EventsPanel(props: {
+  season: Season | null;
+  events: EventView[];
+  mine: RegistrationView[];
+  busy: boolean;
+  onRegister: (id: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <section>
+      <div style={styles.panelHead}>
+        <h2 style={styles.h2}>
+          Events {props.season ? <span style={styles.muted}>· {props.season.name}</span> : null}
+        </h2>
+        <button style={styles.ghost} onClick={props.onRefresh}>Refresh</button>
+      </div>
+      {props.events.length === 0 ? (
+        <p style={styles.empty}>No events open yet. Check back soon.</p>
+      ) : (
+        <div style={styles.cardGrid}>
+          {props.events.map((ev) => {
+            const open = ev.status === "open";
+            const mineHere = props.mine.find((r) => r.event.id === ev.id);
+            return (
+              <article key={ev.id} style={styles.eventCard}>
+                <div style={styles.rowBetween}>
+                  <h3 style={styles.cardTitle}>{ev.name}</h3>
+                  <span style={{ ...styles.statusPill, background: STATUS_COLOR[ev.status] }}>{STATUS_LABEL[ev.status]}</span>
+                </div>
+                <p style={styles.muted}>{fmtDateTime(ev.date)}</p>
+                <p style={styles.muted}>
+                  {ev.location || "TBA"}
+                  {ev.is_rated ? " · rated" : " · friendly"}
+                </p>
+                <p style={styles.price}>{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
+                {ev.challonge_url && (
+                  <a style={styles.link} href={ev.challonge_url} target="_blank" rel="noreferrer">Bracket ↗</a>
+                )}
+                <div style={styles.cardFoot}>
+                  {mineHere ? (
+                    <span style={styles.muted}>You are registered · {STATUS_LABEL[mineHere.status]}</span>
+                  ) : open ? (
+                    <button style={styles.primary} disabled={props.busy}
+                      onClick={() => props.onRegister(ev.id)}>Register</button>
+                  ) : (
+                    <span style={styles.muted}>Registration closed</span>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ---------- my registrations ---------- */
+
+function MyPanel(props: { registrations: RegistrationView[] }) {
+  if (props.registrations.length === 0) {
+    return (
+      <section>
+        <h2 style={styles.h2}>My registrations</h2>
+        <p style={styles.empty}>You haven&apos;t registered for any event yet.</p>
+      </section>
+    );
+  }
+  return (
+    <section>
+      <h2 style={styles.h2}>My registrations</h2>
+      <div style={styles.cardGrid}>
+        {props.registrations.map((r) => (
+          <article key={r.id} style={styles.eventCard}>
+            <div style={styles.rowBetween}>
+              <h3 style={styles.cardTitle}>{r.event.name}</h3>
+              <span style={{ ...styles.statusPill, background: STATUS_COLOR[r.status] }}>{STATUS_LABEL[r.status]}</span>
+            </div>
+            <p style={styles.muted}>{fmtDateTime(r.event.date)}</p>
+            {r.proof_code ? (
+              <div style={styles.proofBox}>
+                <div style={styles.muted}>Your proof code</div>
+                <div style={styles.proofCode}>{r.proof_code}</div>
+              </div>
+            ) : (
+              <p style={styles.muted}>Proof code appears after admin confirms your payment &amp; bey.</p>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- admin ---------- */
+
+function AdminPanel(props: {
+  token: string;
+  seasons: Season[];
+  events: EventView[];
+  onSeasonsChanged: () => void;
+  onStatus: (id: string, status: string) => void;
+  onAdminEvents: () => void;
+}) {
+  return (
+    <section>
+      <h2 style={styles.h2}>Admin</h2>
+      <div style={styles.cardGrid}>
+        <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
+        <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
+      </div>
+
+      <h2 style={styles.h2}>All events</h2>
+      <button style={styles.ghost} onClick={props.onAdminEvents}>Load all events</button>
+      <div style={styles.cardGrid}>
+        {props.events.map((ev) => (
+          <article key={ev.id} style={styles.eventCard}>
+            <div style={styles.rowBetween}>
+              <h3 style={styles.cardTitle}>{ev.name}</h3>
+              <span style={{ ...styles.statusPill, background: STATUS_COLOR[ev.status] }}>{STATUS_LABEL[ev.status]}</span>
+            </div>
+            <p style={styles.muted}>{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)}</p>
+            <p style={styles.muted}>Season: {ev.season_name || ev.season_id}</p>
+            <div style={styles.rowWrap}>
+              {["draft", "open", "closed", "completed"].map((st) => (
+                <button key={st} style={styles.miniBtn}
+                  disabled={ev.status === st}
+                  onClick={() => props.onStatus(ev.id, st)}>
+                  {STATUS_LABEL[st]}
+                </button>
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => void }) {
+  const [name, setName] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [err, setErr] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    if (!start || !end || end <= start) { setErr("End date must be after start date"); return; }
+    try {
+      await createSeason(props.token, {
+        name,
+        starts_at: new Date(start + "T00:00:00").toISOString(),
+        ends_at: new Date(end + "T00:00:00").toISOString(),
+      });
+      setName(""); setStart(""); setEnd("");
+      props.onChanged();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Failed to create season");
+    }
+  }
+
+  return (
+    <form style={styles.adminCard} onSubmit={submit}>
+      <h3 style={styles.cardTitle}>New season</h3>
+      <p style={styles.muted}>Existing: {props.seasons.map((s) => s.name).join(", ") || "none"}</p>
+      <input style={styles.input} placeholder="Name e.g. 2026-1" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label style={styles.label}>Start <input style={styles.input} type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
+      <label style={styles.label}>End <input style={styles.input} type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
+      {err && <p style={styles.error}>{err}</p>}
+      <button style={styles.primary} type="submit">Create season</button>
+    </form>
+  );
+}
+
+function EventForm(props: { token: string; seasons: Season[]; onCreated: () => void }) {
+  const [seasonId, setSeasonId] = useState("");
+  const [name, setName] = useState("");
+  const [date, setDate] = useState("");
+  const [location, setLocation] = useState("");
+  const [price, setPrice] = useState("50000");
+  const [status, setStatus] = useState<string>("draft");
+  const [rated, setRated] = useState(true);
+  const [link, setLink] = useState("");
+  const [err, setErr] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    if (!seasonId || !name || !date) { setErr("Season, name and date are required"); return; }
+    try {
+      await createEvent(props.token, {
+        season_id: seasonId,
+        name,
+        date: new Date(date).toISOString(),
+        location,
+        price_idr: Number(price) || 0,
+        status: status as EventView["status"],
+        is_rated: rated,
+        challonge_url: link || null,
+      });
+      setName(""); setDate(""); setLocation(""); setLink(""); setStatus("draft");
+      props.onCreated();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Failed to create event");
+    }
+  }
+
+  return (
+    <form style={styles.adminCard} onSubmit={submit}>
+      <h3 style={styles.cardTitle}>New event</h3>
+      <select style={styles.input} value={seasonId} onChange={(e) => setSeasonId(e.target.value)} required>
+        <option value="">Season…</option>
+        {props.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+      <input style={styles.input} placeholder="Event name" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label style={styles.label}>Date &amp; time
+        <input style={styles.input} type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
+      </label>
+      <input style={styles.input} placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
+      <div style={styles.rowWrap}>
+        <label style={styles.label}>Price (IDR)
+          <input style={styles.input} type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+        </label>
+        <label style={styles.label}>Status
+          <select style={styles.input} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="draft">draft</option>
+            <option value="open">open</option>
+            <option value="closed">closed</option>
+          </select>
+        </label>
+      </div>
+      <label style={styles.check}>
+        <input type="checkbox" checked={rated} onChange={(e) => setRated(e.target.checked)} /> Rated event
+      </label>
+      <input style={styles.input} placeholder="Challonge link (optional)" value={link} onChange={(e) => setLink(e.target.value)} />
+      {err && <p style={styles.error}>{err}</p>}
+      <button style={styles.primary} type="submit">Create event</button>
+    </form>
+  );
+}
+
+/* ---------- primitives ---------- */
+
+function TabBtn(props: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <button style={props.active ? styles.tabActive : styles.tab} onClick={props.onClick}>{props.label}</button>
+  );
+}
+
 const styles: Record<string, React.CSSProperties> = {
-  card: {
-    maxWidth: 420,
-    margin: "8vh auto",
-    padding: 28,
-    border: "1px solid #e5e7eb",
-    borderRadius: 12,
-    fontFamily: "system-ui, sans-serif",
+  app: { maxWidth: 900, margin: "0 auto", padding: 16, fontFamily: "system-ui, sans-serif" },
+  header: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", flexWrap: "wrap", gap: 8 },
+  brand: { fontSize: 20, fontWeight: 800, display: "flex", alignItems: "center", gap: 8 },
+  brandMark: {
+    background: "#2563eb", color: "#fff", width: 28, height: 28, borderRadius: 8,
+    display: "inline-flex", alignItems: "center", justifyContent: "center",
   },
-  h1: { margin: 0 },
-  muted: { color: "#6b7280", fontSize: 14 },
-  big: { fontSize: 22, fontWeight: 700, margin: "4px 0" },
-  tabs: { display: "flex", gap: 8, margin: "16px 0" },
+  userBox: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
+  userName: { fontSize: 14, display: "flex", alignItems: "center", gap: 6 },
+  roleChip: {
+    background: "#2563eb", color: "#fff", fontStyle: "normal", fontSize: 11,
+    padding: "2px 7px", borderRadius: 999, textTransform: "capitalize",
+  },
+  linkBtn: { background: "none", border: "none", color: "#2563eb", cursor: "pointer", fontSize: 14 },
+  tabs: { display: "flex", gap: 6, margin: "12px 0", flexWrap: "wrap" },
   tab: {
-    flex: 1, padding: 8, border: "1px solid #d1d5db", borderRadius: 8,
-    background: "#fff", cursor: "pointer",
+    padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "transparent",
+    color: "inherit", cursor: "pointer", fontSize: 14,
   },
   tabActive: {
+    padding: "8px 14px", borderRadius: 8, border: "1px solid #111827", background: "#111827",
+    color: "#fff", cursor: "pointer", fontSize: 14,
+  },
+  card: {
+    maxWidth: 420, margin: "8vh auto", padding: 28, border: "1px solid #e5e7eb",
+    borderRadius: 12,
+  },
+  h1: { margin: 0, fontSize: 26 },
+  h2: { fontSize: 20, margin: "8px 0" },
+  muted: { color: "#6b7280", fontSize: 13, margin: "2px 0" },
+  seg: { display: "flex", gap: 8, margin: "16px 0" },
+  segBtn: {
+    flex: 1, padding: 8, border: "1px solid #d1d5db", borderRadius: 8,
+    background: "transparent", color: "inherit", cursor: "pointer",
+  },
+  segActive: {
     flex: 1, padding: 8, border: "1px solid #111827", borderRadius: 8,
     background: "#111827", color: "#fff", cursor: "pointer",
   },
   form: { display: "flex", flexDirection: "column", gap: 10 },
   input: {
     padding: 10, border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14,
+    background: "transparent", color: "inherit", width: "100%",
   },
-  button: {
-    padding: 10, borderRadius: 8, border: 0, background: "#2563eb",
-    color: "#fff", fontSize: 14, cursor: "pointer",
+  label: { fontSize: 13, color: "#6b7280", display: "flex", flexDirection: "column", gap: 4, flex: 1 },
+  check: { fontSize: 13, display: "flex", alignItems: "center", gap: 6 },
+  primary: {
+    padding: 10, borderRadius: 8, border: 0, background: "#2563eb", color: "#fff",
+    fontSize: 14, cursor: "pointer",
+  },
+  ghost: {
+    padding: "6px 12px", borderRadius: 8, border: "1px solid #d1d5db",
+    background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13,
+  },
+  miniBtn: {
+    padding: "4px 8px", borderRadius: 6, border: "1px solid #d1d5db",
+    background: "transparent", color: "inherit", cursor: "pointer", fontSize: 12,
   },
   error: { color: "#dc2626", fontSize: 13, margin: 0 },
-  notice: { color: "#16a34a", fontSize: 13 },
+  notice: { color: "#16a34a", fontSize: 13, margin: "6px 0" },
+  panelHead: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
+  cardGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 },
+  eventCard: {
+    border: "1px solid #e5e7eb", borderRadius: 12, padding: 14,
+    display: "flex", flexDirection: "column", gap: 6,
+  },
+  adminCard: {
+    border: "1px solid #e5e7eb", borderRadius: 12, padding: 14,
+    display: "flex", flexDirection: "column", gap: 8,
+  },
+  rowBetween: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 },
+  rowWrap: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" },
+  cardTitle: { fontSize: 16, margin: 0 },
+  statusPill: {
+    color: "#fff", fontSize: 11, padding: "2px 8px", borderRadius: 999,
+    whiteSpace: "nowrap",
+  },
+  price: { fontWeight: 700, fontSize: 15, margin: 0 },
+  link: { color: "#2563eb", fontSize: 13 },
+  cardFoot: { marginTop: "auto", paddingTop: 4 },
+  empty: { color: "#6b7280", fontSize: 14 },
+  proofBox: {
+    border: "1px dashed #16a34a", borderRadius: 10, padding: 10, textAlign: "center",
+    marginTop: 4,
+  },
+  proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: "#16a34a" },
 };

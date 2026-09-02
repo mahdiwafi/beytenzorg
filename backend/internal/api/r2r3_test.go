@@ -250,3 +250,33 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 		t.Fatal("expected proof_code after confirmation")
 	}
 }
+
+// Admin listing shows drafts (which the public list hides); non-admins 403.
+func TestAdminCanListAllEventsIncludingDrafts(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	draftID := createEventFor(t, h, admin, seasonID)
+
+	rec, body := doJSON(t, h, http.MethodGet, "/api/admin/events", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin list: got %d", rec.Code)
+	}
+	events, _ := body["events"].([]any)
+	found := false
+	for _, e := range events {
+		if m, ok := e.(map[string]any); ok && m["id"] == draftID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("draft event missing from admin list")
+	}
+
+	rec, _ = doJSON(t, h, http.MethodGet, "/api/admin/events", "", player)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("player admin list: got %d, want 403", rec.Code)
+	}
+}

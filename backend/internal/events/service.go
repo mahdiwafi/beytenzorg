@@ -142,6 +142,12 @@ func firstNonEmpty[T comparable](a, b T) T {
 	return a
 }
 
+// ListAllEvents returns every event across all seasons (admin view, includes
+// drafts and completed events the public list hides).
+func (s *Service) ListAllEvents(ctx context.Context) ([]domain.Event, error) {
+	return s.st.ListEvents(ctx)
+}
+
 // CurrentSeason returns the season whose window contains now, else the most
 // recent season, else ErrNotFound.
 func (s *Service) CurrentSeason(ctx context.Context) (domain.Season, error) {
