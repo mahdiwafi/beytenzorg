@@ -1,0 +1,233 @@
+# Beytenzorg — Registration, Bey Check-in & Rating System
+
+> Spec-Driven Development · Phase 0 deliverable
+> Status: **Draft for review** · Last updated: 2026-09-02
+
+---
+
+## 1. Purpose
+
+Software for the **Beytenzorg** Beyblade X community that:
+1. Lets participants **register** for events with account/username, provide a **photo + parts ("setup")** of their bey/deck, and get **proof of registration**.
+2. Lets admins **confirm payment (offline/direct) and verify the bey from their own device**, forward the verified photo to a **WhatsApp record**, and add the participant to the **Challonge** bracket (Challonge stays the bracket tool — not replaced).
+3. Pulls finished match results from Challonge and rates each match **chess-style (Elo)** into a **season-only rating** that resets every 4–6 months and is kept **compressed near 1200** (no runaway 1600-vs-900 gaps).
+
+---
+
+## 2. Actors & Roles
+
+| Role | Can do |
+|---|---|
+| **Participant** (any user) | Register/login (**Google SSO or email+password**) with a **unique username**; view events; register for an event; upload bey photo + parts; see proof code once confirmed; view own rating + season history; view leaderboards. |
+| **Admin** | Everything a participant can, **plus**: create/manage seasons and events with **price** and Challonge linkage; review/confirm registrations (mark paid + verify bey from device, request retake, or photograph the bey themselves); run the two-stage tournament flow (add to bracket, create stage 2, seed); trigger **Challonge sync** and rating updates; manage the parts catalog. An admin may also register/participate. |
+
+**First admin bootstrap:** if zero admins exist, the first account to register becomes admin (config flag; optionally `ADMIN_EMAILS` env var). No manual DB edits required — works on Azure.
+
+---
+
+## 3. Domain Glossary
+
+- **Bey** — a Beyblade X combination: exactly **1 Blade + 1 Ratchet + 1 Bit**.
+- **Deck / Setup** — the bey(s) a participant brings to an event; recorded as one or more beys. MVP: parts are picked from the catalog manually; a photo is stored per bey (or per deck) for the later AI phase.
+- **Parts catalog** — reference list of Beyblade X Blades, Ratchets, Bits.
+- **Season** — a 4–6 month competitive window (e.g., `2026-1`). Every player's rating **resets to 1200** at season start. Has its own leaderboard.
+- **Event** — a single tournament day within a season. Runs as a **two-stage Challonge bracket** (see §4 D15).
+- **Stage 1 — Round Robin**: all participants play each other; produces a final standing.
+- **Stage 2 — Double Elimination**: all participants; **upper half** of the RR standing starts in the winners bracket, **lower half** starts directly in the losers bracket.
+- **Calibration** — a player's **first 5 rated matches of a season**; K=40 during this window and the player is hidden from the leaderboard until it is complete.
+- **Proof code** — unique showable code/QR displayed once a registration is confirmed.
+
+---
+
+## 4. Decision Log (agreed)
+
+| # | Decision |
+|---|---|
+| D1 | Frontend: **Next.js (React)** responsive web app — Android, PC, tablet. |
+| D2 | Backend: **Go REST API** — single source of truth. DB: PostgreSQL. |
+| D3 | Deploy: **Azure** free tier via CI/CD. |
+| D4 | Challonge remains the bracket tool; integrate via REST API v2. Sync is **admin-triggered**. |
+| D5 | Event creation: name/date/**price (IDR)**, season, optional Challonge link. If blank → system **auto-creates the Stage 1 (Round Robin) bracket** when the first registration is confirmed. |
+| D6 | Check-in flow is **photo-first**: participant uploads bey photo + parts before admin confirmation; admin verifies from their device (retake or admin-captured photo allowed). |
+| D7 | Admin confirmation = **mark paid (offline/direct) + verify bey** in one action. QRIS deferred (D16). |
+| D8 | Verified bey photo is **forwarded to a WhatsApp record** via an adapter (mock in dev; any working send solution acceptable; real integration later). |
+| D11 | Beyblade **X** format → parts model Blade/Ratchet/Bit. Auth: Google SSO **or** email+password; unique username; first-account admin bootstrap. |
+| D13 | **Rating = season-only.** Resets to **1200** for every player at each season start. No career/absolute rating. Elo with a **compressed curve**: `E = 1/(1+10^((R_opp − R)/250))`. `K = 40` for the first 5 rated matches of the season (calibration), `K = 24` after. One Challonge match = one rated game. Ratings bounded to **[1000, 1400]** so nobody can fall to ~900 or run to ~1600. |
+| D14 | **Season leaderboard:** lists only players with **≥5 rated matches in the current season**, sorted by season rating; others hidden. Profiles show per-season rating entries. |
+| D15 | **Event format = two-stage.** Stage 1 Round Robin → Stage 2 Double Elimination. Upper half of RR standing seeds into the winners bracket; lower half seeds into the losers bracket. May map to **two linked Challonge tournaments** (details resolved in Challonge integration; both stages' completed matches feed ratings). |
+| D16 | **QRIS deferred**; **AI part recognition deferred** (uses stored photos + catalog). |
+
+---
+
+## 5. Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| **0** | Spec + project scaffold | ← here |
+| **1** | Core loop: auth, seasons/events, registration + proof, photo-first check-in, admin confirm, WhatsApp forward, add-to-Challonge (incl. auto-create) | next |
+| **2** | Ratings: Challonge sync (both stages) → compressed Elo → season leaderboards + history | later |
+| **3** | QRIS payments + AI part recognition | backlog |
+
+---
+
+## 6. Registration Status Lifecycle
+
+```
+registered → submitted → confirmed → added_to_bracket
+```
+
+| Status | Meaning | Transition |
+|---|---|---|
+| `registered` | Signed up for the event. Proof code hidden. | system, on register |
+| `submitted` | Participant uploaded bey photo(s) + selected parts. | participant, from `registered` |
+| `confirmed` | Admin reviewed on device and clicked confirm = **paid (offline) + bey verified**. Proof code visible. WhatsApp record sent. | admin, requires ≥1 bey photo/parts (submitted or admin-captured) |
+| `added_to_bracket` | Participant added to Stage 1 (Round Robin) bracket in Challonge (auto-creating it if the event has none). | admin/system after `confirmed` |
+
+Rules:
+- Admin **cannot confirm** without a bey photo (participant-submitted **or** admin-captured during confirmation).
+- Admin may **request retake** (→ `submitted` + note) or **capture/replace** the photo and correct parts before confirming.
+- Duplicate registration for same event+user = conflict; admin may cancel a registration (terminal `cancelled`).
+
+---
+
+## 7. Phase 1 — Functional Requirements & Acceptance Criteria
+
+Tests are written against these IDs (R = requirement, AC = acceptance criterion).
+
+### R1 Auth & accounts
+- R1.1 Email+password signup/login and Google SSO; JWT session from Go.
+- R1.2 Signup collects a **unique username**.
+- R1.3 First-account-as-admin bootstrap (when enabled and no admins exist).
+- **AC-R1.1** Given no session, when a user registers with email+password and username, then an account + valid session are returned and the username is reserved.
+- **AC-R1.2** Given an unauthenticated user, when they log in via Google, then an account is created or linked and a session is returned.
+- **AC-R1.3** Given a protected endpoint, when no/invalid token is sent, then API returns `401`.
+- **AC-R1.4** Given two users, when the second tries to register an already-taken username, then API returns `409`.
+- **AC-R1.5** Given a fresh deployment with zero admins, when the first user registers, then that user has role `admin`.
+
+### R2 Seasons & events
+- R2.1 Admin creates a **season** (name, start/end). Events belong to exactly one season.
+- R2.2 Admin creates an event: season, name, date, location/notes, **price (IDR)**, status (`draft|open|closed|completed`), `is_rated`, optional Challonge link (Stage 1).
+- R2.3 Public event list shows open/closed events of the current season.
+- **AC-R2.1** Given an admin, when they create a season and an event (price set, Challonge link optional), then the event appears publicly once `open`.
+- **AC-R2.2** Given a non-admin, when they call create/update season or event, then API returns `403`.
+- **AC-R2.3** Given a draft event, when a participant tries to register, then API rejects with reason.
+
+### R3 Registration + proof code
+- R3.1 Logged-in participant registers for an `open` event once.
+- R3.2 A unique **proof code** is generated at registration; **visible only after `confirmed`**.
+- **AC-R3.1** Given an open event, when a participant registers, then a `registered` registration with a unique code is created.
+- **AC-R3.2** Given a second registration for the same event+user, then API returns `409`.
+- **AC-R3.3** Given a registration still `registered`/`submitted`, when the participant fetches their proof code, then it is not returned.
+- **AC-R3.4** Given a `confirmed` registration, when the participant fetches their profile, then the proof code/QR is returned.
+
+### R4 Bey photo submission (participant)
+- R4.1 Participant submits, per registration, **1+ beys**; each bey = Blade + Ratchet + Bit from catalog + a photo. Status → `submitted`.
+- R4.2 Uploads validated (image type/size).
+- **AC-R4.1** Given a `registered` registration, when the participant uploads a valid photo + valid parts for ≥1 bey, then status becomes `submitted` and beys are stored.
+- **AC-R4.2** Given an unknown catalog part id or non-image upload, then API returns `422` and status is unchanged.
+
+### R5 Admin confirmation (paid + verify), incl. WhatsApp
+- R5.1 Admin views a registration's submitted photos/parts on their device.
+- R5.2 Admin actions: **confirm** (paid + verified), **request retake** (→ `submitted` + note), **capture photo** (attaches admin photo, may correct parts) then confirm.
+- R5.3 Confirmation requires a photo present and at least one verified bey.
+- R5.4 On confirm, forward the photo(s) to the configured WhatsApp record (mock in dev/test).
+- **AC-R5.1** Given a registration in `submitted` with photo + parts, when admin confirms, then status → `confirmed` and proof code becomes visible.
+- **AC-R5.2** Given a registration with no bey photo, when admin attempts confirm, then API returns `422` and status is unchanged.
+- **AC-R5.3** Given admin "request retake", then status reverts to `submitted` with the admin's note attached.
+- **AC-R5.4** Given a successful confirm, when the WhatsApp adapter is enabled, then a send is recorded (photo, username, event, parts); failures log and do not block confirmation.
+- **AC-R5.5** Given a non-admin, when they call confirm/retake/capture, then API returns `403`.
+
+### R6 Challonge add & auto-create
+- R6.1 After `confirmed`, the system adds the participant to the event's **Stage 1 (Round Robin)** bracket by email + username; stores Challonge participant id → `added_to_bracket`.
+- R6.2 If the event has no Stage 1 bracket yet, the system **auto-creates it** (Challonge v2, round robin, closed public registration) at first add.
+- R6.3 Challonge errors surface clearly; state stays retryable.
+- R6.4 Stage 2 (Double Elimination) support: admin may link/create the Stage 2 bracket once Stage 1 is complete; app can seed from RR standing (see §9.1 and §11).
+- **AC-R6.1** Given a `confirmed` registration for an event with an existing Stage 1 link, when admin adds to bracket, then Challonge participant created, id stored, status → `added_to_bracket`.
+- **AC-R6.2** Given a `confirmed` registration for an event without a Stage 1 bracket, when admin adds to bracket, then a new round-robin Challonge tournament is auto-created, linked, and the participant added.
+- **AC-R6.3** Given Challonge unreachable/erroring, when admin adds to bracket, then API returns a clear error and registration remains `confirmed` (retryable).
+- **AC-R6.4** Given a Stage 1 bracket completes with standings, when admin creates Stage 2, then upper/lower-half seeding guidance is provided and participants can be added to Stage 2.
+
+### R7 Parts catalog (admin)
+- R7.1 Admin can list/import/add/disable **Blades**, **Ratchets**, **Bits**.
+- R7.2 Seed data for Beyblade X shipped with the app (initial set, extendable).
+- **AC-R7.1** Given admin, when they add a Blade/Ratchet/Bit entry, then it is queryable and selectable in R4 forms.
+- **AC-R7.2** Given a disabled part used in a bey submission, then API returns `422`.
+
+---
+
+## 8. Phase 2 — Rating System (design summary; detailed AC added at Phase 2 start)
+
+### 8.1 Sync (admin-triggered)
+- Admin presses **Sync** on a `completed` rated event → fetch matches from **all linked brackets** (Stage 1 RR + Stage 2 DE) → upsert by Challonge match id → apply completed matches → update ratings **immediately**.
+- **Recompute:** if a result is edited on Challonge, admin may trigger a full chronological recompute across the season's rated events from stored results.
+
+### 8.2 Rating rules (season-only, compressed)
+- **Start of season:** every player's rating resets to **1200**. Ratings do not carry across seasons and there is **no career rating**.
+- Expected score: `E = 1 / (1 + 10^((R_opp − R)/250))` — a **compressed curve** (smaller than chess's 400) so strong players cannot stretch far from 1200.
+- Actual score `S` = 1 (win), 0.5 (draw), 0 (loss). `Δ = K·(S − E)`.
+- `K = 40` for the player's **first 5 rated matches of the season** (calibration, hidden from leaderboard), then `K = 24`.
+- One Challonge match = one rated game (Stage 1 and Stage 2 both count).
+- **Guardrails:** ratings are bounded to **[1000, 1400]**. A result that would push a player past a bound is clipped at the bound; deltas are computed so the match stays fair (spec exact clipping algorithm in Phase 2 AC/tests).
+
+Worked examples (after calibration, K = 24):
+| Match | E (winner) | Winner Δ | Loser Δ |
+|---|---|---|---|
+| 1200 vs 1200 | 0.50 | +12 | −12 |
+| 1350 vs 1200 | 0.80 | +5 | −5 |
+| 1200 beats 1350 (upset) | 0.20 | +19 | −19 |
+| 1200 vs 1000 (at floor) | 0.86 | +3 | −3 |
+| 1000 beats 1200 (upset) | 0.14 | +21 | −21 |
+
+Effect: with divisor 250 most players settle within roughly ±150–200 of 1200; floor 1000 and cap 1400 guarantee no 900 or 1600 ratings; every season starts everyone equal at 1200, so nobody is ever "too far behind" to catch up.
+
+### 8.3 Seasons & leaderboard
+- **A season leaderboard** lists only players with **≥5 rated matches in that season**, sorted by current season rating. Fewer than 5 → hidden (calibrating / not yet ranked).
+- Rating **resets to 1200** at the start of each new season.
+- **Profile:** shows the player's current season rating and W/L, and **per-season history** entries (e.g., `Season 2026-1 · 1345 · 12W-4L`) for past seasons they were ranked in.
+- Players with <5 matches show "calibrating" instead of a rank.
+
+---
+
+## 9. Third-party integrations & deferred items
+
+### 9.1 Challonge (v2 REST)
+- Event may map to **up to two Challonge tournaments** (Stage 1 RR, Stage 2 DE); both stored on the event.
+- Used for: auto-create Stage 1; add participant (email + username); create/link Stage 2 and read RR standings for seeding; fetch completed matches from both brackets for sync.
+- **Caveat (open):** Challonge does not natively seed participants directly into a double-elimination losers bracket. Exact Stage 2 mechanics (two tournaments, manual seeding, or a supported workaround) are resolved during Challonge integration. Ratings only need final match results, so this does not block Phase 1.
+
+### 9.2 WhatsApp (Phase 1 record forward)
+- Verified bey photo forwarded on confirm to a configured WhatsApp recipient.
+- **Adapter-based:** mock in dev/test; real impl can be WhatsApp Business/Cloud API or another working solution (any accepted). Needs credentials later; failures never block confirmation.
+- Open: exact recipient/number, template copy, consent expectations.
+
+### 9.3 Deferred (Phase 3) — not designed yet
+- **QRIS payments** — replaces manual mark-paid with a PSP webhook integration (needs merchant account).
+- **AI part recognition** — uses stored bey photos + catalog to auto-suggest Blade/Ratchet/Bit.
+
+---
+
+## 10. Architecture
+
+```
+[Next.js responsive SPA] ─HTTPS/JSON→ [Go REST API] → [PostgreSQL]
+      (Android/PC/tablet)                  │
+                                           ├→ [Challonge REST v2] (stages 1–2)
+                                           └→ [WhatsApp adapter (mock → real)]
+```
+
+- Go: REST + JWT (Google OAuth + email/password), domain services (registration, check-in, Challonge client, Elo engine Phase 2, WhatsApp adapter), Postgres.
+- Next.js: auth, events, profile/proof, admin flows, leaderboards.
+- CI/CD → Azure (build, test, deploy; free tier).
+
+---
+
+## 11. Open Questions / Assumptions
+
+1. [open] Challonge Stage 2 mechanics (§9.1): how the "lower half into losers bracket" double-elimination is represented (likely two tournaments; seeding may be manual in Challonge).
+2. [assumed] Season boundaries: admin-created seasons; exact cadence (4–6 months) set by admins.
+3. [open] WhatsApp: recipient/number; adapter solution chosen when credentials exist.
+4. [open] Guardrail bounds [1000, 1400] and divisor 250 — confirm or adjust; these are constants in the Elo engine.
+5. [assumed] Admin confirm happens on-site (bey physically present).
+6. [open] Beyblade X catalog seed list — start from the current X legal/standard list.
+7. [assumed] A player calibrates per season (first 5 matches of each season use K=40 and are hidden from the board).
+8. [assumed] Events without `is_rated` produce no rating changes; only synced completed matches count.

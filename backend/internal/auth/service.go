@@ -1,0 +1,225 @@
+// Package auth implements account registration/login per SPEC R1.
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+)
+
+// Role constants are re-exported for callers.
+const (
+	RoleParticipant domain.Role = domain.RoleParticipant
+	RoleAdmin       domain.Role = domain.RoleAdmin
+)
+
+// Config tunes account behaviour.
+type Config struct {
+	BootstrapAdmin bool // if true, first account created in an empty system becomes admin (AC-R1.5)
+	MinPasswordLen int
+}
+
+// RegisterInput is what a participant provides to create an email/password account.
+type RegisterInput struct {
+	Email    string
+	Password string
+	Username string
+}
+
+// AccountService contains the use-cases of SPEC R1.
+type AccountService struct {
+	st     store.Store
+	tokens TokenIssuer
+	google googleVerifier
+	cfg    Config
+}
+
+// NewAccountService wires an AccountService with its dependencies.
+func NewAccountService(st store.Store, tokens TokenIssuer, google googleVerifier, cfg Config) *AccountService {
+	if cfg.MinPasswordLen == 0 {
+		cfg.MinPasswordLen = 8
+	}
+	return &AccountService{st: st, tokens: tokens, google: google, cfg: cfg}
+}
+
+var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,20}$`)
+
+// Register creates an account from email+password+username (AC-R1.1).
+// The first account in an empty system is promoted to admin (AC-R1.5).
+func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain.User, string, error) {
+	in.Email = normalizeEmail(in.Email)
+	in.Username = strings.TrimSpace(in.Username)
+
+	if !strings.Contains(in.Email, "@") {
+		return domain.User{}, "", errors.New("invalid email")
+	}
+	if len(in.Password) < s.cfg.MinPasswordLen {
+		return domain.User{}, "", domain.ErrInvalidInput
+	}
+	if !usernameRe.MatchString(in.Username) {
+		return domain.User{}, "", domain.ErrInvalidInput
+	}
+	if _, err := s.st.GetUserByEmail(ctx, in.Email); err == nil {
+		return domain.User{}, "", domain.ErrEmailTaken
+	}
+	if _, err := s.st.GetUserByUsername(ctx, in.Username); err == nil {
+		return domain.User{}, "", domain.ErrUsernameTaken
+	}
+
+	hash, err := hashPassword(in.Password)
+	if err != nil {
+		return domain.User{}, "", err
+	}
+
+	role := domain.RoleParticipant
+	if s.cfg.BootstrapAdmin {
+		n, err := s.st.CountAdmins(ctx)
+		if err != nil {
+			return domain.User{}, "", err
+		}
+		if n == 0 {
+			role = domain.RoleAdmin
+		}
+	}
+
+	u := domain.User{
+		ID: newID(), Email: in.Email, Username: in.Username,
+		PasswordHash: hash, Role: role, CreatedAt: time.Now().UTC(),
+	}
+	if err := s.st.CreateUser(ctx, u); err != nil {
+		return domain.User{}, "", err
+	}
+	tok, err := s.tokens.Issue(u.ID, u.Email)
+	return u, tok, err
+}
+
+// LoginWithPassword verifies email+password and returns a session.
+func (s *AccountService) LoginWithPassword(ctx context.Context, email, password string) (domain.User, string, error) {
+	u, err := s.st.GetUserByEmail(ctx, normalizeEmail(email))
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.User{}, "", domain.ErrWrongPassword
+	}
+	if err != nil {
+		return domain.User{}, "", err
+	}
+	if u.PasswordHash == "" || !verifyPassword(u.PasswordHash, password) {
+		return domain.User{}, "", domain.ErrWrongPassword
+	}
+	tok, err := s.tokens.Issue(u.ID, u.Email)
+	return u, tok, err
+}
+
+// LoginWithGoogle exchanges an OAuth code for an account, creating or linking
+// it, and returns a session (AC-R1.2).
+func (s *AccountService) LoginWithGoogle(ctx context.Context, code string) (domain.User, string, error) {
+	profile, err := s.google.Verify(ctx, code)
+	if err != nil {
+		return domain.User{}, "", domain.ErrGoogleMismatch
+	}
+	email := normalizeEmail(profile.Email)
+
+	existing, err := s.st.GetUserByEmail(ctx, email)
+	switch {
+	case err == nil:
+		if existing.GoogleSub == nil {
+			existing.GoogleSub = &profile.Sub
+			if err := s.st.UpdateUser(ctx, existing); err != nil {
+				return domain.User{}, "", err
+			}
+		}
+		tok, err := s.tokens.Issue(existing.ID, existing.Email)
+		return existing, tok, err
+	case errors.Is(err, domain.ErrNotFound):
+		// fall through to create
+	default:
+		return domain.User{}, "", err
+	}
+
+	role := domain.RoleParticipant
+	if s.cfg.BootstrapAdmin {
+		n, err := s.st.CountAdmins(ctx)
+		if err != nil {
+			return domain.User{}, "", err
+		}
+		if n == 0 {
+			role = domain.RoleAdmin
+		}
+	}
+
+	username, err := s.uniqueUsername(ctx, usernameFromEmail(email))
+	if err != nil {
+		return domain.User{}, "", err
+	}
+	sub := profile.Sub
+	u := domain.User{
+		ID: newID(), Email: email, Username: username,
+		GoogleSub: &sub, Role: role, CreatedAt: time.Now().UTC(),
+	}
+	if err := s.st.CreateUser(ctx, u); err != nil {
+		return domain.User{}, "", err
+	}
+	tok, err := s.tokens.Issue(u.ID, u.Email)
+	return u, tok, err
+}
+
+func (s *AccountService) uniqueUsername(ctx context.Context, base string) (string, error) {
+	if _, err := s.st.GetUserByUsername(ctx, base); errors.Is(err, domain.ErrNotFound) {
+		return base, nil
+	}
+	for i := 2; i < 1000; i++ {
+		candidate := base + fmtInt(i)
+		if _, err := s.st.GetUserByUsername(ctx, candidate); errors.Is(err, domain.ErrNotFound) {
+			return candidate, nil
+		}
+	}
+	return "", domain.ErrInvalidInput
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+func usernameFromEmail(email string) string {
+	at := strings.Index(email, "@")
+	if at < 0 {
+		return "user"
+	}
+	base := email[:at]
+	base = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_':
+			return r
+		default:
+			return '_'
+		}
+	}, base)
+	if len(base) == 0 {
+		return "user"
+	}
+	if len(base) > 20 {
+		base = base[:20]
+	}
+	return base
+}
+
+func newID() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+func fmtInt(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return fmtInt(n/10) + string(rune('0'+n%10))
+}
