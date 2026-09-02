@@ -1,6 +1,6 @@
 # Resume here (Azure deployment)
 
-Status: **deployed & verified** — register + login + R2/R3 (seasons/events/registration/proof lifecycle) work live. **R4+R5 implemented & tested** (backend + frontend) but the new code is NOT deployed to Azure yet — rebuild images + `./infra/deploy.sh` is the next action. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
+Status: **deployed & verified** — R2–R5 all live: register + login; seasons/events/registration/proof lifecycle; participant bey photo+parts upload; admin review queue with confirm/retake/capture; WhatsApp mock record on confirm; catalog seeded (24 parts). End-to-end verified through the frontend proxy (register → upload → admin queue/detail → confirm → proof code revealed). Verification test rows were cleaned from the DB afterwards. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
 
 ## R4/R5 UI (current code)
 - `components/bey.tsx` — participant `ParticipantBeyCard` (photo + Blade/Ratchet/Bit selects, remove own bey), admin `AdminReview` queue (open event card → "Review registrations", per-participant photo+parts, capture-from-device, retake note, confirm), `PhotoImg` auth'd image loader. Wired into `app/page.tsx` (My registrations + Admin tab).
