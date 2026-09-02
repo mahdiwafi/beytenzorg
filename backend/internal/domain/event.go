@@ -37,6 +37,7 @@ type Event struct {
 	Location     string
 	Notes        string
 	PriceIDR     int64
+	DeckSize     int // format G-count: beys each player must register (1G=1 bey·3 parts, 3G=3 beys·9 parts)
 	Status       EventStatus
 	IsRated      bool
 	ChallongeURL *string // Stage 1 (round robin) bracket

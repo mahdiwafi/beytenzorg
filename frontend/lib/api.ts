@@ -25,10 +25,17 @@ export type EventView = {
   location: string;
   notes: string;
   price_idr: number;
+  deck_size: number; // event format: how many beys (G) each player must submit
   status: EventStatus;
   is_rated: boolean;
   challonge_url: string | null;
 };
+
+// "1G", "3G", … label for a deck size.
+export function gFormat(deckSize: number | undefined): string {
+  const d = deckSize ?? 1;
+  return d > 0 ? `${d}G` : "1G";
+}
 
 export type RegistrationView = {
   id: string;
@@ -153,6 +160,7 @@ export function createEvent(
     location?: string;
     notes?: string;
     price_idr: number;
+    deck_size?: number; // G format; omitted → 1G
     status: EventStatus;
     is_rated: boolean;
     challonge_url?: string | null;
@@ -171,7 +179,7 @@ export function listAllEvents(token: string) {
 export function updateEvent(
   token: string,
   id: string,
-  patch: { status?: EventStatus; name?: string; price_idr?: number; date?: string },
+  patch: { status?: EventStatus; name?: string; price_idr?: number; date?: string; deck_size?: number },
 ) {
   return request<EventView>(`/api/events/${id}`, token, {
     method: "PATCH",

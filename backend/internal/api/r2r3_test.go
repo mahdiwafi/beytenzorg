@@ -282,3 +282,39 @@ func TestAdminCanListAllEventsIncludingDrafts(t *testing.T) {
 		t.Fatalf("player admin list: got %d, want 403", rec.Code)
 	}
 }
+
+// D17 (HTTP): an event's deck_size round-trips — default 1G when omitted, set
+// at create, and changeable via PATCH (0 in a PATCH means "keep existing").
+func TestDeckSizeHTTP_EventCreateAndUpdate(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	seasonID := createSeason(t, h, admin)
+
+	// Created without deck_size → 1G.
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	if deck := body["deck_size"]; deck != float64(1) {
+		t.Fatalf("default deck_size = %v, want 1", deck)
+	}
+	evtID, _ := body["id"].(string)
+
+	// PATCH 3G.
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/events/"+evtID, `{"deck_size":3}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch deck: got %d; body=%v", rec.Code, body)
+	}
+	if deck := body["deck_size"]; deck != float64(3) {
+		t.Fatalf("patched deck_size = %v, want 3", deck)
+	}
+
+	// PATCH with deck_size 0 keeps the existing 3G format.
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/events/"+evtID, `{"name":"Renamed"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch name: got %d", rec.Code)
+	}
+	if deck := body["deck_size"]; deck != float64(3) {
+		t.Fatalf("deck_size after no-op patch = %v, want 3 kept", deck)
+	}
+}

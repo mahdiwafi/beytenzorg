@@ -17,6 +17,7 @@ import {
   BeyView,
   CatalogPart,
   deleteBey,
+  gFormat,
   listCatalog,
   myBeys,
   RegistrationView,
@@ -110,6 +111,7 @@ export function ParticipantBeyCard({
   onChanged: () => Promise<void>;
 }) {
   const canEdit = editable(reg.status);
+  const deck = Math.max(1, reg.event.deck_size || 1); // event G format
   const [catalog, setCatalog] = useState<CatalogPart[] | null>(null);
   const [beys, setBeys] = useState<BeyView[] | null>(null);
   const [blade, setBlade] = useState("");
@@ -118,6 +120,8 @@ export function ParticipantBeyCard({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const count = beys?.length ?? 0;
+  const deckFull = beys !== null && count >= deck;
 
   useEffect(() => {
     if (!canEdit) return;
@@ -193,22 +197,44 @@ export function ParticipantBeyCard({
         <StatusPill status={reg.status} />
       </div>
 
+      <p style={s.muted}>
+        Format: <strong>{gFormat(deck)}</strong>
+        {beys !== null && (
+          <>
+            {" "}· {count}/{deck} {deck === 1 ? "bey" : "beys"} uploaded
+          </>
+        )}
+      </p>
+
       {reg.proof_code ? (
         <div style={s.proofBox}>
           <div style={s.muted}>Your proof code</div>
           <div style={s.proofCode}>{reg.proof_code}</div>
         </div>
+      ) : canEdit && deckFull ? (
+        <p style={s.notice}>
+          {deck === 1
+            ? "Bey submitted ✓ — the admin will verify it on site."
+            : `Deck complete (${count}/${deck}) ✓ — the admin will verify your beys on site.`}
+        </p>
       ) : canEdit ? (
-        <p style={s.muted}>Upload a clear photo of your bey (Blade + Ratchet + Bit) so the admin can verify it on site.</p>
+        <p style={s.muted}>
+          {deck === 1
+            ? "Upload a clear photo of your bey (Blade + Ratchet + Bit) so the admin can verify it on site."
+            : `Upload photos of your ${deck} beys — each bey is one Blade + Ratchet + Bit combination.`}
+        </p>
       ) : (
         <p style={s.muted}>Proof code appears after the admin confirms your payment &amp; bey.</p>
       )}
 
       {beys && beys.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
-          {beys.map((b) => (
+          {beys.map((b, i) => (
             <div key={b.id} style={{ maxWidth: 120 }}>
-              <PhotoImg src={b.photo_url} token={token} alt="Your bey" />
+              <PhotoImg src={b.photo_url} token={token} alt={`Your bey ${i + 1}`} />
+              {deck > 1 && (
+                <div style={{ ...s.muted, textAlign: "center", fontWeight: 600 }}>Bey {i + 1}</div>
+              )}
               <button style={s.xBtn} onClick={() => remove(b.id)} disabled={busy}>
                 Remove {b.source === "admin" ? "(admin)" : ""}
               </button>
@@ -217,7 +243,7 @@ export function ParticipantBeyCard({
         </div>
       )}
 
-      {canEdit && (
+      {canEdit && !deckFull && (
         <form onSubmit={upload} style={s.form}>
           <div style={s.rowWrap}>
             <PartSelect label="Blade" value={blade} parts={byType("blade")} onChange={setBlade} />
@@ -235,7 +261,13 @@ export function ParticipantBeyCard({
           </label>
           {err && <p style={s.error}>{err}</p>}
           <button style={s.primary} type="submit" disabled={busy || !catalog}>
-            {busy ? "Uploading…" : reg.status === "registered" ? "Upload & submit bey" : "Add another bey"}
+            {busy
+              ? "Uploading…"
+              : reg.status === "registered" && count === 0
+                ? "Upload & submit bey"
+                : deck > 1
+                  ? `Add bey ${count + 1} of ${deck}`
+                  : "Add another bey"}
           </button>
         </form>
       )}
@@ -370,12 +402,14 @@ export function AdminReview({
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
+  const deck = Math.max(1, ev?.deck_size ?? 1);
 
   return (
     <section style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 14, marginTop: 14 }}>
       <div style={s.rowBetween}>
         <h2 style={{ ...s.cardTitle, fontSize: 18, margin: 0 }}>
           Review registrations{ev ? ` · ${ev.name}` : ""}
+          {ev ? <span style={{ ...s.muted, fontWeight: 400 }}> ({gFormat(ev.deck_size)})</span> : null}
         </h2>
         <button style={s.ghost} onClick={() => { onClose(); }}>
           Close review
@@ -402,7 +436,9 @@ export function AdminReview({
                 <div style={s.muted}>{r.email}</div>
               </div>
               <StatusPill status={r.status} />
-              <span style={s.muted}>{r.has_photo ? `📷 ${r.bey_count}` : "no photo"}</span>
+              <span style={s.muted}>
+                {r.has_photo ? `📷 ${r.bey_count}/${deck}` : `no photo · 0/${deck}`}
+              </span>
             </button>
           ))}
         </div>
@@ -418,6 +454,9 @@ export function AdminReview({
             </div>
             <p style={s.muted}>
               Proof code: <strong style={{ letterSpacing: 1 }}>{detail.proof_code}</strong>
+            </p>
+            <p style={s.muted}>
+              Format: <strong>{gFormat(deck)}</strong> · {detail.beys.length}/{deck} beys
             </p>
             {detail.admin_note && (
               <p style={{ ...s.error, background: "#fef2f2", padding: 6, borderRadius: 8 }}>
@@ -445,7 +484,16 @@ export function AdminReview({
 
             {editable(detail.status) && (
               <>
-                <CaptureForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
+                {detail.beys.length >= deck ? (
+                  <p style={s.notice}>Deck complete ({deck}/{deck} beys) — nothing more to capture.</p>
+                ) : (
+                  <CaptureForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
+                )}
+                {detail.beys.length < deck && detail.beys.length > 0 && (
+                  <p style={s.error}>
+                    {gFormat(deck)} event — needs {deck} beys before confirming, currently {detail.beys.length}.
+                  </p>
+                )}
                 <div style={{ ...s.rowWrap, marginTop: 8 }}>
                   <input
                     style={s.input}
@@ -456,8 +504,14 @@ export function AdminReview({
                   <button style={s.ghost} onClick={retake} disabled={busy}>
                     Request retake
                   </button>
-                  <button style={s.primary} onClick={confirm} disabled={busy}>
-                    ✓ Confirm — paid & verified
+                  <button
+                    style={s.primary}
+                    onClick={confirm}
+                    disabled={busy || detail.beys.length < deck}
+                  >
+                    {detail.beys.length < deck
+                      ? `Need ${deck - detail.beys.length} more bey${deck - detail.beys.length === 1 ? "" : "s"}`
+                      : "✓ Confirm — paid & verified"}
                   </button>
                 </div>
               </>

@@ -54,10 +54,13 @@ SELECT id, name, starts_at, ends_at, created_at FROM seasons ORDER BY starts_at`
 // --- events (R2) ---
 
 func (p *PostgresStore) CreateEvent(ctx context.Context, e domain.Event) (domain.Event, error) {
+	if e.DeckSize < 1 {
+		e.DeckSize = 1 // events are 1G unless told otherwise
+	}
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO events (id, season_id, name, date, location, notes, price_idr, status, is_rated, challonge_url, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		e.ID, e.SeasonID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR,
+INSERT INTO events (id, season_id, name, date, location, notes, price_idr, deck_size, status, is_rated, challonge_url, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		e.ID, e.SeasonID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
 		string(e.Status), e.IsRated, e.ChallongeURL, e.CreatedAt)
 	if isFKViolation(err) {
 		return domain.Event{}, domain.ErrNotFound // referenced season does not exist
@@ -68,7 +71,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 func (p *PostgresStore) GetEvent(ctx context.Context, id string) (domain.Event, error) {
 	row := p.pool.QueryRow(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.status, e.is_rated, e.challonge_url, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 WHERE e.id = $1`, id)
 	return scanEvent(row)
@@ -77,7 +80,7 @@ WHERE e.id = $1`, id)
 func (p *PostgresStore) ListEvents(ctx context.Context) ([]domain.Event, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.status, e.is_rated, e.challonge_url, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 ORDER BY e.date`)
 	if err != nil {
@@ -98,9 +101,9 @@ ORDER BY e.date`)
 func (p *PostgresStore) UpdateEvent(ctx context.Context, e domain.Event) error {
 	tag, err := p.pool.Exec(ctx, `
 UPDATE events SET name = $2, date = $3, location = $4, notes = $5,
-       price_idr = $6, status = $7, is_rated = $8, challonge_url = $9
+       price_idr = $6, deck_size = $7, status = $8, is_rated = $9, challonge_url = $10
 WHERE id = $1`,
-		e.ID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR,
+		e.ID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
 		string(e.Status), e.IsRated, e.ChallongeURL)
 	if err != nil {
 		return err
@@ -115,7 +118,7 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 	var e domain.Event
 	var url *string
 	if err := row.Scan(&e.ID, &e.SeasonID, &e.SeasonName, &e.Name, &e.Date, &e.Location,
-		&e.Notes, &e.PriceIDR, &e.Status, &e.IsRated, &url, &e.CreatedAt); err != nil {
+		&e.Notes, &e.PriceIDR, &e.DeckSize, &e.Status, &e.IsRated, &url, &e.CreatedAt); err != nil {
 		return domain.Event{}, mapNoRows(err)
 	}
 	e.ChallongeURL = url

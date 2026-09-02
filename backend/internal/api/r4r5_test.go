@@ -7,7 +7,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/catalog"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -237,5 +239,67 @@ func TestAC_R5_2_ConfirmEmptyRegistrationHTTP(t *testing.T) {
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("confirm empty: got %d, want 422; body=%v", rec.Code, body)
+	}
+}
+
+// D17 (HTTP): a 3G event requires exactly 3 beys — an incomplete deck cannot be
+// confirmed (AC-R5.6) and a 4th upload is refused (AC-R4.3).
+func TestDeckSize3G_HTTP_Flow(t *testing.T) {
+	h, st := newApp(t)
+	seedAPICatalog(t, st)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	date := ts(time.Now().Add(48 * time.Hour))
+	rec, evBody := doJSON(t, h, http.MethodPost, "/api/events", `{
+		"season_id":"`+seasonID+`","name":"3G Cup","date":"`+date+`",
+		"location":"Bandung","price_idr":50000,"deck_size":3,
+		"status":"open","is_rated":true
+	}`, admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create 3G event: got %d; body=%v", rec.Code, evBody)
+	}
+	if evBody["deck_size"] != float64(3) {
+		t.Fatalf("deck_size = %v, want 3", evBody["deck_size"])
+	}
+	evID := evBody["id"].(string)
+
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+evID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register: got %d", rec.Code)
+	}
+	regID := regBody["registration"].(map[string]any)["id"].(string)
+	b, r, bit := apiParts(t, st)
+
+	// Two beys then confirm → 422 count mismatch.
+	for i := 0; i < 2; i++ {
+		rec, _ = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("submit bey %d: got %d", i+1, rec.Code)
+		}
+	}
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("confirm 2/3: got %d, want 422; body=%v", rec.Code, body)
+	}
+	if msg := body["error"]; !strings.Contains(msg.(string), "3G") {
+		t.Fatalf("mismatch message = %v, want it to mention 3G", msg)
+	}
+
+	// Third bey makes the deck full; confirm succeeds.
+	rec, _ = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("submit bey 3: got %d", rec.Code)
+	}
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirm full deck: got %d; body=%v", rec.Code, body)
+	}
+
+	// A 4th upload is refused once the deck is full (AC-R4.3).
+	rec, body = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("4th bey: got %d, want 422; body=%v", rec.Code, body)
 	}
 }

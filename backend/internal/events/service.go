@@ -49,8 +49,10 @@ func (s *Service) ListSeasons(ctx context.Context) ([]domain.Season, error) {
 }
 
 // EventInput describes creating or updating an event.
-//   - On create: Status defaults to draft when empty; IsRated nil means false.
-//   - On update: empty scalars mean "keep existing"; IsRated nil means keep.
+//   - On create: Status defaults to draft when empty; IsRated nil means false;
+//     DeckSize defaults to 1 (a "1G" event) when 0 or negative.
+//   - On update: empty scalars mean "keep existing"; IsRated nil means keep;
+//     DeckSize 0 or negative means keep the existing format.
 type EventInput struct {
 	SeasonID     string
 	Name         string
@@ -58,6 +60,7 @@ type EventInput struct {
 	Location     string
 	Notes        string
 	PriceIDR     int64
+	DeckSize     int
 	Status       domain.EventStatus
 	IsRated      *bool
 	ChallongeURL *string
@@ -69,8 +72,12 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (domain.Event,
 		return domain.Event{}, err // ErrNotFound bubbles up as "season not found"
 	}
 	isRated := in.IsRated != nil && *in.IsRated
+	deck := in.DeckSize
+	if deck < 1 {
+		deck = 1
+	}
 	ev, err := buildEvent(in.SeasonID, in.Name, in.Date, in.Location, in.Notes,
-		in.PriceIDR, firstNonEmpty(in.Status, domain.EventStatusDraft), isRated, in.ChallongeURL)
+		in.PriceIDR, deck, firstNonEmpty(in.Status, domain.EventStatusDraft), isRated, in.ChallongeURL)
 	if err != nil {
 		return domain.Event{}, err
 	}
@@ -97,6 +104,13 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 	if price == 0 {
 		price = existing.PriceIDR
 	}
+	deck := in.DeckSize
+	if deck < 1 {
+		deck = existing.DeckSize
+	}
+	if deck < 1 {
+		deck = 1
+	}
 	status := firstNonEmpty(in.Status, existing.Status)
 	isRated := existing.IsRated
 	if in.IsRated != nil {
@@ -106,7 +120,7 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 	if url == nil {
 		url = existing.ChallongeURL
 	}
-	ev, err := buildEvent(existing.SeasonID, name, date, location, notes, price, status, isRated, url)
+	ev, err := buildEvent(existing.SeasonID, name, date, location, notes, price, deck, status, isRated, url)
 	if err != nil {
 		return domain.Event{}, err
 	}
@@ -115,11 +129,11 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 }
 
 func buildEvent(seasonID, name string, date time.Time, location, notes string,
-	price int64, status domain.EventStatus, isRated bool, url *string) (domain.Event, error) {
+	price int64, deckSize int, status domain.EventStatus, isRated bool, url *string) (domain.Event, error) {
 	if strings.TrimSpace(seasonID) == "" || strings.TrimSpace(name) == "" || date.IsZero() {
 		return domain.Event{}, domain.ErrInvalidInput
 	}
-	if price < 0 {
+	if price < 0 || deckSize < 1 {
 		return domain.Event{}, domain.ErrInvalidInput
 	}
 	switch status {
@@ -129,7 +143,7 @@ func buildEvent(seasonID, name string, date time.Time, location, notes string,
 	}
 	return domain.Event{
 		SeasonID: seasonID, Name: name, Date: date, Location: location,
-		Notes: notes, PriceIDR: price, Status: status,
+		Notes: notes, PriceIDR: price, DeckSize: deckSize, Status: status,
 		IsRated: isRated, ChallongeURL: url,
 	}, nil
 }

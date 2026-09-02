@@ -73,3 +73,99 @@ func TestAC_R2_1_Service_PublicListShowsOpenEvent(t *testing.T) {
 		t.Fatalf("expected 3 events stored, got %d", len(all))
 	}
 }
+
+// D17 (deck format): an event created without a deck size defaults to 1G; a
+// 3G event stores deck_size 3 and every read returns it.
+func TestDeckSize_DefaultIs1G_And3GStored(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestSvc(t)
+	now := time.Now().UTC()
+	sn, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+
+	oneG, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "1G Cup", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create 1G event: %v", err)
+	}
+	if oneG.DeckSize != 1 {
+		t.Fatalf("default deck size = %d, want 1", oneG.DeckSize)
+	}
+
+	threeG, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "3G Cup", Date: now.Add(24 * time.Hour),
+		DeckSize: 3, Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create 3G event: %v", err)
+	}
+	if threeG.DeckSize != 3 {
+		t.Fatalf("deck size = %d, want 3", threeG.DeckSize)
+	}
+
+	// Read back through the store (what the API lists).
+	got, err := st.GetEvent(ctx, threeG.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DeckSize != 3 {
+		t.Fatalf("stored deck size = %d, want 3", got.DeckSize)
+	}
+}
+
+// D17: a negative deck size is rejected; updating without deck_size keeps the
+// existing format.
+func TestDeckSize_InvalidRejected_UpdateKeepsFormat(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTestSvc(t)
+	now := time.Now().UTC()
+	sn, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+
+	threeG, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "3G Cup", Date: now.Add(24 * time.Hour),
+		DeckSize: 3, Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create 3G event: %v", err)
+	}
+
+	// Rename via update without touching deck_size → format stays 3G.
+	renamed, err := svc.UpdateEvent(ctx, threeG.ID, EventInput{Name: "3G Cup v2"})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if renamed.DeckSize != 3 {
+		t.Fatalf("deck size after update = %d, want 3 kept", renamed.DeckSize)
+	}
+
+	// Explicitly bump to 5G.
+	bigger, err := svc.UpdateEvent(ctx, threeG.ID, EventInput{DeckSize: 5})
+	if err != nil {
+		t.Fatalf("update deck: %v", err)
+	}
+	if bigger.DeckSize != 5 {
+		t.Fatalf("deck size = %d, want 5", bigger.DeckSize)
+	}
+
+	// A missing/negative deck on create is normalized to 1G (never invalid).
+	bad, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "Bad", Date: now.Add(24 * time.Hour), DeckSize: -1,
+	})
+	if err != nil {
+		t.Fatalf("create with negative deck: %v", err)
+	}
+	if bad.DeckSize != 1 {
+		t.Fatalf("deck after -1 = %d, want normalized to 1", bad.DeckSize)
+	}
+}

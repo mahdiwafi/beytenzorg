@@ -194,6 +194,7 @@ func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		Location     string    `json:"location"`
 		Notes        string    `json:"notes"`
 		PriceIDR     int64     `json:"price_idr"`
+		DeckSize     int       `json:"deck_size"`
 		Status       string    `json:"status"`
 		IsRated      bool      `json:"is_rated"`
 		ChallongeURL *string   `json:"challonge_url"`
@@ -204,7 +205,8 @@ func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	ev, err := s.eventsSvc.CreateEvent(r.Context(), events.EventInput{
 		SeasonID: in.SeasonID, Name: in.Name, Date: in.Date, Location: in.Location,
-		Notes: in.Notes, PriceIDR: in.PriceIDR, Status: domain.EventStatus(in.Status),
+		Notes: in.Notes, PriceIDR: in.PriceIDR, DeckSize: in.DeckSize,
+		Status:  domain.EventStatus(in.Status),
 		IsRated: &in.IsRated, ChallongeURL: in.ChallongeURL,
 	})
 	if err != nil {
@@ -221,6 +223,7 @@ func (s *Server) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 		Location     string    `json:"location"`
 		Notes        string    `json:"notes"`
 		PriceIDR     int64     `json:"price_idr"`
+		DeckSize     int       `json:"deck_size"`
 		Status       string    `json:"status"`
 		IsRated      *bool     `json:"is_rated"`
 		ChallongeURL *string   `json:"challonge_url"`
@@ -231,7 +234,8 @@ func (s *Server) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	ev, err := s.eventsSvc.UpdateEvent(r.Context(), r.PathValue("id"), events.EventInput{
 		Name: in.Name, Date: in.Date, Location: in.Location, Notes: in.Notes,
-		PriceIDR: in.PriceIDR, Status: domain.EventStatus(in.Status),
+		PriceIDR: in.PriceIDR, DeckSize: in.DeckSize,
+		Status:  domain.EventStatus(in.Status),
 		IsRated: in.IsRated, ChallongeURL: in.ChallongeURL,
 	})
 	if err != nil {
@@ -331,6 +335,7 @@ func eventView(e domain.Event) map[string]any {
 		"location":      e.Location,
 		"notes":         e.Notes,
 		"price_idr":     e.PriceIDR,
+		"deck_size":     e.DeckSize,
 		"status":        e.Status,
 		"is_rated":      e.IsRated,
 		"challonge_url": e.ChallongeURL,
@@ -442,7 +447,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid input")
 	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
 		errors.Is(err, domain.ErrInvalidImage), errors.Is(err, domain.ErrBeyRequired),
-		errors.Is(err, domain.ErrBeyNotEditable):
+		errors.Is(err, domain.ErrBeyNotEditable), errors.Is(err, domain.ErrDeckFull),
+		errors.Is(err, domain.ErrBeyCountMismatch):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")

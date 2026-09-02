@@ -174,6 +174,9 @@ func (m *MemoryStore) CreateEvent(_ context.Context, e domain.Event) (domain.Eve
 	if e.ID == "" {
 		e.ID = newID()
 	}
+	if e.DeckSize < 1 {
+		e.DeckSize = 1 // events are 1G unless told otherwise
+	}
 	e.CreatedAt = now()
 	e.SeasonName = m.seasonsByID[e.SeasonID].Name
 	m.eventsByID[e.ID] = e

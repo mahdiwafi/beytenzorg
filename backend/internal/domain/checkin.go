@@ -48,9 +48,11 @@ type Bey struct {
 
 // Sentinel errors for bey submission / check-in confirmation.
 var (
-	ErrPartUnavailable = errors.New("catalog part does not exist or is disabled")
-	ErrPartNameTaken   = errors.New("catalog part name already exists")
-	ErrInvalidImage    = errors.New("photo must be an image (png/jpeg/gif/webp) up to 5 MB")
-	ErrBeyRequired     = errors.New("a bey photo is required before confirming")
-	ErrBeyNotEditable  = errors.New("registration is not in a state that allows bey changes")
+	ErrPartUnavailable  = errors.New("catalog part does not exist or is disabled")
+	ErrPartNameTaken    = errors.New("catalog part name already exists")
+	ErrInvalidImage     = errors.New("photo must be an image (png/jpeg/gif/webp) up to 5 MB")
+	ErrBeyRequired      = errors.New("a bey photo is required before confirming")
+	ErrBeyNotEditable   = errors.New("registration is not in a state that allows bey changes")
+	ErrDeckFull         = errors.New("this event's format is already full — no more beys may be added")
+	ErrBeyCountMismatch = errors.New("bey count does not match the event format")
 )

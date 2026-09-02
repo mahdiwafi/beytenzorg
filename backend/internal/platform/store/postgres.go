@@ -66,11 +66,14 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    location      TEXT NOT NULL DEFAULT '',
 		    notes         TEXT NOT NULL DEFAULT '',
 		    price_idr     BIGINT NOT NULL DEFAULT 0,
+		    deck_size     BIGINT NOT NULL DEFAULT 1,
 		    status        TEXT NOT NULL,
 		    is_rated      BOOLEAN NOT NULL DEFAULT false,
 		    challonge_url TEXT,
 		    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
+		// Existing deployments created the table before deck_size existed.
+		`ALTER TABLE events ADD COLUMN IF NOT EXISTS deck_size BIGINT NOT NULL DEFAULT 1;`,
 		`CREATE TABLE IF NOT EXISTS registrations (
 		    id           TEXT PRIMARY KEY,
 		    event_id     TEXT NOT NULL REFERENCES events(id),

@@ -7,6 +7,7 @@ import {
   createEvent,
   createSeason,
   EventView,
+  gFormat,
   listAllEvents,
   listEvents,
   listSeasons,
@@ -364,7 +365,7 @@ function EventsPanel(props: {
                 </div>
                 <p style={styles.muted}>{fmtDateTime(ev.date)}</p>
                 <p style={styles.muted}>
-                  {ev.location || "TBA"}
+                  {ev.location || "TBA"} · <strong>{gFormat(ev.deck_size)}</strong>
                   {ev.is_rated ? " · rated" : " · friendly"}
                 </p>
                 <p style={styles.price}>{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
@@ -450,7 +451,7 @@ function AdminPanel(props: {
               <h3 style={styles.cardTitle}>{ev.name}</h3>
               <span style={{ ...styles.statusPill, background: STATUS_COLOR[ev.status] }}>{STATUS_LABEL[ev.status]}</span>
             </div>
-            <p style={styles.muted}>{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)}</p>
+            <p style={styles.muted}>{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
             <p style={styles.muted}>Season: {ev.season_name || ev.season_id}</p>
             <div style={styles.rowWrap}>
               {["draft", "open", "closed", "completed"].map((st) => (
@@ -514,6 +515,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
   const [date, setDate] = useState("");
   const [location, setLocation] = useState("");
   const [price, setPrice] = useState("50000");
+  const [deck, setDeck] = useState("1"); // G format
   const [status, setStatus] = useState<string>("draft");
   const [rated, setRated] = useState(true);
   const [link, setLink] = useState("");
@@ -522,7 +524,9 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
   async function submit(e: FormEvent) {
     e.preventDefault();
     setErr("");
+    const deckSize = Number(deck);
     if (!seasonId || !name || !date) { setErr("Season, name and date are required"); return; }
+    if (!Number.isInteger(deckSize) || deckSize < 1) { setErr("Format must be 1G or more (1G = 1 bey, 3G = 3 beys…)"); return; }
     try {
       await createEvent(props.token, {
         season_id: seasonId,
@@ -530,6 +534,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
         date: new Date(date).toISOString(),
         location,
         price_idr: Number(price) || 0,
+        deck_size: deckSize,
         status: status as EventView["status"],
         is_rated: rated,
         challonge_url: link || null,
@@ -557,6 +562,14 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
         <label style={styles.label}>Price (IDR)
           <input style={styles.input} type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
         </label>
+        <label style={styles.label}>Format
+          <select style={styles.input} value={deck} onChange={(e) => setDeck(e.target.value)}>
+            <option value="1">1G — 1 bey (3 parts)</option>
+            <option value="3">3G — 3 beys (9 parts)</option>
+            <option value="4">4G — 4 beys (12 parts)</option>
+            <option value="5">5G — 5 beys (15 parts)</option>
+          </select>
+        </label>
         <label style={styles.label}>Status
           <select style={styles.input} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="draft">draft</option>
@@ -565,6 +578,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
           </select>
         </label>
       </div>
+      <p style={styles.muted}>Format = how many beys each player must register (each bey = Blade + Ratchet + Bit).</p>
       <label style={styles.check}>
         <input type="checkbox" checked={rated} onChange={(e) => setRated(e.target.checked)} /> Rated event
       </label>

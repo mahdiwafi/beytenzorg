@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -139,6 +140,18 @@ func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInp
 	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
 		return domain.Bey{}, domain.ErrBeyNotEditable
 	}
+	// The event's format (1G, 3G, …) caps how many beys may be added.
+	deck, err := s.deckSize(ctx, reg)
+	if err != nil {
+		return domain.Bey{}, err
+	}
+	existing, err := s.st.ListBeysByRegistration(ctx, reg.ID)
+	if err != nil {
+		return domain.Bey{}, err
+	}
+	if len(existing) >= deck {
+		return domain.Bey{}, domain.ErrDeckFull
+	}
 	ct, err := s.validateBey(ctx, in)
 	if err != nil {
 		return domain.Bey{}, err
@@ -245,6 +258,15 @@ func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registratio
 	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
 		return domain.Registration{}, domain.ErrBeyNotEditable
 	}
+	// The event's format dictates the deck size; confirm requires a full deck.
+	deck, err := s.deckSize(ctx, reg)
+	if err != nil {
+		return domain.Registration{}, err
+	}
+	if len(beys) != deck {
+		return domain.Registration{}, fmt.Errorf("this event is %dG — exactly %d beys must be registered, found %d: %w",
+			deck, deck, len(beys), domain.ErrBeyCountMismatch)
+	}
 	now := s.now().UTC()
 	reg.Status = domain.RegStatusConfirmed
 	reg.ConfirmedAt = &now
@@ -298,6 +320,17 @@ func (s *Service) CaptureBey(ctx context.Context, regID, beyID string, in BeyInp
 		Photo: in.Photo, ContentType: ct,
 	}
 	if beyID == "" {
+		deck, err := s.deckSize(ctx, reg)
+		if err != nil {
+			return domain.Bey{}, err
+		}
+		existing, err := s.st.ListBeysByRegistration(ctx, reg.ID)
+		if err != nil {
+			return domain.Bey{}, err
+		}
+		if len(existing) >= deck {
+			return domain.Bey{}, domain.ErrDeckFull
+		}
 		base.ID = id.New()
 		base.Source = domain.BeySourceAdmin
 		base.CreatedAt = s.now().UTC()
@@ -387,6 +420,19 @@ func (s *Service) AdminDetail(ctx context.Context, regID string) (AdminDetailVie
 		out.Beys = append(out.Beys, meta)
 	}
 	return out, nil
+}
+
+// deckSize returns the number of beys the registration's event format requires.
+// Stored 0 (legacy rows / direct seeds) is treated as 1G.
+func (s *Service) deckSize(ctx context.Context, reg domain.Registration) (int, error) {
+	ev, err := s.st.GetEvent(ctx, reg.EventID)
+	if err != nil {
+		return 0, err
+	}
+	if ev.DeckSize < 1 {
+		return 1, nil
+	}
+	return ev.DeckSize, nil
 }
 
 // validateBey checks every part exists, is enabled and matches its slot, then
