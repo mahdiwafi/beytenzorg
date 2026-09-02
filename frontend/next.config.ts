@@ -1,13 +1,11 @@
 import type { NextConfig } from "next";
 
+// Note: Next.js bakes `rewrites()` destinations at BUILD time, so a rewrite
+// cannot read the container's runtime BACKEND_INTERNAL_URL. Proxying is done
+// at request time instead, in app/api/[...path]/route.ts, which reads the env
+// var on every call (falls back to localhost:8080 for local dev).
 const nextConfig: NextConfig = {
   output: "standalone",
-  async rewrites() {
-    // Proxies browser /api calls to the Go backend.
-    // Override via BACKEND_INTERNAL_URL (e.g. the Azure Container App URL).
-    const backend = process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
-    return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];
-  },
 };
 
 export default nextConfig;

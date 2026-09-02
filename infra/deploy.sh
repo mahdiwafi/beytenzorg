@@ -30,7 +30,7 @@ echo "API_FQDN=$API_FQDN"
 
 create_or_update beytenzorg-frontend "$ACR_LOGIN/beytenzorg-frontend:latest" \
   --target-port 3000 --ingress external --cpu 0.5 --memory 1.0Gi \
-  --env-vars "BACKEND_INTERNAL_URL=http://$API_FQDN"
+  --env-vars "BACKEND_INTERNAL_URL=https://$API_FQDN"
 
 FRONT_FQDN=$(az containerapp show -n beytenzorg-frontend -g "$AZURE_RESOURCE_GROUP" \
   --query properties.configuration.ingress.fqdn -o tsv)

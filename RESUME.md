@@ -1,6 +1,6 @@
 # Resume here (Azure deployment)
 
-Status: **paused — infra ready, apps not yet created.**
+Status: **deployed & verified** — both apps running; register + login work end-to-end through the frontend proxy (201/200). Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
 
 ## What exists in Azure (all ready)
 - Resource group `beytenzorg-rg` (canadacentral)

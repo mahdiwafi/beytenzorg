@@ -1,0 +1,75 @@
+// Runtime proxy for /api/* -> Go backend.
+// Unlike next.config rewrites (baked at build time), this reads
+// BACKEND_INTERNAL_URL from the environment on every request, so the
+// container-app env var controls where API calls go. Falls back to
+// http://localhost:8080 for local development.
+import { NextResponse } from "next/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const backend = process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
+
+type Ctx = { params: Promise<{ path: string[] }> };
+
+async function proxy(request: Request, path: string[]) {
+  const { search } = new URL(request.url);
+  const dest = `${backend}/api/${path.join("/")}${search}`;
+
+  // Forward only the headers the backend cares about (host is re-derived,
+  // content-length is recomputed by fetch from the body).
+  const fwdHeaders = ["authorization", "content-type", "x-requested-with"];
+  const headers = new Headers();
+  for (const name of fwdHeaders) {
+    const v = request.headers.get(name);
+    if (v) headers.set(name, v);
+  }
+
+  const init: RequestInit = { method: request.method, headers };
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    init.body = await request.arrayBuffer();
+  }
+
+  const upstream = await fetch(dest, init);
+
+  const outHeaders = new Headers();
+  const ct = upstream.headers.get("content-type");
+  if (ct) outHeaders.set("content-type", ct);
+  const sc = upstream.headers.get("set-cookie");
+  if (sc) outHeaders.set("set-cookie", sc);
+
+  return new NextResponse(await upstream.arrayBuffer(), {
+    status: upstream.status,
+    headers: outHeaders,
+  });
+}
+
+export async function GET(request: Request, ctx: Ctx) {
+  const { path } = await ctx.params;
+  return proxy(request, path);
+}
+
+export async function POST(request: Request, ctx: Ctx) {
+  const { path } = await ctx.params;
+  return proxy(request, path);
+}
+
+export async function PUT(request: Request, ctx: Ctx) {
+  const { path } = await ctx.params;
+  return proxy(request, path);
+}
+
+export async function PATCH(request: Request, ctx: Ctx) {
+  const { path } = await ctx.params;
+  return proxy(request, path);
+}
+
+export async function DELETE(request: Request, ctx: Ctx) {
+  const { path } = await ctx.params;
+  return proxy(request, path);
+}
+
+export async function OPTIONS(request: Request, ctx: Ctx) {
+  const { path } = await ctx.params;
+  return proxy(request, path);
+}
