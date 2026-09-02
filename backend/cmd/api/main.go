@@ -16,18 +16,33 @@ import (
 func main() {
 	port := envOr("PORT", "8080")
 	secret := envOr("TOKEN_SECRET", "dev-secret-change-me-in-production")
-	addr := ":" + port
 
-	st := store.NewMemoryStore()
+	ctx := context.Background()
+
+	// Persistence: Postgres when DATABASE_URL is set, otherwise in-memory (dev/tests).
+	var st store.Store
+	if dbURL := os.Getenv("DATABASE_URL"); dbURL != "" {
+		pg, err := store.NewPostgres(ctx, dbURL)
+		if err != nil {
+			log.Fatalf("postgres: %v", err)
+		}
+		defer pg.Close()
+		st = pg
+		log.Printf("using postgres persistence")
+	} else {
+		st = store.NewMemoryStore()
+		log.Printf("using in-memory persistence (set DATABASE_URL for postgres)")
+	}
+
 	issuer := auth.NewTokenIssuer([]byte(secret), 24*time.Hour)
 	svc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	srv := api.NewServer(svc)
 
+	addr := ":" + port
 	log.Printf("beytenzorg api listening on %s", addr)
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
 		log.Fatal(err)
 	}
-	_ = context.Background
 }
 
 func envOr(key, fallback string) string {
