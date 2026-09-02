@@ -3,6 +3,9 @@
 Status: **deployed & verified** — R2–R5 all live: register + login; seasons/events/registration/proof lifecycle; participant bey photo+parts upload; admin review queue with confirm/retake/capture; WhatsApp mock record on confirm; catalog seeded (24 parts). End-to-end verified through the frontend proxy (register → upload → admin queue/detail → confirm → proof code revealed). Verification test rows were cleaned from the DB afterwards. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
 
 ## D17 — G-format (deck_size) feature (new since last deploy)
+Status: **deployed & live-verified** — created a 3G event, uploaded 2 beys → confirm 422 with "3G … found 2" message, 3rd bey → confirm 200, 4th upload → 422 deck full. Test rows cleaned from Postgres. Existing events (already live) got `deck_size=1` via the boot-time ALTER.
+
+
 - Events carry `deck_size` = the format G-count (1G = 1 bey·3 parts, 3G = 3 beys·9 parts, …). Default **1** on create; presets 1/3/4/5G in the admin form. PATCH `deck_size:0` = keep existing.
 - Participants must register **exactly `deck_size` beys**: uploading past capacity → `422 ErrDeckFull`; admin confirm with an incomplete deck → `422 ErrBeyCountMismatch`. Admin can capture remaining slots, never overflow. UI shows `n/deck_size` progress everywhere (participant card, admin queue + detail, confirm button disables until the deck is full).
 - DB: existing `events` tables get the new column via `ALTER TABLE events ADD COLUMN IF NOT EXISTS deck_size BIGINT NOT NULL DEFAULT 1` in `ensureSchema` (runs on boot) — old events become 1G automatically.
