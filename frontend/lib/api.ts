@@ -39,15 +39,63 @@ export type RegistrationView = {
   proof_code?: string;
 };
 
+// --- bey check-in (R4/R5) ---
+export type PartType = "blade" | "ratchet" | "bit";
+export type CatalogPart = { id: string; type: PartType; name: string };
+
+export type BeyView = {
+  id: string;
+  blade_id: string;
+  ratchet_id: string;
+  bit_id: string;
+  source: "participant" | "admin";
+  content_type: string;
+  created_at: string;
+  photo_url: string;
+};
+
+export type AdminBey = BeyView & {
+  blade_name: string;
+  ratchet_name: string;
+  bit_name: string;
+};
+
+export type AdminRegRow = {
+  id: string;
+  user_id: string;
+  username: string;
+  email: string;
+  status: RegistrationView["status"];
+  admin_note: string;
+  created_at: string;
+  confirmed_at?: string;
+  bey_count: number;
+  has_photo: boolean;
+};
+
+export type AdminQueue = { event: EventView; registrations: AdminRegRow[] };
+
+export type AdminRegDetail = {
+  id: string;
+  event_id: string;
+  user_id: string;
+  username: string;
+  email: string;
+  status: RegistrationView["status"];
+  admin_note: string;
+  created_at: string;
+  confirmed_at?: string;
+  proof_code: string;
+  event: EventView;
+  beys: AdminBey[];
+};
+
 async function request<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+  const isForm = init?.body instanceof FormData;
+  const headers = new Headers(init?.headers as HeadersInit | undefined);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (!isForm) headers.set("Content-Type", "application/json");
+  const res = await fetch(path, { ...init, headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = (body as { error?: string }).error;
@@ -142,4 +190,74 @@ export function registerForEvent(token: string, eventId: string) {
 
 export function myRegistrations(token: string) {
   return request<{ registrations: RegistrationView[] }>("/api/me/registrations", token);
+}
+
+// --- bey check-in API (R4/R5) ---
+
+export function listCatalog() {
+  return request<{ parts: CatalogPart[] }>("/api/catalog", null);
+}
+
+export function createPart(token: string, type: PartType, name: string) {
+  return request<{ id: string; type: PartType; name: string; enabled: boolean }>("/api/admin/parts", token, {
+    method: "POST",
+    body: JSON.stringify({ type, name }),
+  });
+}
+
+export function submitBey(token: string, registrationId: string, form: FormData) {
+  return request<{ bey: BeyView; message: string }>(`/api/registrations/${registrationId}/beys`, token, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function myBeys(token: string, registrationId: string) {
+  return request<{ beys: BeyView[] }>(`/api/registrations/${registrationId}/beys`, token);
+}
+
+export function deleteBey(token: string, registrationId: string, beyId: string) {
+  return request<{ message: string }>(`/api/registrations/${registrationId}/beys/${beyId}`, token, {
+    method: "DELETE",
+  });
+}
+
+export function adminQueue(token: string, eventId: string) {
+  return request<AdminQueue>(`/api/admin/events/${eventId}/registrations`, token);
+}
+
+export function adminRegistration(token: string, registrationId: string) {
+  return request<{ registration: AdminRegDetail }>(`/api/admin/registrations/${registrationId}`, token);
+}
+
+export function adminConfirm(token: string, registrationId: string) {
+  return request<{ registration: AdminRegDetail; message: string }>(
+    `/api/admin/registrations/${registrationId}/confirm`,
+    token,
+    { method: "POST" },
+  );
+}
+
+export function adminRetake(token: string, registrationId: string, note: string) {
+  return request<{ registration: AdminRegDetail; message: string }>(
+    `/api/admin/registrations/${registrationId}/retake`,
+    token,
+    { method: "POST", body: JSON.stringify({ note }) },
+  );
+}
+
+export function adminCaptureBey(token: string, registrationId: string, form: FormData) {
+  return request<{ bey: AdminBey; message: string }>(
+    `/api/admin/registrations/${registrationId}/capture`,
+    token,
+    { method: "POST", body: form },
+  );
+}
+
+// fetch an authenticated photo and expose it as an object URL for <img>.
+export async function authedImage(url: string, token: string): Promise<string> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Photo HTTP ${res.status}`);
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }

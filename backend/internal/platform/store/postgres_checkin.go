@@ -156,4 +156,3 @@ func scanBey(row pgx.Row) (domain.Bey, error) {
 	}
 	return b, nil
 }
-

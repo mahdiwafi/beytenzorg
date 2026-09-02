@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { AdminReview, ParticipantBeyCard } from "@/components/bey";
 import {
   ApiAuthError,
   createEvent,
@@ -71,6 +72,7 @@ export default function Home() {
   const [mine, setMine] = useState<RegistrationView[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [busy, setBusy] = useState(false);
+  const [reviewEventId, setReviewEventId] = useState<string | null>(null);
 
   useEffect(() => {
     const t = localStorage.getItem("beytenzorg_token");
@@ -228,16 +230,28 @@ export default function Home() {
           onRefresh={refreshEvents}
         />
       )}
-      {tab === "mine" && <MyPanel registrations={mine} />}
+      {tab === "mine" && (
+        <MyPanel registrations={mine} token={token!} onChanged={refreshMine} />
+      )}
       {isAdmin && tab === "admin" && (
-        <AdminPanel
-          token={token!}
-          seasons={seasons}
-          events={events}
-          onSeasonsChanged={() => { loadSeasons(); refreshEvents(); }}
-          onStatus={changeStatus}
-          onAdminEvents={loadAdminEvents}
-        />
+        <>
+          <AdminPanel
+            token={token!}
+            seasons={seasons}
+            events={events}
+            onSeasonsChanged={() => { loadSeasons(); refreshEvents(); }}
+            onStatus={changeStatus}
+            onAdminEvents={loadAdminEvents}
+            onReview={setReviewEventId}
+          />
+          {reviewEventId && (
+            <AdminReview
+              token={token!}
+              eventId={reviewEventId}
+              onClose={() => setReviewEventId(null)}
+            />
+          )}
+        </>
       )}
     </main>
   );
@@ -260,6 +274,16 @@ export default function Home() {
     } catch (err) {
       if (err instanceof ApiAuthError) handleExpired();
       else setNotice(err instanceof Error ? err.message : "Failed to load events");
+    }
+  }
+
+  async function refreshMine() {
+    if (!token) return;
+    try {
+      const regs = await myRegistrations(token);
+      setMine(regs.registrations);
+    } catch (err) {
+      if (err instanceof ApiAuthError) handleExpired();
     }
   }
 }
@@ -366,9 +390,13 @@ function EventsPanel(props: {
   );
 }
 
-/* ---------- my registrations ---------- */
+/* ---------- my registrations (R4: upload bey photo + parts) ---------- */
 
-function MyPanel(props: { registrations: RegistrationView[] }) {
+function MyPanel(props: {
+  registrations: RegistrationView[];
+  token: string;
+  onChanged: () => Promise<void>;
+}) {
   if (props.registrations.length === 0) {
     return (
       <section>
@@ -382,21 +410,12 @@ function MyPanel(props: { registrations: RegistrationView[] }) {
       <h2 style={styles.h2}>My registrations</h2>
       <div style={styles.cardGrid}>
         {props.registrations.map((r) => (
-          <article key={r.id} style={styles.eventCard}>
-            <div style={styles.rowBetween}>
-              <h3 style={styles.cardTitle}>{r.event.name}</h3>
-              <span style={{ ...styles.statusPill, background: STATUS_COLOR[r.status] }}>{STATUS_LABEL[r.status]}</span>
-            </div>
-            <p style={styles.muted}>{fmtDateTime(r.event.date)}</p>
-            {r.proof_code ? (
-              <div style={styles.proofBox}>
-                <div style={styles.muted}>Your proof code</div>
-                <div style={styles.proofCode}>{r.proof_code}</div>
-              </div>
-            ) : (
-              <p style={styles.muted}>Proof code appears after admin confirms your payment &amp; bey.</p>
-            )}
-          </article>
+          <ParticipantBeyCard
+            key={r.id}
+            reg={r}
+            token={props.token}
+            onChanged={props.onChanged}
+          />
         ))}
       </div>
     </section>
@@ -412,6 +431,7 @@ function AdminPanel(props: {
   onSeasonsChanged: () => void;
   onStatus: (id: string, status: string) => void;
   onAdminEvents: () => void;
+  onReview: (eventId: string) => void;
 }) {
   return (
     <section>
@@ -440,6 +460,10 @@ function AdminPanel(props: {
                   {STATUS_LABEL[st]}
                 </button>
               ))}
+              <button style={styles.miniBtn}
+                onClick={() => props.onReview(ev.id)}>
+                Review registrations
+              </button>
             </div>
           </article>
         ))}

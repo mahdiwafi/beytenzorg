@@ -1,6 +1,9 @@
 # Resume here (Azure deployment)
 
-Status: **deployed & verified** — register + login + R2/R3 (seasons/events/registration/proof lifecycle) work live. **R4+R5 backend complete & unit/API tested** (participant bey photo+parts upload; admin queue/confirm/retake/capture; WhatsApp mock record; catalog seeded). Frontend R4/R5 UI + deploy are the next step. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
+Status: **deployed & verified** — register + login + R2/R3 (seasons/events/registration/proof lifecycle) work live. **R4+R5 implemented & tested** (backend + frontend) but the new code is NOT deployed to Azure yet — rebuild images + `./infra/deploy.sh` is the next action. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
+
+## R4/R5 UI (current code)
+- `components/bey.tsx` — participant `ParticipantBeyCard` (photo + Blade/Ratchet/Bit selects, remove own bey), admin `AdminReview` queue (open event card → "Review registrations", per-participant photo+parts, capture-from-device, retake note, confirm), `PhotoImg` auth'd image loader. Wired into `app/page.tsx` (My registrations + Admin tab).
 
 ## R4/R5 backend summary (commit after 748c0ad/aa8feb5/c40e694)
 - `internal/domain/checkin.go` — `BeyPart`, `Bey`, `BeySource`, errors.
