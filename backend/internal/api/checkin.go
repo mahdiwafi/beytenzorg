@@ -242,6 +242,26 @@ func (s *Server) handleAdminDeckPhoto(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAddToBracket adds a confirmed registration to the event's Stage 1
+// Challonge bracket, auto-creating the bracket when the event has none (R6).
+// Challonge failures surface as 502 and leave the registration `confirmed` so
+// the admin can retry (AC-R6.3).
+func (s *Server) handleAddToBracket(w http.ResponseWriter, r *http.Request) {
+	reg, err := s.bracketSvc.AddToBracket(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"registration": map[string]any{
+			"id":                       reg.ID,
+			"status":                   reg.Status,
+			"challonge_participant_id": reg.ChallongeParticipantID,
+		},
+		"message": "added to the Stage 1 Challonge bracket",
+	})
+}
+
 // --- helpers ---
 
 // readBeyJSON parses a JSON bey declaration (parts by catalog id).

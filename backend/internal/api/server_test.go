@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
@@ -23,7 +24,8 @@ func newTestServer(t *testing.T) http.Handler {
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
 	checkSvc := checkin.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc).Handler()
+	bracketSvc := bracket.NewService(st)
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc).Handler()
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path, body string, token string) (*httptest.ResponseRecorder, map[string]any) {

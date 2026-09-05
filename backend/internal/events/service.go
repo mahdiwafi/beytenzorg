@@ -125,6 +125,13 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 		return domain.Event{}, err
 	}
 	ev.ID = existing.ID
+	// Keep the Stage 1 bracket id unless the Challonge link itself changed; a
+	// new link is (re)resolved or auto-created on the next add-to-bracket (R6).
+	if in.ChallongeURL != nil {
+		ev.ChallongeTournamentID = ""
+	} else {
+		ev.ChallongeTournamentID = existing.ChallongeTournamentID
+	}
 	return ev, s.st.UpdateEvent(ctx, ev)
 }
 

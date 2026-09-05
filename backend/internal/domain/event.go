@@ -41,7 +41,10 @@ type Event struct {
 	Status       EventStatus
 	IsRated      bool
 	ChallongeURL *string // Stage 1 (round robin) bracket
-	CreatedAt    time.Time
+	// ChallongeTournamentID is the Stage 1 bracket's Challonge id. Empty until
+	// the bracket is linked or auto-created on the first add-to-bracket (R6).
+	ChallongeTournamentID string
+	CreatedAt             time.Time
 }
 
 // Sentinel errors for season/event operations.

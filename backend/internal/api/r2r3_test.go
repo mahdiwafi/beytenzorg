@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
@@ -24,7 +25,8 @@ func newApp(t *testing.T) (http.Handler, *store.MemoryStore) {
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
 	checkSvc := checkin.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc).Handler(), st
+	bracketSvc := bracket.NewService(st)
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc).Handler(), st
 }
 
 func registerToken(t *testing.T, h http.Handler, email, username string) string {

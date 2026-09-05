@@ -58,10 +58,10 @@ func (p *PostgresStore) CreateEvent(ctx context.Context, e domain.Event) (domain
 		e.DeckSize = 1 // events are 1G unless told otherwise
 	}
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO events (id, season_id, name, date, location, notes, price_idr, deck_size, status, is_rated, challonge_url, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+INSERT INTO events (id, season_id, name, date, location, notes, price_idr, deck_size, status, is_rated, challonge_url, challonge_tournament_id, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		e.ID, e.SeasonID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
-		string(e.Status), e.IsRated, e.ChallongeURL, e.CreatedAt)
+		string(e.Status), e.IsRated, e.ChallongeURL, e.ChallongeTournamentID, e.CreatedAt)
 	if isFKViolation(err) {
 		return domain.Event{}, domain.ErrNotFound // referenced season does not exist
 	}
@@ -71,7 +71,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 func (p *PostgresStore) GetEvent(ctx context.Context, id string) (domain.Event, error) {
 	row := p.pool.QueryRow(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.challonge_tournament_id, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 WHERE e.id = $1`, id)
 	return scanEvent(row)
@@ -80,7 +80,7 @@ WHERE e.id = $1`, id)
 func (p *PostgresStore) ListEvents(ctx context.Context) ([]domain.Event, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.challonge_tournament_id, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 ORDER BY e.date`)
 	if err != nil {
@@ -101,10 +101,10 @@ ORDER BY e.date`)
 func (p *PostgresStore) UpdateEvent(ctx context.Context, e domain.Event) error {
 	tag, err := p.pool.Exec(ctx, `
 UPDATE events SET name = $2, date = $3, location = $4, notes = $5,
-       price_idr = $6, deck_size = $7, status = $8, is_rated = $9, challonge_url = $10
+       price_idr = $6, deck_size = $7, status = $8, is_rated = $9, challonge_url = $10, challonge_tournament_id = $11
 WHERE id = $1`,
 		e.ID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
-		string(e.Status), e.IsRated, e.ChallongeURL)
+		string(e.Status), e.IsRated, e.ChallongeURL, e.ChallongeTournamentID)
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,8 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 	var e domain.Event
 	var url *string
 	if err := row.Scan(&e.ID, &e.SeasonID, &e.SeasonName, &e.Name, &e.Date, &e.Location,
-		&e.Notes, &e.PriceIDR, &e.DeckSize, &e.Status, &e.IsRated, &url, &e.CreatedAt); err != nil {
+		&e.Notes, &e.PriceIDR, &e.DeckSize, &e.Status, &e.IsRated, &url,
+		&e.ChallongeTournamentID, &e.CreatedAt); err != nil {
 		return domain.Event{}, mapNoRows(err)
 	}
 	e.ChallongeURL = url
@@ -129,10 +130,10 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 
 func (p *PostgresStore) CreateRegistration(ctx context.Context, r domain.Registration) (domain.Registration, error) {
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		r.ID, r.EventID, r.UserID, string(r.Status), r.ProofCode, r.AdminNote,
-		r.CreatedAt, r.ConfirmedAt)
+		r.ChallongeParticipantID, r.CreatedAt, r.ConfirmedAt)
 	if isUniqueViolation(err) {
 		// Either the (event,user) pair or the proof code already exists.
 		if _, dup := p.GetRegistrationByEventUser(ctx, r.EventID, r.UserID); dup == nil {
@@ -148,21 +149,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 
 func (p *PostgresStore) GetRegistrationByID(ctx context.Context, id string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE id = $1`, id)
 	return scanRegistration(row)
 }
 
 func (p *PostgresStore) GetRegistrationByEventUser(ctx context.Context, eventID, userID string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE event_id = $1 AND user_id = $2`, eventID, userID)
 	return scanRegistration(row)
 }
 
 func (p *PostgresStore) ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 	if err != nil {
 		return nil, err
@@ -181,9 +182,9 @@ FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 
 func (p *PostgresStore) UpdateRegistration(ctx context.Context, r domain.Registration) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, confirmed_at = $5
+UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, confirmed_at = $5, challonge_participant_id = $6
 WHERE id = $1`,
-		r.ID, string(r.Status), r.ProofCode, r.AdminNote, r.ConfirmedAt)
+		r.ID, string(r.Status), r.ProofCode, r.AdminNote, r.ConfirmedAt, r.ChallongeParticipantID)
 	if err != nil {
 		return err
 	}
@@ -196,7 +197,7 @@ WHERE id = $1`,
 func scanRegistration(row pgx.Row) (domain.Registration, error) {
 	var r domain.Registration
 	if err := row.Scan(&r.ID, &r.EventID, &r.UserID, &r.Status, &r.ProofCode,
-		&r.AdminNote, &r.CreatedAt, &r.ConfirmedAt); err != nil {
+		&r.AdminNote, &r.ChallongeParticipantID, &r.CreatedAt, &r.ConfirmedAt); err != nil {
 		return domain.Registration{}, mapNoRows(err)
 	}
 	return r, nil

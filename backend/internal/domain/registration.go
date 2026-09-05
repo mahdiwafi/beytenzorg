@@ -21,14 +21,15 @@ const (
 // generated at registration time but only surfaced to the participant once the
 // registration is confirmed (SPEC R3.2, §6).
 type Registration struct {
-	ID          string
-	EventID     string
-	UserID      string
-	Status      RegistrationStatus
-	ProofCode   string
-	AdminNote   string
-	CreatedAt   time.Time
-	ConfirmedAt *time.Time
+	ID                     string
+	EventID                string
+	UserID                 string
+	Status                 RegistrationStatus
+	ProofCode              string
+	AdminNote              string
+	ChallongeParticipantID string // Challonge participant id once added to Stage 1 (R6)
+	CreatedAt              time.Time
+	ConfirmedAt            *time.Time
 }
 
 // Sentinel errors for registrations.
@@ -36,4 +37,9 @@ var (
 	ErrAlreadyRegistered = errors.New("already registered for this event")
 	ErrProofHidden       = errors.New("proof code is only visible after confirmation")
 	ErrProofCodeTaken    = errors.New("generated proof code collided")
+
+	// R6 — Challonge bracket add.
+	ErrNotConfirmed     = errors.New("registration must be confirmed before adding it to the bracket")
+	ErrAlreadyInBracket = errors.New("registration is already in the bracket")
+	ErrChallonge        = errors.New("Challonge operation failed")
 )

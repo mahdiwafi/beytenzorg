@@ -1,0 +1,248 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
+)
+
+// fakeR6API is a Challonge double for the R6 HTTP tests.
+type fakeR6API struct {
+	createTour bracket.Tournament
+	createErr  error
+	createIn   []bracket.CreateTournamentInput
+
+	resolveTour bracket.Tournament
+	resolveErr  error
+	resolveSlug string
+
+	addID  int64
+	addErr error
+	addIn  []bracket.AddParticipantInput
+}
+
+func (f *fakeR6API) CreateTournament(_ context.Context, in bracket.CreateTournamentInput) (bracket.Tournament, error) {
+	f.createIn = append(f.createIn, in)
+	return f.createTour, f.createErr
+}
+
+func (f *fakeR6API) ResolveTournament(_ context.Context, slug string) (bracket.Tournament, error) {
+	f.resolveSlug = slug
+	return f.resolveTour, f.resolveErr
+}
+
+func (f *fakeR6API) AddParticipant(_ context.Context, _ string, in bracket.AddParticipantInput) (int64, error) {
+	f.addIn = append(f.addIn, in)
+	return f.addID, f.addErr
+}
+
+// newR6App builds a test server whose bracket service uses the given fake.
+func newR6App(t *testing.T, fake *fakeR6API) (http.Handler, *store.MemoryStore, *fakeR6API) {
+	t.Helper()
+	st := store.NewMemoryStore()
+	issuer := auth.NewTokenIssuer([]byte("test-secret-32-bytes-minimum!!"), time.Hour)
+	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
+	eventsSvc := events.NewService(st)
+	regSvc := registration.NewService(st)
+	checkSvc := checkin.NewService(st)
+	bracketSvc := bracket.NewService(st, bracket.WithAPI(fake), bracket.WithLogf(func(string, ...any) {}))
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc).Handler(), st, fake
+}
+
+// seedR6Flow creates an open event (with an optional Challonge link), registers
+// a participant, declares one bey (1G) and uploads the deck photo, then the
+// admin confirms. Returns admin token, player token, event id, registration id.
+func seedR6Flow(t *testing.T, h http.Handler, st *store.MemoryStore, link string) (admin, player, evID, regID string) {
+	t.Helper()
+	seedAPICatalog(t, st)
+	admin = registerToken(t, h, "admin@example.com", "theadmin")
+	player = registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", link), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	evID, _ = body["id"].(string)
+
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+evID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register: got %d; body=%v", rec.Code, regBody)
+	}
+	regMap, _ := regBody["registration"].(map[string]any)
+	regID, _ = regMap["id"].(string)
+
+	blade, ratchet, bit := apiParts(t, st)
+	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, blade, ratchet, bit)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("submit bey: got %d", rec.Code)
+	}
+	rec, _ = doDeckPhotoUpload(t, h, "/api/registrations/"+regID+"/deck-photo", player, pngBytes())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload deck photo: got %d", rec.Code)
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirm: got %d", rec.Code)
+	}
+	return admin, player, evID, regID
+}
+
+// AC-R6.1 (HTTP): a confirmed registration on an event with an existing Stage 1
+// link is added by email + username; participant id stored; status becomes
+// added_to_bracket.
+func TestAC_R6_1_AddToBracket_ExistingLinkHTTP(t *testing.T) {
+	const link = "https://challonge.com/blaze-cup-s1"
+	fake := &fakeR6API{
+		resolveTour: bracket.Tournament{ID: "77", URL: link},
+		addID:       501,
+	}
+	h, st, _ := newR6App(t, fake)
+	admin, player, _, regID := seedR6Flow(t, h, st, link)
+
+	// Non-admin cannot add (R6 is an admin action).
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", player)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("player add: got %d, want 403; body=%v", rec.Code, body)
+	}
+
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add to bracket: got %d; body=%v", rec.Code, body)
+	}
+	r := body["registration"].(map[string]any)
+	if r["status"] != string(domain.RegStatusAddedToBracket) {
+		t.Fatalf("status = %v, want added_to_bracket", r["status"])
+	}
+	if r["challonge_participant_id"] != "501" {
+		t.Fatalf("participant id = %v, want 501", r["challonge_participant_id"])
+	}
+
+	// The admin detail reflects the new status and the bracket link is stored.
+	rec, detail := doJSON(t, h, http.MethodGet, "/api/admin/registrations/"+regID, "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail: got %d", rec.Code)
+	}
+	d := detail["registration"].(map[string]any)
+	if d["status"] != string(domain.RegStatusAddedToBracket) {
+		t.Fatalf("detail status = %v", d["status"])
+	}
+	ev := d["event"].(map[string]any)
+	if ev["challonge_url"] != link {
+		t.Fatalf("event challonge_url = %v, want %s", ev["challonge_url"], link)
+	}
+	if fake.resolveSlug != "blaze-cup-s1" {
+		t.Fatalf("resolved slug = %q, want blaze-cup-s1", fake.resolveSlug)
+	}
+	if len(fake.addIn) != 1 || fake.addIn[0].Email != "player@example.com" || fake.addIn[0].Name != "blader_one" {
+		t.Fatalf("participant input = %+v", fake.addIn)
+	}
+}
+
+// AC-R6.2 (HTTP): an event with no bracket gets a round-robin Stage 1 bracket
+// auto-created and linked before the participant is added.
+func TestAC_R6_2_AutoCreate_Stage1HTTP(t *testing.T) {
+	fake := &fakeR6API{
+		createTour: bracket.Tournament{ID: "99", URL: "https://challonge.com/blaze-cup-abcdef12-s1"},
+		addID:      601,
+	}
+	h, st, _ := newR6App(t, fake)
+	admin, _, evID, regID := seedR6Flow(t, h, st, "")
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add to bracket: got %d; body=%v", rec.Code, body)
+	}
+	if body["registration"].(map[string]any)["status"] != string(domain.RegStatusAddedToBracket) {
+		t.Fatalf("status = %v", body["registration"])
+	}
+	if len(fake.createIn) != 1 {
+		t.Fatalf("create called %d times, want 1", len(fake.createIn))
+	}
+	in := fake.createIn[0]
+	if in.TournamentType != "round robin" || in.RegistrationType != "closed" {
+		t.Fatalf("auto-create input wrong: %+v", in)
+	}
+	if in.URL == "" {
+		t.Fatal("auto-create needs a unique url slug")
+	}
+
+	// The event now carries the auto-created bracket link.
+	ev, err := st.GetEvent(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if ev.ChallongeTournamentID != "99" || ev.ChallongeURL == nil || *ev.ChallongeURL == "" {
+		t.Fatalf("event bracket not stored: %+v", ev)
+	}
+}
+
+// AC-R6.3 (HTTP): Challonge failures return a clear 502 and the registration
+// stays confirmed (retryable); a retry succeeds.
+func TestAC_R6_3_ChallongeDownHTTP(t *testing.T) {
+	fake := &fakeR6API{createErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
+	h, st, _ := newR6App(t, fake)
+	admin, _, _, regID := seedR6Flow(t, h, st, "")
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("add when Challonge down: got %d, want 502; body=%v", rec.Code, body)
+	}
+	if errMsg, _ := body["error"].(string); errMsg == "" {
+		t.Fatal("expected a clear error message")
+	}
+	reg, err := st.GetRegistrationByID(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("get registration: %v", err)
+	}
+	if reg.Status != domain.RegStatusConfirmed {
+		t.Fatalf("status after failed add = %s, want confirmed (retryable)", reg.Status)
+	}
+
+	// Retry once Challonge is reachable again.
+	fake.createErr = nil
+	fake.createTour = bracket.Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-abcdef12-s1"}
+	fake.addID = 777
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retry add: got %d; body=%v", rec.Code, body)
+	}
+	if body["registration"].(map[string]any)["status"] != string(domain.RegStatusAddedToBracket) {
+		t.Fatalf("status after retry = %v", body["registration"])
+	}
+}
+
+// Adding a registration that is not confirmed yet is refused (422).
+func TestAddToBracket_BeforeConfirmHTTP(t *testing.T) {
+	fake := &fakeR6API{}
+	h, st, _ := newR6App(t, fake)
+	seedAPICatalog(t, st)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+	evID := createEventFor(t, h, admin, seasonID)
+	doJSON(t, h, http.MethodPatch, "/api/events/"+evID, `{"status":"open"}`, admin)
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+evID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register: got %d", rec.Code)
+	}
+	regID := regBody["registration"].(map[string]any)["id"].(string)
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("add unconfirmed: got %d, want 422; body=%v", rec.Code, body)
+	}
+	if len(fake.addIn) != 0 && len(fake.createIn) != 0 {
+		t.Fatal("no Challonge calls should happen for an unconfirmed registration")
+	}
+}

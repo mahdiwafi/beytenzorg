@@ -1,0 +1,245 @@
+package bracket
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/id"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+)
+
+// fakeAPI is an in-memory Challonge double for the R6 service tests.
+type fakeAPI struct {
+	createTour Tournament
+	createErr  error
+	createIn   []CreateTournamentInput
+
+	resolveTour Tournament
+	resolveErr  error
+	resolveSlug string
+	resolveN    int
+
+	addID  int64
+	addErr error
+	addIn  []AddParticipantInput
+}
+
+func (f *fakeAPI) CreateTournament(_ context.Context, in CreateTournamentInput) (Tournament, error) {
+	f.createIn = append(f.createIn, in)
+	return f.createTour, f.createErr
+}
+
+func (f *fakeAPI) ResolveTournament(_ context.Context, slug string) (Tournament, error) {
+	f.resolveSlug = slug
+	f.resolveN++
+	return f.resolveTour, f.resolveErr
+}
+
+func (f *fakeAPI) AddParticipant(_ context.Context, _ string, in AddParticipantInput) (int64, error) {
+	f.addIn = append(f.addIn, in)
+	return f.addID, f.addErr
+}
+
+// seedFixture writes a season, a user and their confirmed registration for an
+// event (optionally with a pre-existing Challonge Stage 1 link) into the store.
+func seedFixture(t *testing.T, st store.Store, withLink bool) (regID string, user domain.User) {
+	t.Helper()
+	ctx := context.Background()
+
+	sn, err := st.CreateSeason(ctx, domain.Season{
+		ID: id.New(), Name: "2026-1",
+		StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+	ev := domain.Event{
+		ID: id.New(), SeasonID: sn.ID, Name: "Blaze Cup", Date: time.Now().Add(48 * time.Hour),
+		Status: domain.EventStatusOpen, DeckSize: 1, IsRated: true,
+	}
+	if withLink {
+		u := "https://challonge.com/blaze-cup-s1"
+		ev.ChallongeURL = &u
+	}
+	if _, err := st.CreateEvent(ctx, ev); err != nil {
+		t.Fatalf("create event: %v", err)
+	}
+
+	user = domain.User{
+		ID: id.New(), Email: "blader@example.com", Username: "blader_one", Role: domain.RoleParticipant,
+	}
+	if err := st.CreateUser(ctx, user); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	reg, err := st.CreateRegistration(ctx, domain.Registration{
+		ID: id.New(), EventID: ev.ID, UserID: user.ID,
+		Status: domain.RegStatusConfirmed, ProofCode: "ABC123", CreatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("create registration: %v", err)
+	}
+	return reg.ID, user
+}
+
+func newSvc(t *testing.T, st store.Store, f *fakeAPI) *Service {
+	t.Helper()
+	return NewService(st, WithAPI(f), WithLogf(func(string, ...any) {}))
+}
+
+// AC-R6.1: a confirmed registration on an event with an existing Stage 1 link
+// is added by email + username; the Challonge participant id is stored and the
+// status becomes added_to_bracket.
+func TestAC_R6_1_AddWithExistingStage1Link(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, user := seedFixture(t, st, true)
+	f := &fakeAPI{
+		resolveTour: Tournament{ID: "77", URL: "https://challonge.com/blaze-cup-s1"},
+		addID:       501,
+	}
+	svc := newSvc(t, st, f)
+
+	reg, err := svc.AddToBracket(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("add to bracket: %v", err)
+	}
+	if reg.Status != domain.RegStatusAddedToBracket {
+		t.Fatalf("status = %s, want added_to_bracket", reg.Status)
+	}
+	if reg.ChallongeParticipantID != "501" {
+		t.Fatalf("challonge participant id = %q, want 501", reg.ChallongeParticipantID)
+	}
+	if f.resolveN != 1 {
+		t.Fatalf("resolve called %d times, want 1", f.resolveN)
+	}
+	if f.resolveSlug != "blaze-cup-s1" {
+		t.Fatalf("resolved slug %q, want blaze-cup-s1", f.resolveSlug)
+	}
+	if len(f.addIn) != 1 || f.addIn[0].Name != user.Username || f.addIn[0].Email != user.Email {
+		t.Fatalf("participant input = %+v, want username+email of %s", f.addIn, user.Username)
+	}
+	// The resolved Challonge id is persisted on the event.
+	ev, err := st.GetEvent(context.Background(), reg.EventID)
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if ev.ChallongeTournamentID != "77" {
+		t.Fatalf("event tournament id = %q, want 77", ev.ChallongeTournamentID)
+	}
+}
+
+// AC-R6.2: an event without a Stage 1 bracket gets a round-robin bracket
+// auto-created and linked before the participant is added.
+func TestAC_R6_2_AutoCreateStage1Bracket(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, false)
+	f := &fakeAPI{
+		createTour: Tournament{ID: "99", URL: "https://challonge.com/blaze-cup-12345678-s1"},
+		addID:      601,
+	}
+	svc := newSvc(t, st, f)
+
+	reg, err := svc.AddToBracket(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("add to bracket: %v", err)
+	}
+	if reg.Status != domain.RegStatusAddedToBracket {
+		t.Fatalf("status = %s, want added_to_bracket", reg.Status)
+	}
+	if len(f.createIn) != 1 {
+		t.Fatalf("create called %d times, want 1", len(f.createIn))
+	}
+	in := f.createIn[0]
+	if in.TournamentType != "round robin" {
+		t.Fatalf("tournament type = %q, want round robin", in.TournamentType)
+	}
+	if in.RegistrationType != "closed" {
+		t.Fatalf("registration type = %q, want closed", in.RegistrationType)
+	}
+	if in.Name == "" || in.URL == "" {
+		t.Fatalf("create input missing name/url: %+v", in)
+	}
+	if len(f.addIn) != 1 {
+		t.Fatalf("participant added %d times, want 1", len(f.addIn))
+	}
+	ev, err := st.GetEvent(context.Background(), reg.EventID)
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if ev.ChallongeTournamentID != "99" {
+		t.Fatalf("event tournament id = %q, want 99", ev.ChallongeTournamentID)
+	}
+	if ev.ChallongeURL == nil || *ev.ChallongeURL == "" {
+		t.Fatal("auto-created bracket url was not stored on the event")
+	}
+}
+
+// AC-R6.3: when Challonge errors, the API error is clear and the registration
+// stays confirmed so the admin can retry successfully afterwards.
+func TestAC_R6_3_ChallongeDownStaysConfirmedThenRetrySucceeds(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, false)
+	f := &fakeAPI{createErr: errors.New("Challonge 503: rate limited")}
+	svc := newSvc(t, st, f)
+
+	_, err := svc.AddToBracket(context.Background(), regID)
+	if err == nil {
+		t.Fatal("expected an error when Challonge is down")
+	}
+	if !errors.Is(err, domain.ErrChallonge) {
+		t.Fatalf("error = %v, want a domain.ErrChallonge", err)
+	}
+	reg, gerr := st.GetRegistrationByID(context.Background(), regID)
+	if gerr != nil {
+		t.Fatalf("get registration: %v", gerr)
+	}
+	if reg.Status != domain.RegStatusConfirmed {
+		t.Fatalf("status after failed add = %s, want confirmed (retryable)", reg.Status)
+	}
+
+	// Simulate the admin retrying once Challonge is back.
+	f.createErr = nil
+	f.createTour = Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-12345678-s1"}
+	f.addID = 777
+	if _, err := svc.AddToBracket(context.Background(), regID); err != nil {
+		t.Fatalf("retry add to bracket: %v", err)
+	}
+	reg, _ = st.GetRegistrationByID(context.Background(), regID)
+	if reg.Status != domain.RegStatusAddedToBracket {
+		t.Fatalf("status after retry = %s, want added_to_bracket", reg.Status)
+	}
+}
+
+func TestAddToBracket_RequiresConfirmed(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, true)
+	// Knock the registration back to `submitted`.
+	reg, _ := st.GetRegistrationByID(context.Background(), regID)
+	reg.Status = domain.RegStatusSubmitted
+	if err := st.UpdateRegistration(context.Background(), reg); err != nil {
+		t.Fatalf("update registration: %v", err)
+	}
+	svc := newSvc(t, st, &fakeAPI{})
+
+	if _, err := svc.AddToBracket(context.Background(), regID); !errors.Is(err, domain.ErrNotConfirmed) {
+		t.Fatalf("error = %v, want ErrNotConfirmed", err)
+	}
+}
+
+func TestAddToBracket_AlreadyInBracket(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, true)
+	reg, _ := st.GetRegistrationByID(context.Background(), regID)
+	reg.Status = domain.RegStatusAddedToBracket
+	reg.ChallongeParticipantID = "42"
+	if err := st.UpdateRegistration(context.Background(), reg); err != nil {
+		t.Fatalf("update registration: %v", err)
+	}
+	svc := newSvc(t, st, &fakeAPI{})
+
+	if _, err := svc.AddToBracket(context.Background(), regID); !errors.Is(err, domain.ErrAlreadyInBracket) {
+		t.Fatalf("error = %v, want ErrAlreadyInBracket", err)
+	}
+}

@@ -300,3 +300,14 @@ export async function authedImage(url: string, token: string): Promise<string> {
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
+
+// R6 — add a confirmed registration to the event's Stage 1 Challonge bracket
+// (auto-creates the bracket when the event has none). Errors keep the
+// registration `confirmed` so the admin can retry.
+export function adminAddToBracket(token: string, registrationId: string) {
+  return request<{ message: string }>(
+    `/api/admin/registrations/${registrationId}/add-to-bracket`,
+    token,
+    { method: "POST" },
+  );
+}

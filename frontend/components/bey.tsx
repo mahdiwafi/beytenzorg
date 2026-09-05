@@ -10,6 +10,7 @@ import { FormEvent, useEffect, useState } from "react";
 import {
   AdminQueue,
   AdminRegDetail,
+  adminAddToBracket,
   adminConfirm,
   adminDeckPhoto,
   adminQueue,
@@ -439,6 +440,24 @@ export function AdminReview({
     }
   }
 
+  // R6: add the confirmed registration to the event's Stage 1 Challonge
+  // bracket (auto-creating it if the event has none). On failure the
+  // registration stays confirmed and the admin can press the button again.
+  async function addToBracket() {
+    if (!selectedId) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await adminAddToBracket(token, selectedId);
+      setNotice(res.message);
+      await refreshDetailAndQueue();
+    } catch (ex) {
+      setNotice(ex instanceof Error ? ex.message : "Add to bracket failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     let alive = true;
     adminQueue(token, eventId)
@@ -573,22 +592,45 @@ export function AdminReview({
                   <button style={s.ghost} onClick={retake} disabled={busy}>
                     Request retake
                   </button>
-                  <button
-                    style={s.primary}
-                    onClick={confirm}
-                    disabled={busy || detail.beys.length < deck || !detail.has_deck_photo}
-                  >
-                    {detail.beys.length < deck
-                      ? `Need ${deck - detail.beys.length} more bey${deck - detail.beys.length === 1 ? "" : "s"}`
-                      : !detail.has_deck_photo
-                        ? "Awaiting deck photo"
-                        : "✓ Confirm — paid & verified"}
-                  </button>
+                  {/* The confirm button only appears once the deck is confirmable:
+                      full bey deck AND the deck photo present (D17/D18). Before
+                      that the steps above say exactly what is missing. */}
+                  {detail.beys.length >= deck && detail.has_deck_photo && (
+                    <button style={s.primary} onClick={confirm} disabled={busy}>
+                      ✓ Confirm — paid & verified
+                    </button>
+                  )}
                 </div>
               </>
             )}
             {detail.status === "confirmed" && (
-              <p style={s.notice}>Confirmed — ready to be added to the Challonge bracket (R6).</p>
+              <div style={s.bracketBox}>
+                <p style={s.notice} >Confirmed ✓ — payment marked paid and deck verified.</p>
+                <button style={s.primary} onClick={addToBracket} disabled={busy}>
+                  {busy ? "Working…" : "＋ Add to Stage 1 Challonge bracket"}
+                </button>
+                {detail.event.challonge_url ? (
+                  <p style={s.muted}>
+                    <a style={s.link} href={detail.event.challonge_url} target="_blank" rel="noreferrer">
+                      Open the event&apos;s Stage 1 bracket ↗
+                    </a>
+                  </p>
+                ) : (
+                  <p style={s.muted}>No bracket yet — one is auto-created on Challonge the first time you add a player.</p>
+                )}
+              </div>
+            )}
+            {detail.status === "added_to_bracket" && (
+              <div style={s.bracketBox}>
+                <p style={s.notice}>✓ In the Stage 1 (Round Robin) Challonge bracket.</p>
+                {detail.event.challonge_url && (
+                  <p style={s.muted}>
+                    <a style={s.link} href={detail.event.challonge_url} target="_blank" rel="noreferrer">
+                      Open the Stage 1 bracket ↗
+                    </a>
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -770,6 +812,18 @@ const s: Record<string, React.CSSProperties> = {
   error: { color: "#dc2626", fontSize: 13, margin: 0 },
   notice: { color: "#16a34a", fontSize: 13, margin: "6px 0" },
   empty: { color: "#6b7280", fontSize: 14 },
+  link: { color: "#2563eb", fontSize: 13 },
+  bracketBox: {
+    border: "1px solid #d1e7dd",
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
+    background: "#f0fdf4",
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+    alignItems: "flex-start",
+  },
   partRow: { display: "flex", gap: 8, alignItems: "center" },
   beyBadge: {
     background: "#2563eb",

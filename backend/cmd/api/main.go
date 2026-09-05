@@ -10,6 +10,7 @@ import (
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/api"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/catalog"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
@@ -48,8 +49,9 @@ func main() {
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
-	checkSvc := checkin.NewService(st) // WhatsApp adapter stays mock (D8) until credentials exist
-	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc)
+	checkSvc := checkin.NewService(st)   // WhatsApp adapter stays mock (D8) until credentials exist
+	bracketSvc := bracket.NewService(st) // Challonge reads CHALLONGE_API_KEY; unset -> clear retryable error (R6.3)
+	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc)
 
 	addr := ":" + port
 	log.Printf("beytenzorg api listening on %s", addr)

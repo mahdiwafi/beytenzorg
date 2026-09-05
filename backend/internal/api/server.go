@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/auth"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
@@ -18,15 +19,16 @@ import (
 
 // Server holds handlers' dependencies.
 type Server struct {
-	authSvc   *auth.AccountService
-	eventsSvc *events.Service
-	regSvc    *registration.Service
-	checkSvc  *checkin.Service
+	authSvc    *auth.AccountService
+	eventsSvc  *events.Service
+	regSvc     *registration.Service
+	checkSvc   *checkin.Service
+	bracketSvc *bracket.Service
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service) *Server {
-	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc}
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service) *Server {
+	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc}
 }
 
 // Handler returns the root HTTP handler.
@@ -71,6 +73,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/registrations/{id}/retake", s.requireAdmin(s.handleRetake))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/beys", s.requireAdmin(s.handleAdminBey))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/deck-photo", s.requireAdmin(s.handleAdminDeckPhoto))
+
+	// R6 Challonge add & auto-create
+	mux.HandleFunc("POST /api/admin/registrations/{id}/add-to-bracket", s.requireAdmin(s.handleAddToBracket))
 
 	return withCORS(logRequests(mux))
 }
@@ -454,6 +459,14 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
+	case errors.Is(err, domain.ErrAlreadyInBracket):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, domain.ErrNotConfirmed):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, domain.ErrChallonge):
+		// Challonge is a downstream system — tell the admin what happened and
+		// leave the registration retryable (AC-R6.3).
+		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	default:
