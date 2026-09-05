@@ -27,7 +27,7 @@ type Registration struct {
 	Status                 RegistrationStatus
 	ProofCode              string
 	AdminNote              string
-	ChallongeParticipantID string // Challonge participant id once added to Stage 1 (R6)
+	ChallongeParticipantID string // Challonge participant id once added to the bracket (R6)
 	CreatedAt              time.Time
 	ConfirmedAt            *time.Time
 }

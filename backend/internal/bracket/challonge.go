@@ -23,6 +23,19 @@ const (
 	// alternative (Authorization-Type: v1 + the key) — no OAuth flow needed.
 	defaultChallongeBase = "https://api.challonge.com/v2.1"
 	httpTimeout          = 20 * time.Second
+
+	// Beytenzorg runs two-stage tournaments (confirmed with the club's real
+	// Challonge brackets), so an event's bracket is auto-created as Challonge's
+	// two-stage format: a round-robin group stage (groups of up to 6, single
+	// round robin, ranked by points scored) feeding a double-elimination top cut
+	// with split participants + placement matches. grand_finals_modifier stays
+	// blank so the losers-bracket winner must beat the winners-bracket winner
+	// twice (1–2 grand finals). Challonge only accepts an advance count that is
+	// a power of two — hence 4 per group: a group of ≤4 therefore advances
+	// everyone, and two full 6-groups send 8 players to the DE final (the shape
+	// real Beytenzorg events use).
+	twoStageGroupSize       = 6
+	twoStageAdvancePerGroup = 4
 )
 
 // newHTTPAPI builds the production Challonge client from the environment.
@@ -89,19 +102,28 @@ func (t chTournament) tournament() Tournament {
 	return Tournament{ID: t.Data.ID, URL: link}
 }
 
-// CreateTournament auto-creates a Stage 1 (Round Robin, closed registration)
-// bracket. url is omitted so Challonge generates a unique slug; we store the
-// returned id + full URL. round_robin_options is required for round robin and
-// iterations:1 makes it a single round robin (each player plays each once).
+// CreateTournament auto-creates the event's bracket as a Challonge two-stage
+// tournament (round-robin group stage → double-elimination top cut; closed
+// registration) — the format real Beytenzorg events use. url is omitted so
+// Challonge generates a unique slug; we store the returned id + full URL.
 func (c *httpAPI) CreateTournament(ctx context.Context, in CreateTournamentInput) (Tournament, error) {
 	payload := map[string]any{
 		"data": map[string]any{
 			"type": "tournaments",
 			"attributes": map[string]any{
 				"name":                 in.Name,
-				"tournament_type":      in.TournamentType,
+				"tournament_type":      "double elimination",
 				"registration_options": map[string]any{"open_signup": false},
-				"round_robin_options":  map[string]any{"iterations": 1, "ranking": "match wins"},
+				"group_stage_enabled":  true,
+				"group_stage_options": map[string]any{
+					"stage_type":                             "round robin",
+					"group_size":                             twoStageGroupSize,
+					"participant_count_to_advance_per_group": twoStageAdvancePerGroup,
+					"rr_iterations":                          1,
+					"ranked_by":                              "points scored",
+				},
+				"double_elimination_options": map[string]any{"split_participants": true},
+				"match_options":              map[string]any{"consolation_matches_target_rank": 3},
 			},
 		},
 	}

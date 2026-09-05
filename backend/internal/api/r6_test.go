@@ -170,7 +170,7 @@ func TestAC_R6_2_AutoCreate_Stage1HTTP(t *testing.T) {
 		t.Fatalf("create called %d times, want 1", len(fake.createIn))
 	}
 	in := fake.createIn[0]
-	if in.TournamentType != "round robin" || in.RegistrationType != "closed" {
+	if in.Name != "Blaze Cup · Groups → Double Elim" {
 		t.Fatalf("auto-create input wrong: %+v", in)
 	}
 

@@ -440,8 +440,8 @@ export function AdminReview({
     }
   }
 
-  // R6: add the confirmed registration to the event's Stage 1 Challonge
-  // bracket (auto-creating it if the event has none). On failure the
+  // R6: add the confirmed registration to the event's Challonge bracket
+  // (auto-creating the two-stage bracket if the event has none). On failure the
   // registration stays confirmed and the admin can press the button again.
   async function addToBracket() {
     if (!selectedId) return;
@@ -608,26 +608,26 @@ export function AdminReview({
               <div style={s.bracketBox}>
                 <p style={s.notice} >Confirmed ✓ — payment marked paid and deck verified.</p>
                 <button style={s.primary} onClick={addToBracket} disabled={busy}>
-                  {busy ? "Working…" : "＋ Add to Stage 1 Challonge bracket"}
+                  {busy ? "Working…" : "＋ Add to Challonge bracket"}
                 </button>
                 {detail.event.challonge_url ? (
                   <p style={s.muted}>
                     <a style={s.link} href={detail.event.challonge_url} target="_blank" rel="noreferrer">
-                      Open the event&apos;s Stage 1 bracket ↗
+                      Open the event&apos;s bracket ↗
                     </a>
                   </p>
                 ) : (
-                  <p style={s.muted}>No bracket yet — one is auto-created on Challonge the first time you add a player.</p>
+                  <p style={s.muted}>No bracket yet — a two-stage one (groups → double elim) is auto-created on Challonge the first time you add a player.</p>
                 )}
               </div>
             )}
             {detail.status === "added_to_bracket" && (
               <div style={s.bracketBox}>
-                <p style={s.notice}>✓ In the Stage 1 (Round Robin) Challonge bracket.</p>
+                <p style={s.notice}>✓ In the Challonge bracket (groups → double elim).</p>
                 {detail.event.challonge_url && (
                   <p style={s.muted}>
                     <a style={s.link} href={detail.event.challonge_url} target="_blank" rel="noreferrer">
-                      Open the Stage 1 bracket ↗
+                      Open the bracket ↗
                     </a>
                   </p>
                 )}

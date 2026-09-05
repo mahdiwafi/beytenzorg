@@ -243,10 +243,10 @@ func (s *Server) handleAdminDeckPhoto(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAddToBracket adds a confirmed registration to the event's Stage 1
-// Challonge bracket, auto-creating the bracket when the event has none (R6).
-// Challonge failures surface as 502 and leave the registration `confirmed` so
-// the admin can retry (AC-R6.3).
+// handleAddToBracket adds a confirmed registration to the event's Challonge
+// bracket (two-stage: groups → double-elimination), auto-creating it when the
+// event has none (R6). Challonge failures surface as 502 and leave the
+// registration `confirmed` so the admin can retry (AC-R6.3).
 func (s *Server) handleAddToBracket(w http.ResponseWriter, r *http.Request) {
 	reg, err := s.bracketSvc.AddToBracket(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -259,12 +259,12 @@ func (s *Server) handleAddToBracket(w http.ResponseWriter, r *http.Request) {
 			"status":                   reg.Status,
 			"challonge_participant_id": reg.ChallongeParticipantID,
 		},
-		"message": "added to the Stage 1 Challonge bracket",
+		"message": "added to the Challonge bracket",
 	})
 }
 
-// handleSyncToBracket is the event-card action: create the Stage 1 Challonge
-// bracket when the event has none yet, then add every confirmed participant.
+// handleSyncToBracket is the event-card action: create the event's two-stage
+// Challonge bracket when it has none yet, then add every confirmed participant.
 // The response summarises the sync so the admin sees what was added, what was
 // skipped (already in / not confirmed), and any per-registration failures.
 func (s *Server) handleSyncToBracket(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +279,7 @@ func (s *Server) handleSyncToBracket(w http.ResponseWriter, r *http.Request) {
 			"registration_id": f.RegistrationID, "username": f.Username, "error": f.Error,
 		})
 	}
-	msg := fmt.Sprintf("Stage 1 bracket ready · %d added, %d already in the bracket, %d not confirmed yet",
+	msg := fmt.Sprintf("Challonge bracket ready · %d added, %d already in the bracket, %d not confirmed yet",
 		stats.Added, stats.AlreadyAdded, stats.NotConfirmed)
 	if stats.CreatedBracket {
 		msg = "Bracket created · " + msg

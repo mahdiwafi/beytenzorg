@@ -23,3 +23,6 @@ coverage.*
 # Editor / OS
 .vscode/
 .idea/
+
+# Local reference screenshots (theme-pass source material, not app assets)
+reference_images/

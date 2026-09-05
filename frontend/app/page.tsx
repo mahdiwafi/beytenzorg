@@ -445,8 +445,9 @@ function AdminPanel(props: {
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
 
-  // Event-card Challonge action: create the Stage 1 bracket when the event has
-  // none yet, then add every CONFIRMED participant to it (idempotent).
+  // Event-card Challonge action: create the event's two-stage bracket (groups →
+  // double elim) when it has none yet, then add every CONFIRMED participant to
+  // it (idempotent).
   async function syncBracket(evId: string) {
     setSyncing(evId);
     setSyncMsg(null);
@@ -484,7 +485,7 @@ function AdminPanel(props: {
               <a style={styles.link}
                 href={(syncMsg?.id === ev.id && syncMsg.bracketUrl) || ev.challonge_url || undefined}
                 target="_blank" rel="noreferrer">
-                Stage 1 bracket ↗
+                Challonge bracket ↗
               </a>
             )}
             <div style={styles.rowWrap}>
@@ -500,7 +501,7 @@ function AdminPanel(props: {
                 Review registrations
               </button>
               <button style={styles.miniBtn}
-                title="Creates the Challonge Stage 1 bracket if it doesn't exist yet, then adds every confirmed participant."
+                title="Creates the event's two-stage Challonge bracket (groups → double elim) if it doesn't exist yet, then adds every confirmed participant."
                 disabled={syncing === ev.id}
                 onClick={() => syncBracket(ev.id)}>
                 {syncing === ev.id ? "Syncing…" : "Create bracket + add confirmed"}

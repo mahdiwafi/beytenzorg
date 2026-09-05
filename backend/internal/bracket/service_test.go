@@ -152,14 +152,8 @@ func TestAC_R6_2_AutoCreateStage1Bracket(t *testing.T) {
 		t.Fatalf("create called %d times, want 1", len(f.createIn))
 	}
 	in := f.createIn[0]
-	if in.TournamentType != "round robin" {
-		t.Fatalf("tournament type = %q, want round robin", in.TournamentType)
-	}
-	if in.RegistrationType != "closed" {
-		t.Fatalf("registration type = %q, want closed", in.RegistrationType)
-	}
-	if in.Name == "" {
-		t.Fatalf("create input missing name: %+v", in)
+	if in.Name != "Blaze Cup · Groups → Double Elim" {
+		t.Fatalf("create input name = %q, want event name + two-stage suffix", in.Name)
 	}
 	if len(f.addIn) != 1 {
 		t.Fatalf("participant added %d times, want 1", len(f.addIn))

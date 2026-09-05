@@ -75,7 +75,7 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		);`,
 		// Existing deployments created the table before deck_size existed.
 		`ALTER TABLE events ADD COLUMN IF NOT EXISTS deck_size BIGINT NOT NULL DEFAULT 1;`,
-		// R6 stores the Stage 1 bracket's Challonge id on the event.
+		// R6 stores the two-stage bracket's Challonge id on the event.
 		`ALTER TABLE events ADD COLUMN IF NOT EXISTS challonge_tournament_id TEXT NOT NULL DEFAULT '';`,
 		`CREATE TABLE IF NOT EXISTS registrations (
 		    id                      TEXT PRIMARY KEY,

@@ -44,8 +44,7 @@ func TestHTTPAPI_CreateTournament(t *testing.T) {
 
 	c := newTestAPI(ts)
 	tour, err := c.CreateTournament(context.Background(), CreateTournamentInput{
-		Name: "Blaze Cup · Stage 1 (Round Robin)", TournamentType: "round robin",
-		RegistrationType: "closed",
+		Name: "Blaze Cup · Groups → Double Elim",
 	})
 	if err != nil {
 		t.Fatalf("create tournament: %v", err)
@@ -65,8 +64,14 @@ func TestHTTPAPI_CreateTournament(t *testing.T) {
 		t.Fatalf("data.type = %v", gotBody)
 	}
 	attrs, _ := data["attributes"].(map[string]any)
-	if attrs["name"] != "Blaze Cup · Stage 1 (Round Robin)" || attrs["tournament_type"] != "round robin" {
-		t.Fatalf("attributes = %v", gotBody)
+	if attrs["name"] != "Blaze Cup · Groups → Double Elim" {
+		t.Fatalf("name = %v", gotBody)
+	}
+	// Lock the Beytenzorg two-stage format: groups of up to 6 (round robin,
+	// single, ranked by points scored) feeding a double-elimination top cut with
+	// split participants + placement matches; advance is 4 (power-of-two limit).
+	if attrs["tournament_type"] != "double elimination" || attrs["group_stage_enabled"] != true {
+		t.Fatalf("tournament_type/group_stage_enabled = %v", gotBody)
 	}
 	if _, sentURL := attrs["url"]; sentURL {
 		t.Fatalf("create must not send url (Challonge auto-generates): %v", gotBody)
@@ -75,9 +80,22 @@ func TestHTTPAPI_CreateTournament(t *testing.T) {
 	if regOpts["open_signup"] != false {
 		t.Fatalf("registration must be closed (open_signup false): %v", gotBody)
 	}
-	rrOpts, _ := attrs["round_robin_options"].(map[string]any)
-	if rrOpts["iterations"] != float64(1) || rrOpts["ranking"] != "match wins" {
-		t.Fatalf("round_robin_options = %v", gotBody)
+	gsOpts, _ := attrs["group_stage_options"].(map[string]any)
+	if gsOpts["stage_type"] != "round robin" || gsOpts["group_size"] != float64(6) ||
+		gsOpts["participant_count_to_advance_per_group"] != float64(4) ||
+		gsOpts["rr_iterations"] != float64(1) || gsOpts["ranked_by"] != "points scored" {
+		t.Fatalf("group_stage_options = %v", gotBody)
+	}
+	deOpts, _ := attrs["double_elimination_options"].(map[string]any)
+	if deOpts["split_participants"] != true {
+		t.Fatalf("double_elimination_options.split_participants = %v", gotBody)
+	}
+	mo, _ := attrs["match_options"].(map[string]any)
+	if mo["consolation_matches_target_rank"] != float64(3) {
+		t.Fatalf("match_options = %v", gotBody)
+	}
+	if _, hasGF := deOpts["grand_finals_modifier"]; hasGF {
+		t.Fatalf("grand_finals_modifier must be left blank (WB must be beaten twice): %v", gotBody)
 	}
 }
 
