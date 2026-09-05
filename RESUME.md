@@ -1,9 +1,17 @@
 # Resume here (Azure deployment)
 
-Status: **deployed & verified** — R2–R5 all live: register + login; seasons/events/registration/proof lifecycle; participant bey photo+parts upload; admin review queue with confirm/retake/capture; WhatsApp mock record on confirm; catalog seeded (24 parts). End-to-end verified through the frontend proxy (register → upload → admin queue/detail → confirm → proof code revealed). Verification test rows were cleaned from the DB afterwards. Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
+Status: **deployed & verified** — R2–R5 all live: register + login; seasons/events/registration/proof lifecycle; participant **declares each bey's parts + uploads ONE photo of the whole deck** (D18); admin review queue with confirm/retake/record-parts/capture-deck-photo; WhatsApp mock record on confirm (single deck photo forwarded); catalog seeded. End-to-end verified live (see D18). Frontend proxies `/api` at **runtime** via `frontend/app/api/[...path]/route.ts` (reads `BACKEND_INTERNAL_URL` per request) — Next's `next.config rewrites` are baked at build, so do NOT reintroduce them.
 
-## D17 — G-format (deck_size) feature (new since last deploy)
-Status: **deployed & live-verified** — created a 3G event, uploaded 2 beys → confirm 422 with "3G … found 2" message, 3rd bey → confirm 200, 4th upload → 422 deck full. Test rows cleaned from Postgres. Existing events (already live) got `deck_size=1` via the boot-time ALTER.
+## D18 — one deck photo per registration (new since D17 deploy)
+Status: **deployed & live-verified** — beys are now **parts-only**; a registration stores ONE photo of the whole deck (minimize storage). Verified end-to-end on Azure with a 3G event: 2 beys → confirm 422 "3G", deck-photo upload OK, confirm still 422 (2/3), 3rd bey OK, 4th bey → 422 deck full, confirm → 200 confirmed, proof code revealed, admin fetches the deck photo (image/png), non-owner → 404. All verification rows cleaned from Postgres.
+
+- D18 model: `Bey` = Blade+Ratchet+Bit (no photo/ContentType). Deck photo lives per registration in a new `registration_photos` table (PG) / `regPhotoByID` (memory). Uploading it (participant `POST /deck-photo`) or capturing it (admin `POST /admin/.../deck-photo`) flips `registered → submitted`; **confirm requires full `deck_size` deck + deck photo** (`ErrDeckPhotoRequired` otherwise). Retake note asks for a clearer deck photo.
+- API changed: bey POST is now JSON parts (`blade_id`/`ratchet_id`/`bit_id`) — no multipart per bey. Removed `GET /api/beys/{id}/photo`; added `GET /api/registrations/{id}/deck-photo` (owner/admin only). Admin `capture` split into `/admin/.../beys` (record parts) + `/admin/.../deck-photo`.
+- Legacy schema fix (deployed deployments only): `beys.photo` was `NOT NULL` and `content_type` had no default — boot-time `ensureSchema` now runs `ALTER TABLE beys ALTER COLUMN photo DROP NOT NULL` and `… content_type SET DEFAULT ''` so parts-only inserts work. Both ALTERs are idempotent.
+- Frontend: `ParticipantBeyCard` shows declared beys + one deck-photo upload/replace (camera capture); admin `AdminReview` shows the deck photo, per-bey part chips, "record a bey's parts myself" and "capture deck photo" forms; confirm button gated on full deck AND photo. `myBeys` returns `has_deck_photo` + `deck_photo_url`.
+
+## D17 — G-format (deck_size) feature (deployed earlier)
+Status: **deployed & live-verified** — created a 3G event, uploaded 2 beys → confirm 422 with "3G … found 2" message, 3rd bey → confirm 200, 4th upload → 422 deck full. Test rows cleaned from Postgres. Existing events (already live) got `deck_size=1` via the boot-time ALTER. (D18 superseded per-bey photos; `beys.photo`/`content_type` columns remain but are unused.)
 
 
 - Events carry `deck_size` = the format G-count (1G = 1 bey·3 parts, 3G = 3 beys·9 parts, …). Default **1** on create; presets 1/3/4/5G in the admin form. PATCH `deck_size:0` = keep existing.
@@ -11,17 +19,16 @@ Status: **deployed & live-verified** — created a 3G event, uploaded 2 beys →
 - DB: existing `events` tables get the new column via `ALTER TABLE events ADD COLUMN IF NOT EXISTS deck_size BIGINT NOT NULL DEFAULT 1` in `ensureSchema` (runs on boot) — old events become 1G automatically.
 - Tests: `internal/checkin/deck_test.go`, `internal/events/service_test.go` (deck), `internal/api/r2r3_test.go` + `internal/api/r4r5_test.go` HTTP deck flow.
 
-## R4/R5 UI (current code)
-- `components/bey.tsx` — participant `ParticipantBeyCard` (photo + Blade/Ratchet/Bit selects, remove own bey), admin `AdminReview` queue (open event card → "Review registrations", per-participant photo+parts, capture-from-device, retake note, confirm), `PhotoImg` auth'd image loader. Wired into `app/page.tsx` (My registrations + Admin tab).
+## R4/R5 UI (pre-D18 snapshot — see D18 above for the current deck-photo UI)
+- `components/bey.tsx` — participant `ParticipantBeyCard` (declared parts + deck-photo upload/replace), admin `AdminReview` queue (deck photo, per-bey parts, record-parts + capture-deck forms, retake, confirm), `PhotoImg` auth'd image loader. Wired into `app/page.tsx` (My registrations + Admin tab).
 
-## R4/R5 backend summary (commit after 748c0ad/aa8feb5/c40e694)
-- `internal/domain/checkin.go` — `BeyPart`, `Bey`, `BeySource`, errors.
+## R4/R5 backend summary (pre-D18 snapshot — see D18 above for current routes)
+- `internal/domain/checkin.go` — `BeyPart`, `Bey` (parts-only since D18), `BeySource`, errors.
 - `internal/catalog` — seeded Beyblade X parts (Seed is idempotent; main seeds on boot).
-- `internal/checkin` — Service: SubmitBey (→`submitted`), ListOwnBeys/DeleteOwnBey, BeyPhoto (owner/admin only), EventQueue + AdminDetail, Confirm (WhatsApp forward, never blocks), Retake, CaptureBey; Sender interface (Recorder/failSender test doubles; default logs).
-- Store: parts + beys tables (photo `BYTEA`), `GetUserByID`, `ListRegistrationsByEvent` in memory + Postgres.
-- API routes: participant `POST|GET /api/registrations/{id}/beys`, `DELETE .../beys/{beyID}`, `GET /api/beys/{id}/photo`; catalog `GET /api/catalog`, admin `POST /api/admin/parts`; admin `GET /api/admin/events/{id}/registrations`, `GET /api/admin/registrations/{id}`, `POST .../{id}/confirm|retake|capture`.
-- Photos: sniffed magic bytes (png/jpeg/gif/webp ≤5MB), stored in Postgres; proof code shows to participant only once `confirmed`.
-- Admin confirm button does not yet exist in the UI — that's the current build target.
+- `internal/checkin` — Service: SubmitBey/AdminBey (parts, →`submitted`), ListOwnBeys/DeleteOwnBey, UploadDeckPhoto/DeckPhoto/AdminDeckPhoto, OwnDeckPhotoStatus, EventQueue + AdminDetail, Confirm (needs full deck + deck photo; WhatsApp forward, never blocks), Retake; Sender interface (Recorder/failSender test doubles; default logs).
+- Store: parts + beys (parts-only insert; legacy photo `BYTEA` columns unused) + `registration_photos` tables; `GetUserByID`, `ListRegistrationsByEvent` in memory + Postgres.
+- API routes: participant `POST|GET /api/registrations/{id}/beys`, `DELETE .../beys/{beyID}`, `POST|GET /api/registrations/{id}/deck-photo`; catalog `GET /api/catalog`, admin `POST /api/admin/parts`; admin `GET /api/admin/events/{id}/registrations`, `GET /api/admin/registrations/{id}`, `POST .../{id}/confirm|retake`, `POST .../{id}/beys` (record parts), `POST .../{id}/deck-photo` (capture).
+- Photos: deck photo sniffed magic bytes (png/jpeg/gif/webp ≤5MB), stored once per registration in Postgres; proof code shows to participant only once `confirmed`.
 
 ## What exists in Azure (all ready)
 - Resource group `beytenzorg-rg` (canadacentral)
