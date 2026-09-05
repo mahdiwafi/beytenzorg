@@ -7,13 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
 
-// Wire-format tests lock the Challonge v2 request/response shapes so they are
-// adjusted in one place when the real API key arrives.
+// Wire-format tests lock the Challonge v2 request/response shapes (including
+// the OAuth client-credentials token exchange) so they are adjusted in one
+// place when the real credentials arrive.
 
 func TestHTTPAPI_CreateTournament(t *testing.T) {
 	var gotPath, gotAuth string
@@ -30,7 +32,7 @@ func TestHTTPAPI_CreateTournament(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	c := &httpAPI{key: "k123", base: ts.URL, hc: ts.Client()}
+	c := &httpAPI{base: ts.URL, hc: ts.Client(), tok: &staticTokenSource{access: "k123"}}
 	tour, err := c.CreateTournament(context.Background(), CreateTournamentInput{
 		Name: "Blaze Cup · Stage 1 (Round Robin)", TournamentType: "round robin",
 		RegistrationType: "closed", URL: "blaze-cup-s1",
@@ -68,7 +70,7 @@ func TestHTTPAPI_AddParticipant(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	c := &httpAPI{key: "k", base: ts.URL, hc: ts.Client()}
+	c := &httpAPI{base: ts.URL, hc: ts.Client(), tok: &staticTokenSource{access: "k"}}
 	pid, err := c.AddParticipant(context.Background(), "1234",
 		AddParticipantInput{Name: "blader_one", Email: "b@example.com"})
 	if err != nil {
@@ -89,6 +91,57 @@ func TestHTTPAPI_AddParticipant(t *testing.T) {
 	}
 }
 
+// The OAuth client-credentials exchange sends the client id + secret as a form
+// body and caches the returned access_token for the API calls.
+func TestOAuthToken_ExchangeAnd401Refresh(t *testing.T) {
+	var tokenCalls int32
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&tokenCalls, 1)
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("parse form: %v", err)
+		}
+		if r.PostForm.Get("grant_type") != "client_credentials" ||
+			r.PostForm.Get("client_id") != "cid" || r.PostForm.Get("client_secret") != "csec" {
+			t.Errorf("token request form = %v", r.PostForm)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"tok-1","token_type":"Bearer","expires_in":300}`))
+	}))
+	defer tokenSrv.Close()
+
+	apiCalls := 0
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiCalls++
+		if apiCalls == 1 { // force one refresh to prove the 401 retry
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"errors":["unauthorized"]}`))
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok-1" {
+			t.Errorf("api auth = %q, want Bearer tok-1", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tournament":{"id":55,"url":"x","full_challonge_url":"https://challonge.com/x"}}`))
+	}))
+	defer apiSrv.Close()
+
+	c := &httpAPI{base: apiSrv.URL, hc: apiSrv.Client(),
+		tok: &oauthTokenSource{
+			clientID: "cid", clientSecret: "csec", tokenURL: tokenSrv.URL, hc: tokenSrv.Client(),
+		},
+	}
+	tour, err := c.CreateTournament(context.Background(), CreateTournamentInput{Name: "X", URL: "x"})
+	if err != nil {
+		t.Fatalf("create after token refresh: %v", err)
+	}
+	if tour.ID != "55" {
+		t.Fatalf("tournament id = %q, want 55", tour.ID)
+	}
+	if got := atomic.LoadInt32(&tokenCalls); got != 2 {
+		t.Fatalf("token fetched %d times, want 2 (initial + after 401)", got)
+	}
+}
+
 // Challonge's error envelope {"errors":[...]} becomes a clear ErrChallonge.
 func TestHTTPAPI_ErrorEnvelope(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +151,7 @@ func TestHTTPAPI_ErrorEnvelope(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	c := &httpAPI{key: "k", base: ts.URL, hc: ts.Client()}
+	c := &httpAPI{base: ts.URL, hc: ts.Client(), tok: &staticTokenSource{access: "k"}}
 	_, err := c.CreateTournament(context.Background(), CreateTournamentInput{URL: "x"})
 	if err == nil {
 		t.Fatal("expected an error")
@@ -111,10 +164,12 @@ func TestHTTPAPI_ErrorEnvelope(t *testing.T) {
 	}
 }
 
-// Without CHALLONGE_API_KEY every call fails fast with a clear ErrChallonge so
-// an add never silently skips the real bracket.
+// Without any Challonge v2 credentials every call fails fast with a clear
+// ErrChallonge so an add never silently skips the real bracket.
 func TestUnconfiguredAPI_IsClear(t *testing.T) {
-	t.Setenv("CHALLONGE_API_KEY", "")
+	t.Setenv("CHALLONGE_CLIENT_ID", "")
+	t.Setenv("CHALLONGE_CLIENT_SECRET", "")
+	t.Setenv("CHALLONGE_ACCESS_TOKEN", "")
 	api := newHTTPAPI()
 	if _, err := api.CreateTournament(context.Background(), CreateTournamentInput{}); !errors.Is(err, domain.ErrChallonge) {
 		t.Fatalf("unconfigured create error = %v", err)

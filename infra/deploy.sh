@@ -21,10 +21,13 @@ create_or_update() {
 }
 
 API_ENV=("PORT=8080" "TOKEN_SECRET=$TOKEN_SECRET" "DATABASE_URL=$DATABASE_URL")
-# R6 Challonge: when a key exists in infra/.env, pass it to the API so the real
-# bracket adapter is active (otherwise the add action fails with a clear error).
-if [[ -n "${CHALLONGE_API_KEY:-}" ]]; then
-  API_ENV+=("CHALLONGE_API_KEY=$CHALLONGE_API_KEY")
+# R6 Challonge (v2 OAuth): when credentials exist in infra/.env, pass them to
+# the API so the real bracket adapter is active (otherwise the add action fails
+# with a clear error). Either a client id+secret pair or a ready-made token.
+if [[ -n "${CHALLONGE_CLIENT_ID:-}" && -n "${CHALLONGE_CLIENT_SECRET:-}" ]]; then
+  API_ENV+=("CHALLONGE_CLIENT_ID=$CHALLONGE_CLIENT_ID" "CHALLONGE_CLIENT_SECRET=$CHALLONGE_CLIENT_SECRET")
+elif [[ -n "${CHALLONGE_ACCESS_TOKEN:-}" ]]; then
+  API_ENV+=("CHALLONGE_ACCESS_TOKEN=$CHALLONGE_ACCESS_TOKEN")
 fi
 
 create_or_update beytenzorg-api "$ACR_LOGIN/beytenzorg-api:latest" \

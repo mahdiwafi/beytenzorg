@@ -40,7 +40,7 @@ type AddParticipantInput struct {
 }
 
 // API is the Challonge v2 boundary. Implementations: a real HTTP client behind
-// CHALLONGE_API_KEY (challonge.go) or a test double.
+// OAuth2 credentials (challonge.go) or a test double.
 type API interface {
 	// CreateTournament auto-creates a bracket and returns its Challonge id + url.
 	CreateTournament(ctx context.Context, in CreateTournamentInput) (Tournament, error)
@@ -71,8 +71,8 @@ func WithLogf(l func(format string, args ...any)) Option { return func(sv *Servi
 // WithNow pins the clock (tests).
 func WithNow(n func() time.Time) Option { return func(sv *Service) { sv.now = n } }
 
-// NewService wires the R6 Service. Without a CHALLONGE_API_KEY the real adapter
-// returns a clear domain.ErrChallonge so registrations stay retryable.
+// NewService wires the R6 Service. Without Challonge v2 OAuth credentials the
+// real adapter returns a clear domain.ErrChallonge so registrations stay retryable.
 func NewService(st store.Store, opts ...Option) *Service {
 	sv := &Service{
 		st: st, api: newHTTPAPI(), logf: log.Printf, now: time.Now,
