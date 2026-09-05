@@ -15,6 +15,7 @@ import {
   listEvents,
   listSeasons,
   login,
+  MatchPlayer,
   MatchRow,
   me,
   myRegistrations,
@@ -236,6 +237,7 @@ export default function Home() {
           mine={mine}
           busy={busy}
           token={token!}
+          username={account.username}
           onRegister={doRegister}
           onRefresh={refreshEvents}
         />
@@ -249,6 +251,7 @@ export default function Home() {
             token={token!}
             seasons={seasons}
             events={events}
+            username={account.username}
             onSeasonsChanged={() => { loadSeasons(); refreshEvents(); }}
             onStatus={changeStatus}
             onAdminEvents={loadAdminEvents}
@@ -352,6 +355,7 @@ function EventsPanel(props: {
   mine: RegistrationView[];
   busy: boolean;
   token: string;
+  username: string;
   onRegister: (id: string) => void;
   onRefresh: () => void;
 }) {
@@ -410,7 +414,7 @@ function EventsPanel(props: {
         </div>
       )}
       {viewing && (
-        <EventMatchesPanel token={props.token} ev={viewing} onClose={() => setViewingId(null)} />
+        <EventMatchesPanel token={props.token} ev={viewing} username={props.username} onClose={() => setViewingId(null)} />
       )}
     </section>
   );
@@ -418,7 +422,7 @@ function EventsPanel(props: {
 
 /* ---------- R6.6 view all matches ---------- */
 
-function EventMatchesPanel(props: { token: string; ev: EventView; onClose: () => void }) {
+function EventMatchesPanel(props: { token: string; ev: EventView; username: string; onClose: () => void }) {
   const [res, setRes] = useState<EventMatchesResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -479,11 +483,18 @@ function EventMatchesPanel(props: { token: string; ev: EventView; onClose: () =>
 
       {!loading && !error && res && res.matches.length > 0 && (
         <>
+          <p style={styles.matchLegend}>
+            <span style={styles.winChip}>WIN</span>
+            <span>winner</span>
+            <span style={styles.youChip}>you</span>
+            <span>your match</span>
+          </p>
           {group.length > 0 && (
             <MatchStageSection
               title="Group stage"
               subtitle={`round robin · ${group.length} match${group.length === 1 ? "" : "es"}`}
               rows={group}
+              username={props.username}
             />
           )}
           {bracket.length > 0 && (
@@ -491,6 +502,7 @@ function EventMatchesPanel(props: { token: string; ev: EventView; onClose: () =>
               title="Final stage"
               subtitle={`double elimination · ${bracket.length} match${bracket.length === 1 ? "" : "es"}`}
               rows={bracket}
+              username={props.username}
             />
           )}
         </>
@@ -499,7 +511,7 @@ function EventMatchesPanel(props: { token: string; ev: EventView; onClose: () =>
   );
 }
 
-function MatchStageSection(props: { title: string; subtitle: string; rows: MatchRow[] }) {
+function MatchStageSection(props: { title: string; subtitle: string; rows: MatchRow[]; username: string }) {
   return (
     <div style={{ marginTop: 16 }}>
       <h3 style={{ ...styles.cardTitle, margin: "0 0 8px" }}>
@@ -507,31 +519,51 @@ function MatchStageSection(props: { title: string; subtitle: string; rows: Match
       </h3>
       <div style={styles.matchList}>
         {props.rows.map((m) => (
-          <MatchRowView key={m.id} m={m} />
+          <MatchRowView key={m.id} m={m} username={props.username} />
         ))}
       </div>
     </div>
   );
 }
 
-function MatchRowView({ m }: { m: MatchRow }) {
+function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
   const done = m.state === "complete";
   const p1Win = done && m.winner === "player1";
   const p2Win = done && m.winner === "player2";
-  const name1 = m.player1?.name;
-  const name2 = m.player2?.name;
   return (
     <div style={styles.matchRow}>
-      <span style={{ ...styles.matchName, ...(p1Win ? styles.matchWinner : null) }}>
-        {name1 ? (p1Win ? `${name1} ✓` : name1) : "—"}
-      </span>
+      <PlayerSideCell p={m.player1} win={p1Win} dim={done && p2Win} username={username} align="left" />
       <span style={styles.matchScore}>
         {done ? (m.scores || "win") : <em style={styles.matchState}>{m.state || "pending"}</em>}
       </span>
-      <span style={{ ...styles.matchName, textAlign: "right", ...(p2Win ? styles.matchWinner : null) }}>
-        {name2 ? (p2Win ? `${name2} ✓` : name2) : "—"}
-      </span>
+      <PlayerSideCell p={m.player2} win={p2Win} dim={done && p1Win} username={username} align="right" />
     </div>
+  );
+}
+
+// One side of a match row. The winner gets a filled WIN chip + green name; the
+// losing side is dimmed; the signed-in user's own name gets a "you" chip so
+// they can spot their matches at a glance.
+function PlayerSideCell(props: {
+  p?: MatchPlayer;
+  win: boolean;
+  dim: boolean;
+  username: string;
+  align: "left" | "right";
+}) {
+  const { p, win, dim, username, align } = props;
+  if (!p?.name) {
+    return <span style={styles.matchName}>—</span>;
+  }
+  const isYou = !!username && p.name.trim().toLowerCase() === username.trim().toLowerCase();
+  return (
+    <span style={{ ...styles.matchSide, justifyContent: align === "left" ? "flex-start" : "flex-end" }}>
+      <span style={{ ...styles.matchName, ...(dim ? styles.matchDim : null), ...(win ? styles.matchWinName : null) }}>
+        {p.name}
+      </span>
+      {isYou && <span style={styles.youChip}>you</span>}
+      {win && <span style={styles.winChip}>WIN</span>}
+    </span>
   );
 }
 
@@ -573,6 +605,7 @@ function AdminPanel(props: {
   token: string;
   seasons: Season[];
   events: EventView[];
+  username: string;
   onSeasonsChanged: () => void;
   onStatus: (id: string, status: string) => void;
   onAdminEvents: () => void;
@@ -659,7 +692,7 @@ function AdminPanel(props: {
       {(() => {
         const v = props.events.find((ev) => ev.id === viewingMatchesId);
         return v ? (
-          <EventMatchesPanel token={props.token} ev={v} onClose={() => setViewingMatchesId(null)} />
+          <EventMatchesPanel token={props.token} ev={v} username={props.username} onClose={() => setViewingMatchesId(null)} />
         ) : null;
       })()}
     </section>
@@ -887,6 +920,10 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 18, border: "1px solid var(--border)", background: "var(--surface)",
     borderRadius: 14, padding: 16, boxShadow: "var(--shadow)",
   },
+  matchLegend: {
+    display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap",
+    color: "var(--muted)", fontSize: 11, margin: "2px 0 10px",
+  },
   matchList: {
     display: "flex", flexDirection: "column", gap: 4,
     background: "var(--surface-soft)", border: "1px solid var(--border)",
@@ -896,11 +933,25 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8,
     padding: "5px 8px", borderRadius: 8,
   },
+  matchSide: {
+    display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0,
+  },
   matchName: {
     fontSize: 13, fontWeight: 600, color: "var(--fg)", minWidth: 0,
     overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
   },
-  matchWinner: { color: "var(--brand-bright)", fontWeight: 800 },
+  matchDim: { color: "var(--muted)", fontWeight: 500 },
+  matchWinName: { color: "var(--ok)", fontWeight: 800 },
+  winChip: {
+    flexShrink: 0, background: "var(--ok)", color: "#fff",
+    fontSize: 9.5, fontWeight: 800, letterSpacing: "0.6px",
+    padding: "1px 6px", borderRadius: 999,
+  },
+  youChip: {
+    flexShrink: 0, background: "var(--brand-bright)", color: "#fff",
+    fontSize: 9.5, fontWeight: 800, letterSpacing: "0.6px",
+    padding: "1px 6px", borderRadius: 999,
+  },
   matchScore: {
     minWidth: 52, textAlign: "center", fontSize: 12, fontWeight: 700,
     color: "var(--brand-bright)", background: "rgba(110,122,255,0.14)",
