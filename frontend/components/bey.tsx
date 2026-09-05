@@ -38,11 +38,11 @@ export const REG_STATUS_LABEL: Record<string, string> = {
 };
 
 const REG_STATUS_COLOR: Record<string, string> = {
-  registered: "#6b7280",
-  submitted: "#d97706",
-  confirmed: "#16a34a",
-  added_to_bracket: "#2563eb",
-  cancelled: "#dc2626",
+  registered: "#64748b",
+  submitted: "#f59e0b",
+  confirmed: "#10b981",
+  added_to_bracket: "#0ea5e9",
+  cancelled: "#f43f5e",
 };
 
 function editable(s: string) {
@@ -58,7 +58,7 @@ export function StatusPill({ status }: { status: string }) {
         padding: "2px 8px",
         borderRadius: 999,
         whiteSpace: "nowrap",
-        background: REG_STATUS_COLOR[status] ?? "#6b7280",
+        background: REG_STATUS_COLOR[status] ?? "#64748b",
       }}
     >
       {REG_STATUS_LABEL[status] ?? status}
@@ -90,7 +90,7 @@ export function PhotoImg({
     };
   }, [src, token]);
   if (!url) {
-    return <div style={{ width: "100%", maxWidth: 260, height: 160, background: "#eef2f7", borderRadius: radius }} />;
+    return <div style={{ width: "100%", maxWidth: 260, height: 160, background: "var(--surface-2)", borderRadius: radius }} />;
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element -- authenticated bytes (bearer) can't go through next/image
@@ -480,7 +480,7 @@ export function AdminReview({
   const deck = Math.max(1, ev?.deck_size ?? 1);
 
   return (
-    <section style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 14, marginTop: 14 }}>
+    <section style={{ border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 14, padding: 14, marginTop: 14 }}>
       <div style={s.rowBetween}>
         <h2 style={{ ...s.cardTitle, fontSize: 18, margin: 0 }}>
           Review registrations{ev ? ` · ${ev.name}` : ""}
@@ -503,7 +503,8 @@ export function AdminReview({
               onClick={() => open(r.id)}
               style={{
                 ...s.rowCard,
-                border: selectedId === r.id ? "2px solid #2563eb" : "1px solid #e5e7eb",
+                border: selectedId === r.id ? "1px solid var(--brand)" : "1px solid var(--border)",
+                boxShadow: selectedId === r.id ? "var(--glow-brand)" : undefined,
               }}
             >
               <div style={{ textAlign: "left", flex: 1, minWidth: 0 }}>
@@ -535,7 +536,7 @@ export function AdminReview({
               {detail.has_deck_photo ? "✓" : "missing"}
             </p>
             {detail.admin_note && (
-              <p style={{ ...s.error, background: "#fef2f2", padding: 6, borderRadius: 8 }}>
+              <p style={s.error}>
                 Admin note: {detail.admin_note}
               </p>
             )}
@@ -557,7 +558,7 @@ export function AdminReview({
             ) : (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "8px 0" }}>
                 {detail.beys.map((b, i) => (
-                  <div key={b.id} style={{ minWidth: 170, border: "1px solid #e5e7eb", borderRadius: 10, padding: 8 }}>
+                  <div key={b.id} style={{ minWidth: 170, border: "1px solid var(--border)", background: "var(--surface-soft)", borderRadius: 10, padding: 8 }}>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>
                       Bey {i + 1} <span style={s.muted}>{b.source === "admin" ? "· by admin" : "· by player"}</span>
                     </div>
@@ -750,53 +751,57 @@ function AdminDeckPhotoForm({
 
 const s: Record<string, React.CSSProperties> = {
   card: {
-    border: "1px solid #e5e7eb",
-    borderRadius: 12,
+    border: "1px solid var(--border)",
+    background: "var(--surface)",
+    borderRadius: 14,
     padding: 14,
     display: "flex",
     flexDirection: "column",
     gap: 8,
+    boxShadow: "var(--shadow)",
   },
   rowBetween: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" },
   rowWrap: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" },
-  cardTitle: { fontSize: 16, margin: 0 },
-  muted: { color: "#6b7280", fontSize: 13, margin: "2px 0" },
+  cardTitle: { fontSize: 16, margin: 0, fontWeight: 700 },
+  muted: { color: "var(--muted)", fontSize: 13, margin: "2px 0" },
   form: { display: "flex", flexDirection: "column", gap: 8 },
-  label: { fontSize: 13, color: "#6b7280", display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 90 },
+  label: { fontSize: 13, color: "var(--muted)", display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 90, fontWeight: 600 },
   input: {
-    padding: 9,
-    border: "1px solid #d1d5db",
-    borderRadius: 8,
+    padding: 10,
+    border: "1px solid var(--border-strong)",
+    borderRadius: 10,
     fontSize: 14,
-    background: "transparent",
-    color: "inherit",
+    background: "var(--surface-soft)",
+    color: "var(--fg)",
     width: "100%",
   },
   fileBtn: {
-    border: "1px dashed #2563eb",
-    borderRadius: 8,
+    border: "1px dashed var(--brand)",
+    borderRadius: 10,
     padding: 10,
     textAlign: "center",
     fontSize: 13,
-    color: "#2563eb",
+    color: "var(--brand-bright)",
+    background: "var(--surface-soft)",
     cursor: "pointer",
     display: "block",
   },
   primary: {
-    padding: 10,
-    borderRadius: 8,
+    padding: 11,
+    borderRadius: 10,
     border: 0,
-    background: "#2563eb",
-    color: "#fff",
+    background: "var(--brand-grad)",
+    color: "var(--on-brand)",
     fontSize: 14,
+    fontWeight: 700,
     cursor: "pointer",
   },
   ghost: {
-    padding: "6px 12px",
-    borderRadius: 8,
-    border: "1px solid #d1d5db",
+    padding: "7px 14px",
+    borderRadius: 9,
+    border: "1px solid var(--border-strong)",
     background: "transparent",
-    color: "inherit",
+    color: "var(--fg)",
     cursor: "pointer",
     fontSize: 13,
     marginRight: 6,
@@ -804,21 +809,21 @@ const s: Record<string, React.CSSProperties> = {
   xBtn: {
     background: "none",
     border: "none",
-    color: "#dc2626",
+    color: "var(--danger)",
     cursor: "pointer",
     fontSize: 11,
     padding: "2px 0",
   },
-  error: { color: "#dc2626", fontSize: 13, margin: 0 },
-  notice: { color: "#16a34a", fontSize: 13, margin: "6px 0" },
-  empty: { color: "#6b7280", fontSize: 14 },
-  link: { color: "#2563eb", fontSize: 13 },
+  error: { color: "var(--danger)", fontSize: 13, margin: 0, background: "var(--danger-soft)", padding: "8px 10px", borderRadius: 8 },
+  notice: { color: "var(--ok)", fontSize: 13, margin: "6px 0", background: "var(--ok-soft)", padding: "8px 10px", borderRadius: 8 },
+  empty: { color: "var(--muted)", fontSize: 14 },
+  link: { color: "var(--brand)", fontSize: 13, fontWeight: 600 },
   bracketBox: {
-    border: "1px solid #d1e7dd",
+    border: "1px solid rgba(0,184,255,0.3)",
     borderRadius: 10,
     padding: 10,
     marginTop: 8,
-    background: "#f0fdf4",
+    background: "rgba(0,184,255,0.08)",
     display: "flex",
     flexDirection: "column",
     gap: 6,
@@ -826,8 +831,8 @@ const s: Record<string, React.CSSProperties> = {
   },
   partRow: { display: "flex", gap: 8, alignItems: "center" },
   beyBadge: {
-    background: "#2563eb",
-    color: "#fff",
+    background: "var(--brand-grad)",
+    color: "var(--on-brand)",
     borderRadius: "50%",
     width: 22,
     height: 22,
@@ -835,16 +840,18 @@ const s: Record<string, React.CSSProperties> = {
     alignItems: "center",
     justifyContent: "center",
     fontSize: 12,
+    fontWeight: 700,
     flexShrink: 0,
   },
   proofBox: {
-    border: "1px dashed #16a34a",
-    borderRadius: 10,
+    border: "1px dashed var(--ok)",
+    background: "var(--ok-soft)",
+    borderRadius: 12,
     padding: 10,
     textAlign: "center",
     marginTop: 4,
   },
-  proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: "#16a34a" },
+  proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 3, color: "var(--ok)", fontFamily: "var(--font-geist-mono), monospace" },
   reviewLayout: {
     display: "flex",
     flexDirection: "column",
@@ -858,12 +865,13 @@ const s: Record<string, React.CSSProperties> = {
     width: "100%",
     padding: 10,
     borderRadius: 10,
-    background: "transparent",
+    background: "var(--surface-soft)",
+    border: "1px solid var(--border)",
     color: "inherit",
     cursor: "pointer",
     fontSize: 14,
     marginBottom: 8,
     textAlign: "left",
   },
-  detailCard: { border: "1px solid #e5e7eb", borderRadius: 12, padding: 14 },
+  detailCard: { border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 14, padding: 14 },
 };

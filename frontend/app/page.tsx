@@ -39,15 +39,15 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
-  draft: "#6b7280",
-  open: "#16a34a",
-  closed: "#2563eb",
-  completed: "#9333ea",
-  registered: "#6b7280",
-  submitted: "#d97706",
-  confirmed: "#16a34a",
-  added_to_bracket: "#2563eb",
-  cancelled: "#dc2626",
+  draft: "#475569",
+  open: "#10b981",
+  closed: "#0ea5e9",
+  completed: "#8b5cf6",
+  registered: "#64748b",
+  submitted: "#f59e0b",
+  confirmed: "#10b981",
+  added_to_bracket: "#0ea5e9",
+  cancelled: "#f43f5e",
 };
 
 function fmtDateTime(iso: string) {
@@ -204,7 +204,11 @@ export default function Home() {
     <main style={styles.app}>
       <header style={styles.header}>
         <div style={styles.brand}>
-          <span style={styles.brandMark}>B</span> Beytenzorg
+          <span style={styles.brandMark}>X</span>
+          <span style={styles.brandText}>
+            <span style={styles.brandName}>Beytenzorg</span>
+            <span style={styles.brandTag}>Beyblade X · battle hub</span>
+          </span>
         </div>
         <div style={styles.userBox}>
           <span style={styles.userName}>
@@ -303,8 +307,11 @@ function AuthScreen(props: {
   const s = props;
   return (
     <main style={styles.card}>
-      <h1 style={styles.h1}>Beytenzorg</h1>
-      <p style={styles.muted}>Beyblade X registration &amp; check-in</p>
+      <div style={styles.authBrand}>
+        <span style={styles.brandMark}>X</span>
+        <h1 style={styles.h1}>Beytenzorg</h1>
+      </div>
+      <p style={{ ...styles.muted, textAlign: "center" }}>Beyblade X registration &amp; check-in</p>
 
       <div style={styles.seg}>
         <button style={s.mode === "register" ? styles.segActive : styles.segBtn}
@@ -634,90 +641,101 @@ function TabBtn(props: { active: boolean; label: string; onClick: () => void }) 
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  app: { maxWidth: 900, margin: "0 auto", padding: 16, fontFamily: "system-ui, sans-serif" },
-  header: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", flexWrap: "wrap", gap: 8 },
-  brand: { fontSize: 20, fontWeight: 800, display: "flex", alignItems: "center", gap: 8 },
+  app: { maxWidth: 960, margin: "0 auto", padding: "18px 16px 56px", fontFamily: "var(--font-geist-sans), system-ui, sans-serif" },
+  header: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0 10px", flexWrap: "wrap", gap: 10 },
+  brand: { display: "flex", alignItems: "center", gap: 11 },
   brandMark: {
-    background: "#2563eb", color: "#fff", width: 28, height: 28, borderRadius: 8,
+    width: 34, height: 34, borderRadius: 10,
+    background: "var(--brand-grad)", color: "var(--on-brand)",
     display: "inline-flex", alignItems: "center", justifyContent: "center",
+    fontSize: 19, fontWeight: 900, fontStyle: "italic",
+    boxShadow: "var(--glow-brand)", flexShrink: 0,
   },
+  brandText: { display: "flex", flexDirection: "column", lineHeight: 1.15 },
+  brandName: { fontSize: 19, fontWeight: 800, letterSpacing: "0.2px" },
+  brandTag: { color: "var(--faint)", fontSize: 10.5, letterSpacing: "2px", textTransform: "uppercase", marginTop: 2, fontWeight: 600 },
   userBox: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   userName: { fontSize: 14, display: "flex", alignItems: "center", gap: 6 },
   roleChip: {
-    background: "#2563eb", color: "#fff", fontStyle: "normal", fontSize: 11,
-    padding: "2px 7px", borderRadius: 999, textTransform: "capitalize",
+    background: "rgba(0,184,255,0.12)", color: "var(--brand-bright)",
+    border: "1px solid rgba(0,184,255,0.35)",
+    fontStyle: "normal", fontSize: 11, fontWeight: 700,
+    padding: "2px 8px", borderRadius: 999, textTransform: "capitalize",
   },
-  linkBtn: { background: "none", border: "none", color: "#2563eb", cursor: "pointer", fontSize: 14 },
-  tabs: { display: "flex", gap: 6, margin: "12px 0", flexWrap: "wrap" },
+  linkBtn: { background: "none", border: "none", color: "var(--brand)", cursor: "pointer", fontSize: 14 },
+  tabs: { display: "flex", gap: 8, margin: "10px 0 20px", flexWrap: "wrap" },
   tab: {
-    padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "transparent",
-    color: "inherit", cursor: "pointer", fontSize: 14,
+    padding: "9px 18px", borderRadius: 999, border: "1px solid var(--border-strong)",
+    background: "transparent", color: "var(--muted)", cursor: "pointer",
+    fontSize: 14, fontWeight: 600,
   },
   tabActive: {
-    padding: "8px 14px", borderRadius: 8, border: "1px solid #111827", background: "#111827",
-    color: "#fff", cursor: "pointer", fontSize: 14,
+    padding: "9px 18px", borderRadius: 999, border: "1px solid transparent",
+    background: "var(--brand-grad)", color: "var(--on-brand)", cursor: "pointer",
+    fontSize: 14, fontWeight: 700, boxShadow: "var(--glow-brand)",
   },
   card: {
-    maxWidth: 420, margin: "8vh auto", padding: 28, border: "1px solid #e5e7eb",
-    borderRadius: 12,
+    maxWidth: 420, margin: "6vh auto", padding: 32, border: "1px solid var(--border)",
+    background: "var(--surface)", borderRadius: 18, boxShadow: "var(--shadow)",
   },
-  h1: { margin: 0, fontSize: 26 },
-  h2: { fontSize: 20, margin: "8px 0" },
-  muted: { color: "#6b7280", fontSize: 13, margin: "2px 0" },
-  seg: { display: "flex", gap: 8, margin: "16px 0" },
+  h1: { margin: 0, fontSize: 26, letterSpacing: "-0.4px" },
+  h2: { fontSize: 19, margin: "6px 0", letterSpacing: "-0.2px" },
+  muted: { color: "var(--muted)", fontSize: 13, margin: "2px 0" },
+  seg: { display: "flex", gap: 8, margin: "18px 0" },
   segBtn: {
-    flex: 1, padding: 8, border: "1px solid #d1d5db", borderRadius: 8,
-    background: "transparent", color: "inherit", cursor: "pointer",
+    flex: 1, padding: 9, borderRadius: 999, border: "1px solid var(--border-strong)",
+    background: "transparent", color: "var(--muted)", cursor: "pointer", fontWeight: 600,
   },
   segActive: {
-    flex: 1, padding: 8, border: "1px solid #111827", borderRadius: 8,
-    background: "#111827", color: "#fff", cursor: "pointer",
+    flex: 1, padding: 9, borderRadius: 999, border: "1px solid transparent",
+    background: "var(--brand-grad)", color: "var(--on-brand)", cursor: "pointer", fontWeight: 700,
   },
-  form: { display: "flex", flexDirection: "column", gap: 10 },
+  form: { display: "flex", flexDirection: "column", gap: 12 },
   input: {
-    padding: 10, border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14,
-    background: "transparent", color: "inherit", width: "100%",
+    padding: 11, border: "1px solid var(--border-strong)", borderRadius: 10, fontSize: 14,
+    background: "var(--surface-soft)", color: "var(--fg)", width: "100%",
   },
-  label: { fontSize: 13, color: "#6b7280", display: "flex", flexDirection: "column", gap: 4, flex: 1 },
-  check: { fontSize: 13, display: "flex", alignItems: "center", gap: 6 },
+  label: { fontSize: 13, color: "var(--muted)", display: "flex", flexDirection: "column", gap: 6, flex: 1, fontWeight: 600 },
+  check: { fontSize: 13, display: "flex", alignItems: "center", gap: 6, color: "var(--fg)" },
   primary: {
-    padding: 10, borderRadius: 8, border: 0, background: "#2563eb", color: "#fff",
-    fontSize: 14, cursor: "pointer",
+    padding: 11, borderRadius: 10, border: 0, background: "var(--brand-grad)",
+    color: "var(--on-brand)", fontSize: 14, fontWeight: 700, cursor: "pointer",
   },
   ghost: {
-    padding: "6px 12px", borderRadius: 8, border: "1px solid #d1d5db",
-    background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13,
+    padding: "7px 14px", borderRadius: 9, border: "1px solid var(--border-strong)",
+    background: "transparent", color: "var(--fg)", cursor: "pointer", fontSize: 13,
   },
   miniBtn: {
-    padding: "4px 8px", borderRadius: 6, border: "1px solid #d1d5db",
-    background: "transparent", color: "inherit", cursor: "pointer", fontSize: 12,
+    padding: "4px 10px", borderRadius: 7, border: "1px solid var(--border-strong)",
+    background: "transparent", color: "var(--muted)", cursor: "pointer", fontSize: 12,
   },
-  error: { color: "#dc2626", fontSize: 13, margin: 0 },
-  notice: { color: "#16a34a", fontSize: 13, margin: "6px 0" },
-  panelHead: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
-  cardGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 },
+  authBrand: { display: "flex", alignItems: "center", justifyContent: "center", gap: 11, marginBottom: 4 },
+  error: { color: "var(--danger)", fontSize: 13, margin: 0, background: "var(--danger-soft)", padding: "8px 10px", borderRadius: 8 },
+  notice: { color: "var(--ok)", fontSize: 13, margin: "6px 0", background: "var(--ok-soft)", padding: "8px 10px", borderRadius: 8 },
+  panelHead: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 },
+  cardGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 },
   eventCard: {
-    border: "1px solid #e5e7eb", borderRadius: 12, padding: 14,
-    display: "flex", flexDirection: "column", gap: 6,
+    border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 14, padding: 16,
+    display: "flex", flexDirection: "column", gap: 8, boxShadow: "var(--shadow)",
   },
   adminCard: {
-    border: "1px solid #e5e7eb", borderRadius: 12, padding: 14,
+    border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 14, padding: 16,
     display: "flex", flexDirection: "column", gap: 8,
   },
   rowBetween: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 },
   rowWrap: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" },
-  cardTitle: { fontSize: 16, margin: 0 },
+  cardTitle: { fontSize: 16, margin: 0, fontWeight: 700 },
   statusPill: {
-    color: "#fff", fontSize: 11, padding: "2px 8px", borderRadius: 999,
+    color: "#fff", fontSize: 11, fontWeight: 700, padding: "2px 9px", borderRadius: 999,
     whiteSpace: "nowrap",
   },
-  price: { fontWeight: 700, fontSize: 15, margin: 0 },
-  link: { color: "#2563eb", fontSize: 13 },
-  cardFoot: { marginTop: "auto", paddingTop: 4 },
-  empty: { color: "#6b7280", fontSize: 14 },
+  price: { fontWeight: 800, fontSize: 15, margin: 0, color: "var(--brand-bright)" },
+  link: { color: "var(--brand)", fontSize: 13, fontWeight: 600 },
+  cardFoot: { marginTop: "auto", paddingTop: 6 },
+  empty: { color: "var(--muted)", fontSize: 14 },
   proofBox: {
-    border: "1px dashed #16a34a", borderRadius: 10, padding: 10, textAlign: "center",
-    marginTop: 4,
+    border: "1px dashed var(--ok)", background: "var(--ok-soft)", borderRadius: 12,
+    padding: 12, textAlign: "center", marginTop: 6,
   },
-  proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: "#16a34a" },
+  proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 3, color: "var(--ok)", fontFamily: "var(--font-geist-mono), monospace" },
 };
