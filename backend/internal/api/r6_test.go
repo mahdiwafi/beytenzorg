@@ -173,9 +173,6 @@ func TestAC_R6_2_AutoCreate_Stage1HTTP(t *testing.T) {
 	if in.TournamentType != "round robin" || in.RegistrationType != "closed" {
 		t.Fatalf("auto-create input wrong: %+v", in)
 	}
-	if in.URL == "" {
-		t.Fatal("auto-create needs a unique url slug")
-	}
 
 	// The event now carries the auto-created bracket link.
 	ev, err := st.GetEvent(context.Background(), evID)

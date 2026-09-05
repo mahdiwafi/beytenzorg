@@ -158,8 +158,8 @@ func TestAC_R6_2_AutoCreateStage1Bracket(t *testing.T) {
 	if in.RegistrationType != "closed" {
 		t.Fatalf("registration type = %q, want closed", in.RegistrationType)
 	}
-	if in.Name == "" || in.URL == "" {
-		t.Fatalf("create input missing name/url: %+v", in)
+	if in.Name == "" {
+		t.Fatalf("create input missing name: %+v", in)
 	}
 	if len(f.addIn) != 1 {
 		t.Fatalf("participant added %d times, want 1", len(f.addIn))

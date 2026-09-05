@@ -50,7 +50,7 @@ func main() {
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
 	checkSvc := checkin.NewService(st)   // WhatsApp adapter stays mock (D8) until credentials exist
-	bracketSvc := bracket.NewService(st) // Challonge v2 OAuth: CHALLONGE_CLIENT_ID/SECRET or CHALLONGE_ACCESS_TOKEN; unset -> clear retryable error (R6.3)
+	bracketSvc := bracket.NewService(st) // Challonge v2.1 via CHALLONGE_API_KEY (Authorization-Type: v1); unset -> clear retryable error (R6.3)
 	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc)
 
 	addr := ":" + port

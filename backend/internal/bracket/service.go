@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"strings"
 	"time"
 
@@ -24,12 +23,12 @@ type Tournament struct {
 }
 
 // CreateTournamentInput describes the auto-created Stage 1 (Round Robin)
-// bracket (SPEC R6.2: round robin, closed public registration).
+// bracket (SPEC R6.2: round robin, closed public registration). The Challonge
+// url slug is left to Challonge to generate; the returned full URL is stored.
 type CreateTournamentInput struct {
 	Name             string // e.g. "Blaze Cup · Stage 1 (Round Robin)"
 	TournamentType   string // "round robin"
 	RegistrationType string // "closed" — admins add everyone
-	URL              string // unique Challonge url slug
 }
 
 // AddParticipantInput identifies a player for the Stage 1 bracket. SPEC R6.1:
@@ -39,8 +38,9 @@ type AddParticipantInput struct {
 	Email string
 }
 
-// API is the Challonge v2 boundary. Implementations: a real HTTP client behind
-// OAuth2 credentials (challonge.go) or a test double.
+// API is the Challonge boundary. Implementations: a real HTTP v2.1 client
+// authenticated with the account's classic API key (CHALLONGE_API_KEY via the
+// documented Authorization-Type: v1 headers — challonge.go) or a test double.
 type API interface {
 	// CreateTournament auto-creates a bracket and returns its Challonge id + url.
 	CreateTournament(ctx context.Context, in CreateTournamentInput) (Tournament, error)
@@ -71,8 +71,9 @@ func WithLogf(l func(format string, args ...any)) Option { return func(sv *Servi
 // WithNow pins the clock (tests).
 func WithNow(n func() time.Time) Option { return func(sv *Service) { sv.now = n } }
 
-// NewService wires the R6 Service. Without Challonge v2 OAuth credentials the
-// real adapter returns a clear domain.ErrChallonge so registrations stay retryable.
+// NewService wires the R6 Service. Without a Challonge api key
+// (CHALLONGE_API_KEY) the real adapter returns a clear domain.ErrChallonge so
+// registrations stay retryable (R6.3).
 func NewService(st store.Store, opts ...Option) *Service {
 	sv := &Service{
 		st: st, api: newHTTPAPI(), logf: log.Printf, now: time.Now,
@@ -153,7 +154,6 @@ func (s *Service) ensureTournament(ctx context.Context, ev domain.Event) (Tourna
 		Name:             fmt.Sprintf("%s · Stage 1 (Round Robin)", ev.Name),
 		TournamentType:   "round robin",
 		RegistrationType: "closed",
-		URL:              newSlug(ev.Name, ev.ID),
 	})
 	if err != nil {
 		return Tournament{}, wrapChallonge("auto-creating stage 1 bracket", err)
@@ -168,28 +168,6 @@ func wrapChallonge(what string, err error) error {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return fmt.Errorf("%s: %w", what, domain.ErrChallonge)
-}
-
-var reSlug = regexp.MustCompile(`[^a-z0-9]+`)
-
-// newSlug derives a globally-unique Challonge url slug for an auto-created
-// bracket. Challonge requires unique public urls, so the event id suffix makes
-// collisions practically impossible.
-func newSlug(name, id string) string {
-	base := strings.ToLower(name)
-	base = reSlug.ReplaceAllString(base, "-")
-	base = strings.Trim(base, "-")
-	if base == "" {
-		base = "beytenzorg"
-	}
-	if len(base) > 32 {
-		base = base[:32]
-	}
-	short := id
-	if len(short) > 8 {
-		short = short[:8]
-	}
-	return base + "-" + short + "-s1"
 }
 
 // tournamentSlug extracts the Challonge identifier from a bracket URL such as
