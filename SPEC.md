@@ -148,6 +148,7 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R6.2 If the event has no Stage 1 bracket yet, the system **auto-creates it** (Challonge v2.1, round robin, closed public registration) at first add.
 - R6.3 Challonge errors surface clearly; state stays retryable.
 - R6.4 Stage 2 (Double Elimination) support: admin may link/create the Stage 2 bracket once Stage 1 is complete; app can seed from RR standing (see §9.1 and §11).
+- R6.5 From an **event card**, the admin can run one idempotent action that **creates the Stage 1 bracket when the event has none** and then **adds every `confirmed` participant** to it — never unconfirmed ones, and never twice (`added_to_bracket` ones are skipped). Response summarises the sync: bracket link, added / already-added / not-confirmed counts, and any per-registration failures (which stay retryable).
 - **AC-R6.1** Given a `confirmed` registration for an event with an existing Stage 1 link, when admin adds to bracket, then Challonge participant created, id stored, status → `added_to_bracket`.
 - **AC-R6.2** Given a `confirmed` registration for an event without a Stage 1 bracket, when admin adds to bracket, then a new round-robin Challonge tournament is auto-created, linked, and the participant added.
 - **AC-R6.3** Given Challonge unreachable/erroring, when admin adds to bracket, then API returns a clear error and registration remains `confirmed` (retryable).

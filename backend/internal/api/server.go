@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 
 	// R6 Challonge add & auto-create
 	mux.HandleFunc("POST /api/admin/registrations/{id}/add-to-bracket", s.requireAdmin(s.handleAddToBracket))
+	// R6 event-card action: create the bracket if missing + add all confirmed.
+	mux.HandleFunc("POST /api/admin/events/{id}/sync-to-bracket", s.requireAdmin(s.handleSyncToBracket))
 
 	return withCORS(logRequests(mux))
 }

@@ -243,3 +243,69 @@ func TestAddToBracket_BeforeConfirmHTTP(t *testing.T) {
 		t.Fatal("no Challonge calls should happen for an unconfirmed registration")
 	}
 }
+
+// Event-card sync (HTTP): the admin action creates the Stage 1 bracket when
+// the event has none and adds the confirmed registration; a non-admin is 403.
+func TestEventSync_CreatesBracketAndAddsConfirmedHTTP(t *testing.T) {
+	fake := &fakeR6API{
+		createTour: bracket.Tournament{ID: "99", URL: "https://challonge.com/blaze-cup-abcdef12-s1"},
+		addID:      601,
+	}
+	h, st, _ := newR6App(t, fake)
+	admin, player, evID, regID := seedR6Flow(t, h, st, "")
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", player)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("player sync: got %d, want 403; body=%v", rec.Code, body)
+	}
+
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync: got %d; body=%v", rec.Code, body)
+	}
+	if body["created_bracket"] != true || body["added"] != float64(1) ||
+		body["already_added"] != float64(0) || body["not_confirmed"] != float64(0) {
+		t.Fatalf("sync body = %v", body)
+	}
+	if url, _ := body["bracket_url"].(string); url != "https://challonge.com/blaze-cup-abcdef12-s1" {
+		t.Fatalf("bracket_url = %v", body["bracket_url"])
+	}
+	reg, err := st.GetRegistrationByID(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("get reg: %v", err)
+	}
+	if reg.Status != domain.RegStatusAddedToBracket || reg.ChallongeParticipantID != "601" {
+		t.Fatalf("confirmed reg not added: %+v", reg)
+	}
+}
+
+// Event-card sync (HTTP, AC-R6.3): Challonge down at bracket creation -> clear
+// 502 and the registration stays confirmed; a retry succeeds.
+func TestEventSync_ChallongeDownHTTP(t *testing.T) {
+	fake := &fakeR6API{createErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
+	h, st, _ := newR6App(t, fake)
+	admin, _, evID, regID := seedR6Flow(t, h, st, "")
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", admin)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("sync when Challonge down: got %d, want 502; body=%v", rec.Code, body)
+	}
+	reg, err := st.GetRegistrationByID(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("get reg: %v", err)
+	}
+	if reg.Status != domain.RegStatusConfirmed {
+		t.Fatalf("status after failed sync = %s, want confirmed (retryable)", reg.Status)
+	}
+
+	fake.createErr = nil
+	fake.createTour = bracket.Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-abcdef12-s1"}
+	fake.addID = 777
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retry sync: got %d; body=%v", rec.Code, body)
+	}
+	if body["created_bracket"] != true || body["added"] != float64(1) {
+		t.Fatalf("retry sync body = %v", body)
+	}
+}

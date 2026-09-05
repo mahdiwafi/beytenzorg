@@ -311,3 +311,22 @@ export function adminAddToBracket(token: string, registrationId: string) {
     { method: "POST" },
   );
 }
+
+// R6 event-card action — create the event's Stage 1 Challonge bracket when it
+// doesn't exist yet, then add every CONFIRMED participant to it. Idempotent:
+// re-running only adds the ones not yet in the bracket.
+export type BracketSyncResult = {
+  bracket_url: string;
+  created_bracket: boolean;
+  added: number;
+  already_added: number;
+  not_confirmed: number;
+  failures: { registration_id: string; username: string; error: string }[];
+  message: string;
+};
+
+export function adminSyncToBracket(token: string, eventId: string) {
+  return request<BracketSyncResult>(`/api/admin/events/${eventId}/sync-to-bracket`, token, {
+    method: "POST",
+  });
+}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -259,6 +260,41 @@ func (s *Server) handleAddToBracket(w http.ResponseWriter, r *http.Request) {
 			"challonge_participant_id": reg.ChallongeParticipantID,
 		},
 		"message": "added to the Stage 1 Challonge bracket",
+	})
+}
+
+// handleSyncToBracket is the event-card action: create the Stage 1 Challonge
+// bracket when the event has none yet, then add every confirmed participant.
+// The response summarises the sync so the admin sees what was added, what was
+// skipped (already in / not confirmed), and any per-registration failures.
+func (s *Server) handleSyncToBracket(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.bracketSvc.SyncConfirmedToBracket(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	fails := []map[string]any{}
+	for _, f := range stats.Failures {
+		fails = append(fails, map[string]any{
+			"registration_id": f.RegistrationID, "username": f.Username, "error": f.Error,
+		})
+	}
+	msg := fmt.Sprintf("Stage 1 bracket ready · %d added, %d already in the bracket, %d not confirmed yet",
+		stats.Added, stats.AlreadyAdded, stats.NotConfirmed)
+	if stats.CreatedBracket {
+		msg = "Bracket created · " + msg
+	}
+	if len(fails) > 0 {
+		msg += fmt.Sprintf(" · %d failed (retry will only add those)", len(fails))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"bracket_url":     stats.BracketURL,
+		"created_bracket": stats.CreatedBracket,
+		"added":           stats.Added,
+		"already_added":   stats.AlreadyAdded,
+		"not_confirmed":   stats.NotConfirmed,
+		"failures":        fails,
+		"message":         msg,
 	})
 }
 

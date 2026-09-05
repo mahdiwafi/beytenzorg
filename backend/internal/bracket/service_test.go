@@ -243,3 +243,166 @@ func TestAddToBracket_AlreadyInBracket(t *testing.T) {
 		t.Fatalf("error = %v, want ErrAlreadyInBracket", err)
 	}
 }
+
+// seedSyncEvent writes an event (optionally already linked to a Challonge
+// bracket id + url) with three registrations: two confirmed, one still
+// registered (never confirmed).
+func seedSyncEvent(t *testing.T, st store.Store, bracketID string) (eventID string, confirmed []domain.Registration, pending domain.Registration) {
+	t.Helper()
+	ctx := context.Background()
+	sn, err := st.CreateSeason(ctx, domain.Season{
+		ID: id.New(), Name: "2026-sync",
+		StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("season: %v", err)
+	}
+	ev := domain.Event{
+		ID: id.New(), SeasonID: sn.ID, Name: "Sync Cup", Date: time.Now().Add(48 * time.Hour),
+		Status: domain.EventStatusOpen, DeckSize: 1, IsRated: true,
+	}
+	if bracketID != "" {
+		u := "https://challonge.com/existing"
+		ev.ChallongeURL = &u
+		ev.ChallongeTournamentID = bracketID
+	}
+	if _, err := st.CreateEvent(ctx, ev); err != nil {
+		t.Fatalf("event: %v", err)
+	}
+	mk := func(email, username string, status domain.RegistrationStatus) domain.Registration {
+		u := domain.User{ID: id.New(), Email: email, Username: username, Role: domain.RoleParticipant}
+		if err := st.CreateUser(ctx, u); err != nil {
+			t.Fatalf("user: %v", err)
+		}
+		reg := domain.Registration{
+			ID: id.New(), EventID: ev.ID, UserID: u.ID, Status: status,
+			ProofCode: "P" + username, CreatedAt: time.Now(),
+		}
+		if status == domain.RegStatusConfirmed {
+			c := time.Now()
+			reg.ConfirmedAt = &c
+		}
+		if _, err := st.CreateRegistration(ctx, reg); err != nil {
+			t.Fatalf("registration: %v", err)
+		}
+		return reg
+	}
+	confirmed = []domain.Registration{
+		mk("s1@example.com", "sync_one", domain.RegStatusConfirmed),
+		mk("s2@example.com", "sync_two", domain.RegStatusConfirmed),
+	}
+	pending = mk("s3@example.com", "sync_three", domain.RegStatusRegistered)
+	return ev.ID, confirmed, pending
+}
+
+// Event-card sync: no bracket yet -> one is auto-created and only the two
+// confirmed registrations are added (the registered-only one is skipped).
+func TestSyncConfirmedToBracket_CreatesBracketAddsOnlyConfirmed(t *testing.T) {
+	st := store.NewMemoryStore()
+	evID, confirmed, pending := seedSyncEvent(t, st, "")
+	f := &fakeAPI{createTour: Tournament{ID: "99", URL: "https://challonge.com/abc"}, addID: 701}
+	svc := newSvc(t, st, f)
+
+	stats, err := svc.SyncConfirmedToBracket(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if !stats.CreatedBracket || stats.Added != 2 || stats.NotConfirmed != 1 ||
+		stats.AlreadyAdded != 0 || len(stats.Failures) != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if stats.BracketURL != "https://challonge.com/abc" {
+		t.Fatalf("bracket url = %q", stats.BracketURL)
+	}
+	for _, reg := range confirmed {
+		got, err := st.GetRegistrationByID(context.Background(), reg.ID)
+		if err != nil {
+			t.Fatalf("get reg: %v", err)
+		}
+		if got.Status != domain.RegStatusAddedToBracket || got.ChallongeParticipantID != "701" {
+			t.Fatalf("confirmed reg not added: %+v", got)
+		}
+	}
+	p, _ := st.GetRegistrationByID(context.Background(), pending.ID)
+	if p.Status != domain.RegStatusRegistered {
+		t.Fatalf("unconfirmed reg changed: %+v", p)
+	}
+	ev, _ := st.GetEvent(context.Background(), evID)
+	if ev.ChallongeTournamentID != "99" {
+		t.Fatalf("event tournament id = %q, want 99", ev.ChallongeTournamentID)
+	}
+	if len(f.addIn) != 2 || f.addIn[0].Name != "sync_one" || f.addIn[1].Name != "sync_two" {
+		t.Fatalf("participants added = %+v", f.addIn)
+	}
+}
+
+// Idempotency: an event that already has a bracket uses it (no create), and a
+// registration already added_to_bracket is skipped.
+func TestSyncConfirmedToBracket_IdempotentSkipsAlreadyAdded(t *testing.T) {
+	st := store.NewMemoryStore()
+	evID, confirmed, _ := seedSyncEvent(t, st, "55")
+	first := confirmed[0]
+	first.Status = domain.RegStatusAddedToBracket
+	first.ChallongeParticipantID = "100"
+	if err := st.UpdateRegistration(context.Background(), first); err != nil {
+		t.Fatalf("mark already added: %v", err)
+	}
+	f := &fakeAPI{addID: 701}
+	svc := newSvc(t, st, f)
+
+	stats, err := svc.SyncConfirmedToBracket(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if stats.CreatedBracket || stats.Added != 1 || stats.AlreadyAdded != 1 || stats.NotConfirmed != 1 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if stats.BracketURL != "https://challonge.com/existing" {
+		t.Fatalf("bracket url = %q", stats.BracketURL)
+	}
+	if len(f.createIn) != 0 {
+		t.Fatalf("must not auto-create when a bracket is already linked: %+v", f.createIn)
+	}
+	if len(f.addIn) != 1 || f.addIn[0].Name != "sync_two" {
+		t.Fatalf("added participants = %+v", f.addIn)
+	}
+}
+
+// AC-R6.3 for the event action: when Challonge is down the sync errors clearly
+// and confirmed registrations stay confirmed (retryable); a retry succeeds and
+// reuses the bracket created by the failed first attempt.
+func TestSyncConfirmedToBracket_ChallongeDownReturnsErrAndRetrySucceeds(t *testing.T) {
+	st := store.NewMemoryStore()
+	evID, confirmed, _ := seedSyncEvent(t, st, "")
+	f := &fakeAPI{
+		createTour: Tournament{ID: "99", URL: "https://challonge.com/abc"},
+		addErr:     errors.New("Challonge 503: down"),
+	}
+	svc := newSvc(t, st, f)
+
+	_, err := svc.SyncConfirmedToBracket(context.Background(), evID)
+	if err == nil {
+		t.Fatal("expected an error when Challonge is down")
+	}
+	if !errors.Is(err, domain.ErrChallonge) {
+		t.Fatalf("error = %v, want domain.ErrChallonge", err)
+	}
+	reg, _ := st.GetRegistrationByID(context.Background(), confirmed[0].ID)
+	if reg.Status != domain.RegStatusConfirmed {
+		t.Fatalf("confirmed reg changed after failed sync: %+v", reg)
+	}
+	ev, _ := st.GetEvent(context.Background(), evID)
+	if ev.ChallongeTournamentID != "99" {
+		t.Fatalf("auto-created bracket id should persist across the retry: %q", ev.ChallongeTournamentID)
+	}
+
+	f.addErr = nil
+	f.addID = 702
+	stats, err := svc.SyncConfirmedToBracket(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("retry sync: %v", err)
+	}
+	if stats.CreatedBracket || stats.Added != 2 {
+		t.Fatalf("retry stats = %+v", stats)
+	}
+}

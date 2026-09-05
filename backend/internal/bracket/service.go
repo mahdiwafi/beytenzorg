@@ -111,17 +111,10 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 	}
 
 	if ev.ChallongeTournamentID == "" {
-		tour, err := s.ensureTournament(ctx, ev)
+		ev, err = s.ensureTournamentAndPersist(ctx, ev)
 		if err != nil {
 			return domain.Registration{}, err
 		}
-		ev.ChallongeTournamentID = tour.ID
-		url := tour.URL
-		ev.ChallongeURL = &url
-		if err := s.st.UpdateEvent(ctx, ev); err != nil {
-			return domain.Registration{}, err
-		}
-		s.logf("challonge: stage 1 bracket %s ready for %q (%s)", url, ev.Name, ev.ID)
 	}
 
 	pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
@@ -137,6 +130,115 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 	s.logf("challonge: added %s (%s) to tournament %s as participant %d",
 		user.Username, user.Email, ev.ChallongeTournamentID, pid)
 	return reg, nil
+}
+
+// SyncFailure records one registration that could not be added to Challonge
+// during an event-level sync (the registration stays confirmed / retryable).
+type SyncFailure struct {
+	RegistrationID string
+	Username       string
+	Error          string
+}
+
+// SyncStats summarises an event-level sync for the admin UI.
+type SyncStats struct {
+	BracketURL     string // bracket link (created, resolved, or already linked)
+	CreatedBracket bool   // true when this sync auto-created the Stage 1 bracket
+	Added          int    // confirmed participants newly added to Challonge
+	AlreadyAdded   int    // registrations already added_to_bracket (skipped)
+	NotConfirmed   int    // registrations not confirmed yet (skipped — only confirmed are added)
+	Failures       []SyncFailure
+}
+
+// SyncConfirmedToBracket is the event-card action: make sure the event has a
+// Stage 1 Challonge bracket (creating it when none exists yet), then add every
+// confirmed participant to it — only confirmed ones, and each only once. It is
+// idempotent: re-running skips registrations already added_to_bracket. When the
+// bracket itself cannot be ensured (Challonge down) it returns a wrapped
+// domain.ErrChallonge and nothing changes. If Challonge fails part-way, the
+// registrations that were added stay added and the rest are reported in
+// Failures (status still confirmed) so the admin can just run it again.
+func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (SyncStats, error) {
+	stats := SyncStats{}
+	ev, err := s.st.GetEvent(ctx, eventID)
+	if err != nil {
+		return stats, err
+	}
+	if ev.ChallongeTournamentID == "" {
+		ev, err = s.ensureTournamentAndPersist(ctx, ev)
+		if err != nil {
+			return stats, err
+		}
+		stats.CreatedBracket = true
+	}
+	if ev.ChallongeURL != nil {
+		stats.BracketURL = *ev.ChallongeURL
+	}
+
+	regs, err := s.st.ListRegistrationsByEvent(ctx, eventID)
+	if err != nil {
+		return stats, err
+	}
+	var firstErr error
+	for _, reg := range regs {
+		switch reg.Status {
+		case domain.RegStatusAddedToBracket:
+			stats.AlreadyAdded++
+			continue
+		case domain.RegStatusConfirmed:
+		default:
+			stats.NotConfirmed++
+			continue
+		}
+		user, err := s.st.GetUserByID(ctx, reg.UserID)
+		if err != nil {
+			return stats, err // store inconsistency — abort rather than guess
+		}
+		pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
+			AddParticipantInput{Name: user.Username, Email: user.Email})
+		if err != nil {
+			wrapped := wrapChallonge(fmt.Sprintf("adding %s to bracket", user.Username), err)
+			if firstErr == nil {
+				firstErr = wrapped
+			}
+			stats.Failures = append(stats.Failures, SyncFailure{
+				RegistrationID: reg.ID, Username: user.Username, Error: wrapped.Error(),
+			})
+			continue
+		}
+		reg.ChallongeParticipantID = fmt.Sprintf("%d", pid)
+		reg.Status = domain.RegStatusAddedToBracket
+		if err := s.st.UpdateRegistration(ctx, reg); err != nil {
+			return stats, err
+		}
+		stats.Added++
+		s.logf("challonge: added %s (%s) to tournament %s as participant %d",
+			user.Username, user.Email, ev.ChallongeTournamentID, pid)
+	}
+	// Nothing could be added (e.g. Challonge down): fail so the admin sees it
+	// clearly and can retry (AC-R6.3). A partial sync returns 200 with the
+	// per-registration failures surfaced in the response body.
+	if stats.Added == 0 && firstErr != nil {
+		return stats, firstErr
+	}
+	return stats, nil
+}
+
+// ensureTournamentAndPersist makes sure the event has a Stage 1 bracket and
+// stores its id + URL on the event, returning the updated event.
+func (s *Service) ensureTournamentAndPersist(ctx context.Context, ev domain.Event) (domain.Event, error) {
+	tour, err := s.ensureTournament(ctx, ev)
+	if err != nil {
+		return ev, err
+	}
+	ev.ChallongeTournamentID = tour.ID
+	url := tour.URL
+	ev.ChallongeURL = &url
+	if err := s.st.UpdateEvent(ctx, ev); err != nil {
+		return ev, err
+	}
+	s.logf("challonge: stage 1 bracket %s ready for %q (%s)", url, ev.Name, ev.ID)
+	return ev, nil
 }
 
 // ensureTournament returns the event's Stage 1 bracket, resolving an admin's

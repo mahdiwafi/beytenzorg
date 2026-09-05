@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { AdminReview, ParticipantBeyCard } from "@/components/bey";
 import {
+  adminSyncToBracket,
   ApiAuthError,
   createEvent,
   createSeason,
@@ -434,6 +435,25 @@ function AdminPanel(props: {
   onAdminEvents: () => void;
   onReview: (eventId: string) => void;
 }) {
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
+
+  // Event-card Challonge action: create the Stage 1 bracket when the event has
+  // none yet, then add every CONFIRMED participant to it (idempotent).
+  async function syncBracket(evId: string) {
+    setSyncing(evId);
+    setSyncMsg(null);
+    try {
+      const res = await adminSyncToBracket(props.token, evId);
+      setSyncMsg({ id: evId, text: res.message, ok: true, bracketUrl: res.bracket_url });
+      props.onAdminEvents(); // refresh so the card shows the new bracket link
+    } catch (ex) {
+      setSyncMsg({ id: evId, text: ex instanceof Error ? ex.message : "Challonge sync failed", ok: false });
+    } finally {
+      setSyncing(null);
+    }
+  }
+
   return (
     <section>
       <h2 style={styles.h2}>Admin</h2>
@@ -453,6 +473,13 @@ function AdminPanel(props: {
             </div>
             <p style={styles.muted}>{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
             <p style={styles.muted}>Season: {ev.season_name || ev.season_id}</p>
+            {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+              <a style={styles.link}
+                href={(syncMsg?.id === ev.id && syncMsg.bracketUrl) || ev.challonge_url || undefined}
+                target="_blank" rel="noreferrer">
+                Stage 1 bracket ↗
+              </a>
+            )}
             <div style={styles.rowWrap}>
               {["draft", "open", "closed", "completed"].map((st) => (
                 <button key={st} style={styles.miniBtn}
@@ -465,7 +492,16 @@ function AdminPanel(props: {
                 onClick={() => props.onReview(ev.id)}>
                 Review registrations
               </button>
+              <button style={styles.miniBtn}
+                title="Creates the Challonge Stage 1 bracket if it doesn't exist yet, then adds every confirmed participant."
+                disabled={syncing === ev.id}
+                onClick={() => syncBracket(ev.id)}>
+                {syncing === ev.id ? "Syncing…" : "Create bracket + add confirmed"}
+              </button>
             </div>
+            {syncMsg?.id === ev.id && (
+              <p style={syncMsg.ok ? styles.notice : styles.error}>{syncMsg.text}</p>
+            )}
           </article>
         ))}
       </div>
