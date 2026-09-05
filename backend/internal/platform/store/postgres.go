@@ -100,9 +100,18 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    blade_id        TEXT NOT NULL REFERENCES parts(id),
 		    ratchet_id      TEXT NOT NULL REFERENCES parts(id),
 		    bit_id          TEXT NOT NULL REFERENCES parts(id),
+		    photo           BYTEA,
+		    content_type    TEXT NOT NULL DEFAULT '',
+		    source          TEXT NOT NULL,
+		    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
+		// The deck photo is one image per registration covering all of a
+		// player's beys (D17/D18) — separate table so the small registration
+		// rows (queue scans) never drag megabytes along.
+		`CREATE TABLE IF NOT EXISTS registration_photos (
+		    registration_id TEXT PRIMARY KEY REFERENCES registrations(id),
 		    photo           BYTEA NOT NULL,
 		    content_type    TEXT NOT NULL,
-		    source          TEXT NOT NULL,
 		    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
 	}

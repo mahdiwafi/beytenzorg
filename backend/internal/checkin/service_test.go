@@ -84,12 +84,13 @@ func newSvc(st store.Store, opts ...Option) *Service {
 	return NewService(st, opts...)
 }
 
+// submitOne declares one bey's parts (no photo — D18).
 func submitOne(t *testing.T, svc *Service, regID string) domain.Bey {
 	t.Helper()
 	st := svc.st
 	b, r, bit := ids(t, st)
 	bey, err := svc.SubmitBey(context.Background(), "user-1", regID, BeyInput{
-		BladeID: b, RatchetID: r, BitID: bit, Photo: validPNG(),
+		BladeID: b, RatchetID: r, BitID: bit,
 	})
 	if err != nil {
 		t.Fatalf("submit bey: %v", err)
@@ -97,8 +98,24 @@ func submitOne(t *testing.T, svc *Service, regID string) domain.Bey {
 	return bey
 }
 
-// AC-R4.1: uploading a valid photo + valid parts moves the registration to
-// `submitted` and stores the bey.
+// uploadDeck attaches the single deck photo as the participant (D18).
+func uploadDeck(t *testing.T, svc *Service, regID string) {
+	t.Helper()
+	if err := svc.UploadDeckPhoto(context.Background(), "user-1", regID, validPNG()); err != nil {
+		t.Fatalf("upload deck photo: %v", err)
+	}
+}
+
+// adminDeck captures the deck photo on the admin's device (R5.2, D18).
+func adminDeck(t *testing.T, svc *Service, regID string) {
+	t.Helper()
+	if err := svc.AdminDeckPhoto(context.Background(), regID, validPNG()); err != nil {
+		t.Fatalf("admin deck photo: %v", err)
+	}
+}
+
+// AC-R4.1: declaring a bey's valid parts (Blade/Ratchet/Bit) moves the
+// registration to `submitted` and stores the bey. The deck photo is separate.
 func TestAC_R4_1_SubmitBeySubmitsRegistration(t *testing.T) {
 	st, _, reg := seedCheckin(t)
 	svc := newSvc(st)
@@ -108,7 +125,7 @@ func TestAC_R4_1_SubmitBeySubmitsRegistration(t *testing.T) {
 	if err != nil || len(beys) != 1 {
 		t.Fatalf("stored beys = %d (err %v), want 1", len(beys), err)
 	}
-	if beys[0].ID != bey.ID || beys[0].ContentType != "image/png" {
+	if beys[0].ID != bey.ID {
 		t.Fatalf("bey mismatch: %+v", beys[0])
 	}
 	got, err := st.GetRegistrationByID(context.Background(), reg.ID)
@@ -118,11 +135,23 @@ func TestAC_R4_1_SubmitBeySubmitsRegistration(t *testing.T) {
 	if got.Status != domain.RegStatusSubmitted {
 		t.Fatalf("status = %q, want submitted", got.Status)
 	}
+
+	// Deck photo status starts false and flips after upload.
+	has, err := svc.OwnDeckPhotoStatus(context.Background(), "user-1", reg.ID)
+	if err != nil || has {
+		t.Fatalf("deck photo before upload = %v (err %v), want false", has, err)
+	}
+	uploadDeck(t, svc, reg.ID)
+	has, err = svc.OwnDeckPhotoStatus(context.Background(), "user-1", reg.ID)
+	if err != nil || !has {
+		t.Fatalf("deck photo after upload = %v (err %v), want true", has, err)
+	}
 }
 
-// AC-R4.2: an unknown catalog part id or a non-image upload is rejected with
-// ErrPartUnavailable/ErrInvalidImage and the status is unchanged.
-func TestAC_R4_2_InvalidPartAndPhotoRejected(t *testing.T) {
+// AC-R4.2: an unknown catalog part id is rejected with ErrPartUnavailable; a
+// non-image or oversized deck-photo upload is rejected with ErrInvalidImage.
+// Either way the status is unchanged.
+func TestAC_R4_2_InvalidPartAndDeckPhotoRejected(t *testing.T) {
 	st, _, reg := seedCheckin(t)
 	svc := newSvc(st)
 	_, r, bit := ids(t, st)
@@ -130,30 +159,16 @@ func TestAC_R4_2_InvalidPartAndPhotoRejected(t *testing.T) {
 
 	// Unknown blade id.
 	_, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
-		BladeID: "does-not-exist", RatchetID: r, BitID: bit, Photo: validPNG(),
+		BladeID: "does-not-exist", RatchetID: r, BitID: bit,
 	})
 	if !errors.Is(err, domain.ErrPartUnavailable) {
 		t.Fatalf("unknown part: got %v, want ErrPartUnavailable", err)
 	}
 
-	// Non-image upload with valid parts.
+	// Disabled part (AC-R7.2) behaves like an unavailable part. Tested before
+	// any bey lands: on a 1G event the deck-full check would otherwise fire
+	// before part validation.
 	b, _, _ := ids(t, st)
-	_, err = svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
-		BladeID: b, RatchetID: r, BitID: bit, Photo: []byte("not an image at all..."),
-	})
-	if !errors.Is(err, domain.ErrInvalidImage) {
-		t.Fatalf("bad image: got %v, want ErrInvalidImage", err)
-	}
-
-	// Oversized image is rejected too.
-	_, err = svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
-		BladeID: b, RatchetID: r, BitID: bit, Photo: make([]byte, maxImageBytes+1),
-	})
-	if !errors.Is(err, domain.ErrInvalidImage) {
-		t.Fatalf("oversized: got %v, want ErrInvalidImage", err)
-	}
-
-	// Disabled part (AC-R7.2) behaves like an unavailable part.
 	parts, _ := st.ListParts(ctx)
 	var chosen domain.BeyPart
 	for _, p := range parts {
@@ -167,39 +182,66 @@ func TestAC_R4_2_InvalidPartAndPhotoRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
-		BladeID: b, RatchetID: chosen.ID, BitID: bit, Photo: validPNG(),
+		BladeID: b, RatchetID: chosen.ID, BitID: bit,
 	})
 	if !errors.Is(err, domain.ErrPartUnavailable) {
 		t.Fatalf("disabled part: got %v, want ErrPartUnavailable", err)
+	}
+
+	// A valid bey submit passes; the image checks live on the deck photo. Note
+	// `r` was just disabled, so fetch a still-enabled ratchet.
+	r2 := partID(t, st, domain.PartTypeRatchet)
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{BladeID: b, RatchetID: r2, BitID: bit}); err != nil {
+		t.Fatalf("valid part submit: %v", err)
+	}
+
+	// Non-image deck-photo upload is rejected.
+	err = svc.UploadDeckPhoto(ctx, "user-1", reg.ID, []byte("not an image at all..."))
+	if !errors.Is(err, domain.ErrInvalidImage) {
+		t.Fatalf("bad image: got %v, want ErrInvalidImage", err)
+	}
+
+	// Oversized image is rejected too.
+	err = svc.UploadDeckPhoto(ctx, "user-1", reg.ID, make([]byte, maxImageBytes+1))
+	if !errors.Is(err, domain.ErrInvalidImage) {
+		t.Fatalf("oversized: got %v, want ErrInvalidImage", err)
 	}
 
 	got, err := st.GetRegistrationByID(ctx, reg.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != domain.RegStatusRegistered {
-		t.Fatalf("status changed to %q, want unchanged registered", got.Status)
+	if got.Status != domain.RegStatusSubmitted {
+		t.Fatalf("status = %q, want unchanged submitted", got.Status)
 	}
 }
 
-// Ownership: a different participant cannot upload to another's registration.
-func TestSubmitBey_OwnershipHidden(t *testing.T) {
+// Ownership: a different participant cannot declare beys on or upload a deck
+// photo for another's registration.
+func TestSubmitBeyAndDeckPhoto_OwnershipHidden(t *testing.T) {
 	st, _, reg := seedCheckin(t)
 	svc := newSvc(st)
 	b, r, bit := ids(t, st)
 	_, err := svc.SubmitBey(context.Background(), "other-user", reg.ID, BeyInput{
-		BladeID: b, RatchetID: r, BitID: bit, Photo: validPNG(),
+		BladeID: b, RatchetID: r, BitID: bit,
 	})
 	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("got %v, want ErrNotFound", err)
+		t.Fatalf("submit as other: got %v, want ErrNotFound", err)
+	}
+	if err := svc.UploadDeckPhoto(context.Background(), "other-user", reg.ID, validPNG()); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("deck photo as other: got %v, want ErrNotFound", err)
+	}
+	if _, _, err := svc.DeckPhoto(context.Background(), "other-user", domain.RoleParticipant, reg.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("fetch as other: got %v, want ErrNotFound", err)
 	}
 }
 
-// AC-R5.1: an admin can read the submitted photo + parts detail.
+// AC-R5.1: an admin can read the submitted bey parts detail.
 func TestAC_R5_1_AdminDetailShowsBeys(t *testing.T) {
 	st, ev, reg := seedCheckin(t)
 	svc := newSvc(st)
 	submitOne(t, svc, reg.ID)
+	uploadDeck(t, svc, reg.ID)
 
 	d, err := svc.AdminDetail(context.Background(), reg.ID)
 	if err != nil {
@@ -211,18 +253,32 @@ func TestAC_R5_1_AdminDetailShowsBeys(t *testing.T) {
 	if d.Beys[0].BladeName == "" || d.Beys[0].Source != domain.BeySourceParticipant {
 		t.Fatalf("meta wrong: %+v", d.Beys[0])
 	}
+	if !d.HasDeckPhoto {
+		t.Fatalf("admin detail must report the deck photo, got none")
+	}
 }
 
-// AC-R5.2: confirming without a bey photo returns ErrBeyRequired, unchanged.
-func TestAC_R5_2_ConfirmRequiresPhoto(t *testing.T) {
+// AC-R5.2: confirming without any bey returns ErrBeyRequired; with beys but no
+// deck photo returns ErrDeckPhotoRequired (D18). Both leave status unchanged.
+func TestAC_R5_2_ConfirmRequiresBeyAndDeckPhoto(t *testing.T) {
 	st, _, reg := seedCheckin(t)
 	svc := newSvc(st)
-	_, err := svc.Confirm(context.Background(), reg.ID)
+	ctx := context.Background()
+
+	// No beys at all.
+	_, err := svc.Confirm(ctx, reg.ID)
 	if !errors.Is(err, domain.ErrBeyRequired) {
-		t.Fatalf("got %v, want ErrBeyRequired", err)
+		t.Fatalf("empty confirm: got %v, want ErrBeyRequired", err)
 	}
-	got, _ := st.GetRegistrationByID(context.Background(), reg.ID)
-	if got.Status != domain.RegStatusRegistered {
+
+	// Beys present but no deck photo yet.
+	submitOne(t, svc, reg.ID)
+	_, err = svc.Confirm(ctx, reg.ID)
+	if !errors.Is(err, domain.ErrDeckPhotoRequired) {
+		t.Fatalf("no-photo confirm: got %v, want ErrDeckPhotoRequired", err)
+	}
+	got, _ := st.GetRegistrationByID(ctx, reg.ID)
+	if got.Status != domain.RegStatusSubmitted {
 		t.Fatalf("status changed: %q", got.Status)
 	}
 }
@@ -242,6 +298,7 @@ func TestAC_R5_3_RetakeAttachesNote(t *testing.T) {
 	}
 
 	// Retake only makes sense while submitted (e.g. after a confirm it fails).
+	uploadDeck(t, svc, reg.ID)
 	confirm, err := svc.Confirm(context.Background(), reg.ID)
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
@@ -252,12 +309,13 @@ func TestAC_R5_3_RetakeAttachesNote(t *testing.T) {
 }
 
 // AC-R5.1 + AC-R5.4: confirm sets `confirmed` and records the WhatsApp send
-// with photo, username, event and parts.
+// with the one deck photo, username, event and every bey's parts.
 func TestAC_R5_4_ConfirmSendsWhatsAppRecord(t *testing.T) {
 	st, ev, reg := seedCheckin(t)
 	rec := &Recorder{}
 	svc := newSvc(st, WithSender(rec))
 	submitOne(t, svc, reg.ID)
+	uploadDeck(t, svc, reg.ID)
 
 	got, err := svc.Confirm(context.Background(), reg.ID)
 	if err != nil {
@@ -274,14 +332,16 @@ func TestAC_R5_4_ConfirmSendsWhatsAppRecord(t *testing.T) {
 	if s.Username != "blader_one" || s.EventName != ev.Name || s.ProofCode != reg.ProofCode {
 		t.Fatalf("send metadata wrong: %+v", s)
 	}
+	// One deck photo + one setup line for the 1G deck (D18).
 	if len(s.Photos) != 1 || len(s.Setups) != 1 || s.Setups[0].Blade == "" {
-		t.Fatalf("send must carry the photo + parts: %+v", s)
+		t.Fatalf("send must carry the deck photo + parts: %+v", s)
 	}
 
 	// A failing sender never blocks confirmation.
 	st2, _, reg2 := seedCheckin(t)
 	svc2 := newSvc(st2, WithSender(failSender{}), WithLogf(func(string, ...any) {}))
 	submitOne(t, svc2, reg2.ID)
+	uploadDeck(t, svc2, reg2.ID)
 	if _, err := svc2.Confirm(context.Background(), reg2.ID); err != nil {
 		t.Fatalf("confirm with failing sender should not error, got %v", err)
 	}
@@ -291,26 +351,31 @@ func TestAC_R5_4_ConfirmSendsWhatsAppRecord(t *testing.T) {
 	}
 }
 
-// Capture: an admin may photograph the bey themselves (even before the
-// participant submits) and then confirm.
-func TestCaptureBeyAdminPhoto(t *testing.T) {
-	st, _, reg := seedCheckin(t) // status registered, no participant photo
+// R5.2: an admin may declare a bey's parts themselves (even before the
+// participant submits), capture the deck photo on their device, and confirm.
+func TestAdminBeyAndDeckPhoto(t *testing.T) {
+	st, _, reg := seedCheckin(t) // status registered, no participant upload
 	svc := newSvc(st)
 	b, r, bit := ids(t, st)
-	bey, err := svc.CaptureBey(context.Background(), reg.ID, "", BeyInput{
-		BladeID: b, RatchetID: r, BitID: bit, Photo: validPNG(),
+	bey, err := svc.AdminBey(context.Background(), reg.ID, "", BeyInput{
+		BladeID: b, RatchetID: r, BitID: bit,
 	})
 	if err != nil {
-		t.Fatalf("capture: %v", err)
+		t.Fatalf("admin bey: %v", err)
 	}
 	if bey.Source != domain.BeySourceAdmin {
 		t.Fatalf("source = %q, want admin", bey.Source)
 	}
 	got, _ := st.GetRegistrationByID(context.Background(), reg.ID)
 	if got.Status != domain.RegStatusSubmitted {
-		t.Fatalf("status after capture = %q, want submitted", got.Status)
+		t.Fatalf("status after admin bey = %q, want submitted", got.Status)
 	}
+	// Parts alone don't confirm — the deck photo is required too.
+	if _, err := svc.Confirm(context.Background(), reg.ID); !errors.Is(err, domain.ErrDeckPhotoRequired) {
+		t.Fatalf("confirm before deck photo err = %v, want ErrDeckPhotoRequired", err)
+	}
+	adminDeck(t, svc, reg.ID)
 	if _, err := svc.Confirm(context.Background(), reg.ID); err != nil {
-		t.Fatalf("confirm after capture: %v", err)
+		t.Fatalf("confirm after admin bey + deck photo: %v", err)
 	}
 }

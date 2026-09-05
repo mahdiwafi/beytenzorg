@@ -53,11 +53,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me/registrations", s.requireAuth(s.handleMyRegistrations))
 	mux.HandleFunc("GET /api/me/registrations/{id}", s.requireAuth(s.handleMyRegistration))
 
-	// R4 bey photo + parts submission (participant uploads photos themselves)
+	// R4 bey parts + deck photo submission (D18: one photo per deck, not per bey)
 	mux.HandleFunc("POST /api/registrations/{id}/beys", s.requireAuth(s.handleSubmitBey))
 	mux.HandleFunc("GET /api/registrations/{id}/beys", s.requireAuth(s.handleMyBeys))
 	mux.HandleFunc("DELETE /api/registrations/{id}/beys/{beyID}", s.requireAuth(s.handleDeleteBey))
-	mux.HandleFunc("GET /api/beys/{id}/photo", s.requireAuth(s.handleBeyPhoto))
+	mux.HandleFunc("POST /api/registrations/{id}/deck-photo", s.requireAuth(s.handleUploadDeckPhoto))
+	mux.HandleFunc("GET /api/registrations/{id}/deck-photo", s.requireAuth(s.handleDeckPhoto))
 
 	// Catalog (public read; admin add — R7)
 	mux.HandleFunc("GET /api/catalog", s.handleListCatalog)
@@ -68,7 +69,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/registrations/{id}", s.requireAdmin(s.handleAdminRegistration))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/confirm", s.requireAdmin(s.handleConfirm))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/retake", s.requireAdmin(s.handleRetake))
-	mux.HandleFunc("POST /api/admin/registrations/{id}/capture", s.requireAdmin(s.handleCapture))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/beys", s.requireAdmin(s.handleAdminBey))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/deck-photo", s.requireAdmin(s.handleAdminDeckPhoto))
 
 	return withCORS(logRequests(mux))
 }
@@ -290,7 +292,7 @@ func (s *Server) handleRegisterForEvent(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"registration": registrationView(v),
-		"message":      "registered — awaiting bey photo + admin confirmation",
+		"message":      "registered — declare your deck's bey parts + one deck photo for admin confirmation",
 	})
 }
 
@@ -448,7 +450,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
 		errors.Is(err, domain.ErrInvalidImage), errors.Is(err, domain.ErrBeyRequired),
 		errors.Is(err, domain.ErrBeyNotEditable), errors.Is(err, domain.ErrDeckFull),
-		errors.Is(err, domain.ErrBeyCountMismatch):
+		errors.Is(err, domain.ErrBeyCountMismatch), errors.Is(err, domain.ErrDeckPhotoRequired):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")

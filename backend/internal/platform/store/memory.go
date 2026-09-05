@@ -29,6 +29,13 @@ type MemoryStore struct {
 	partByUniq  map[string]string // "<type>|<name>" -> part id
 	beysByID    map[string]domain.Bey
 	beysByRegID map[string][]string // registration id -> bey ids (insertion order)
+
+	regPhotoByID map[string]regPhoto // registration id -> deck photo
+}
+
+type regPhoto struct {
+	data []byte
+	ct   string
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -47,6 +54,8 @@ func NewMemoryStore() *MemoryStore {
 		partByUniq:  map[string]string{},
 		beysByID:    map[string]domain.Bey{},
 		beysByRegID: map[string][]string{},
+
+		regPhotoByID: map[string]regPhoto{},
 	}
 }
 
@@ -459,4 +468,33 @@ func (m *MemoryStore) ListBeysByRegistration(_ context.Context, registrationID s
 		out = append(out, m.beysByID[id])
 	}
 	return out, nil
+}
+
+// --- deck photo (R4/R5) ---
+
+func (m *MemoryStore) SetRegistrationPhoto(_ context.Context, registrationID string, photo []byte, contentType string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.regsByID[registrationID]; !ok {
+		return domain.ErrNotFound
+	}
+	m.regPhotoByID[registrationID] = regPhoto{data: photo, ct: contentType}
+	return nil
+}
+
+func (m *MemoryStore) RegistrationPhoto(_ context.Context, registrationID string) ([]byte, string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	p, ok := m.regPhotoByID[registrationID]
+	if !ok {
+		return nil, "", domain.ErrNotFound
+	}
+	return p.data, p.ct, nil
+}
+
+func (m *MemoryStore) RegistrationHasPhoto(_ context.Context, registrationID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, ok := m.regPhotoByID[registrationID]
+	return ok, nil
 }

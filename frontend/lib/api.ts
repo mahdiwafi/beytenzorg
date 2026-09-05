@@ -50,15 +50,15 @@ export type RegistrationView = {
 export type PartType = "blade" | "ratchet" | "bit";
 export type CatalogPart = { id: string; type: PartType; name: string };
 
+// A bey is a parts-only combination (Blade/Ratchet/Bit). Photos live at the
+// registration level: ONE deck photo per registration (D18).
 export type BeyView = {
   id: string;
   blade_id: string;
   ratchet_id: string;
   bit_id: string;
   source: "participant" | "admin";
-  content_type: string;
   created_at: string;
-  photo_url: string;
 };
 
 export type AdminBey = BeyView & {
@@ -66,6 +66,11 @@ export type AdminBey = BeyView & {
   ratchet_name: string;
   bit_name: string;
 };
+
+export type BeyParts = { blade_id: string; ratchet_id: string; bit_id: string };
+
+// myBeys() payload: the declared beys + the single deck-photo state.
+export type MyBeys = { beys: BeyView[]; has_deck_photo: boolean; deck_photo_url: string };
 
 export type AdminRegRow = {
   id: string;
@@ -95,6 +100,8 @@ export type AdminRegDetail = {
   proof_code: string;
   event: EventView;
   beys: AdminBey[];
+  has_deck_photo: boolean;
+  deck_photo_url: string;
 };
 
 async function request<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
@@ -213,15 +220,28 @@ export function createPart(token: string, type: PartType, name: string) {
   });
 }
 
-export function submitBey(token: string, registrationId: string, form: FormData) {
+// Declare one bey's parts (JSON — D18: beys have no photo).
+export function submitBey(token: string, registrationId: string, parts: BeyParts) {
   return request<{ bey: BeyView; message: string }>(`/api/registrations/${registrationId}/beys`, token, {
     method: "POST",
-    body: form,
+    body: JSON.stringify(parts),
   });
 }
 
+// myBeys lists the declared beys plus the registration's deck-photo state.
 export function myBeys(token: string, registrationId: string) {
-  return request<{ beys: BeyView[] }>(`/api/registrations/${registrationId}/beys`, token);
+  return request<MyBeys>(`/api/registrations/${registrationId}/beys`, token);
+}
+
+// Upload (or replace, while editable) the ONE photo of the whole deck.
+export function uploadDeckPhoto(token: string, registrationId: string, file: File) {
+  const fd = new FormData();
+  fd.append("photo", file);
+  return request<{ message: string; has_deck_photo: boolean; deck_photo_url: string }>(
+    `/api/registrations/${registrationId}/deck-photo`,
+    token,
+    { method: "POST", body: fd },
+  );
 }
 
 export function deleteBey(token: string, registrationId: string, beyId: string) {
@@ -254,12 +274,23 @@ export function adminRetake(token: string, registrationId: string, note: string)
   );
 }
 
-export function adminCaptureBey(token: string, registrationId: string, form: FormData) {
+// Admin records/corrects one bey's parts on their own device (JSON, D18).
+export function adminRecordBey(token: string, registrationId: string, parts: BeyParts) {
   return request<{ bey: AdminBey; message: string }>(
-    `/api/admin/registrations/${registrationId}/capture`,
+    `/api/admin/registrations/${registrationId}/beys`,
     token,
-    { method: "POST", body: form },
+    { method: "POST", body: JSON.stringify(parts) },
   );
+}
+
+// Admin captures the whole deck photo on their own device (R5.2, D18).
+export function adminDeckPhoto(token: string, registrationId: string, file: File) {
+  const fd = new FormData();
+  fd.append("photo", file);
+  return request<{ message: string }>(`/api/admin/registrations/${registrationId}/deck-photo`, token, {
+    method: "POST",
+    body: fd,
+  });
 }
 
 // fetch an authenticated photo and expose it as an object URL for <img>.

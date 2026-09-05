@@ -1,6 +1,7 @@
-// Package checkin implements SPEC R4 (participant bey photo + parts submission)
-// and R5 (admin confirmation: verify + mark paid, request retake, or capture
-// the photo themselves), plus the WhatsApp record forward on confirm.
+// Package checkin implements SPEC R4 (participant declares each bey's parts and
+// uploads ONE photo of the whole deck — D18) and R5 (admin confirmation: verify
+// + mark paid, request retake, or record parts / capture the deck photo
+// themselves), plus the WhatsApp record forward on confirm.
 package checkin
 
 import (
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	// maxImageBytes caps a single bey photo (AC-R4.2).
+	// maxImageBytes caps the single deck photo (AC-R4.2).
 	maxImageBytes = 5 << 20
 	// defaultWhatsAppTo is the "record" channel used before real credentials
 	// exist (D8). Recipients are wired up later without code changes.
@@ -62,11 +63,10 @@ func NewService(st store.Store, opts ...Option) *Service {
 	return sv
 }
 
-// BeyInput is a raw bey submission (parts by catalog id + photo bytes).
+// BeyInput is a raw bey declaration (parts by catalog id). Beys carry no photo:
+// the whole deck is photographed once on the registration (D18).
 type BeyInput struct {
 	BladeID, RatchetID, BitID string
-	Photo                     []byte
-	ContentType               string // from the upload; may be ignored in favour of sniffing
 }
 
 // QueueItem is one registration in the admin's per-event review queue (R5.1).
@@ -76,11 +76,10 @@ type QueueItem struct {
 	Username     string
 	UserEmail    string
 	BeyCount     int
-	HasPhoto     bool
+	HasPhoto     bool // a deck photo exists (the single deck image)
 }
 
-// BeyMeta is a bey's public metadata (part ids/names, source) — the photo bytes
-// are served separately through the authenticated /photo endpoint.
+// BeyMeta is a bey's public metadata (part ids/names, source).
 type BeyMeta struct {
 	ID          string
 	BladeID     string
@@ -90,7 +89,6 @@ type BeyMeta struct {
 	RatchetName string
 	BitName     string
 	Source      domain.BeySource
-	ContentType string
 	CreatedAt   time.Time
 }
 
@@ -101,6 +99,7 @@ type AdminDetailView struct {
 	Username     string
 	UserEmail    string
 	Beys         []BeyMeta
+	HasDeckPhoto bool
 }
 
 // ListCatalog returns the active parts catalog (R7 seed + admin adds).
@@ -126,9 +125,9 @@ func (s *Service) AdminCreatePart(ctx context.Context, typ domain.PartType, name
 	return p, nil
 }
 
-// SubmitBey lets the participant upload one bey (photo + Blade/Ratchet/Bit)
-// for their own registration (AC-R4.1). The registration moves to `submitted`
-// the first time a bey is stored.
+// SubmitBey lets the participant declare one bey (Blade/Ratchet/Bit) for their
+// own registration (AC-R4.1). The registration moves to `submitted` the first
+// time a bey is stored; the deck photo is uploaded separately (UploadDeckPhoto).
 func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInput) (domain.Bey, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -152,14 +151,12 @@ func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInp
 	if len(existing) >= deck {
 		return domain.Bey{}, domain.ErrDeckFull
 	}
-	ct, err := s.validateBey(ctx, in)
-	if err != nil {
+	if err := s.validateParts(ctx, in); err != nil {
 		return domain.Bey{}, err
 	}
 	b := domain.Bey{
 		ID: id.New(), RegistrationID: reg.ID,
 		BladeID: in.BladeID, RatchetID: in.RatchetID, BitID: in.BitID,
-		Photo: in.Photo, ContentType: ct,
 		Source: domain.BeySourceParticipant, CreatedAt: s.now().UTC(),
 	}
 	created, err := s.st.CreateBey(ctx, b)
@@ -176,7 +173,7 @@ func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInp
 }
 
 // ListOwnBeys returns the beys a participant has attached to their own
-// registration (metadata; photos are fetched via BeyPhoto).
+// registration (parts metadata only — the deck photo is fetched separately).
 func (s *Service) ListOwnBeys(ctx context.Context, userID, regID string) ([]domain.Bey, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -189,8 +186,8 @@ func (s *Service) ListOwnBeys(ctx context.Context, userID, regID string) ([]doma
 }
 
 // DeleteOwnBey lets a participant remove one of their own (participant-source)
-// beys while the registration is still editable. Removing the last bey reverts
-// the registration to `registered` so the admin cannot confirm an empty deck.
+// beys while the registration is still editable. Removing the last bey (and
+// having no deck photo either) reverts the registration to `registered`.
 func (s *Service) DeleteOwnBey(ctx context.Context, userID, regID, beyID string) error {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -216,47 +213,104 @@ func (s *Service) DeleteOwnBey(ctx context.Context, userID, regID, beyID string)
 	if err != nil {
 		return err
 	}
-	if len(left) == 0 {
+	hasPhoto, err := s.st.RegistrationHasPhoto(ctx, reg.ID)
+	if err != nil {
+		return err
+	}
+	if len(left) == 0 && !hasPhoto {
 		reg.Status = domain.RegStatusRegistered
 		return s.st.UpdateRegistration(ctx, reg)
 	}
 	return nil
 }
 
-// BeyPhoto returns a photo's bytes for the participant it belongs to or any
-// admin. Everyone else sees not-found (no leak of registration existence).
-func (s *Service) BeyPhoto(ctx context.Context, userID string, role domain.Role, beyID string) ([]byte, string, error) {
-	b, err := s.st.GetBey(ctx, beyID)
+// OwnDeckPhotoStatus reports whether the participant's own registration has a
+// deck photo yet (so the UI can show the upload control / preview).
+func (s *Service) OwnDeckPhotoStatus(ctx context.Context, userID, regID string) (bool, error) {
+	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
-		return nil, "", err
+		return false, err
 	}
-	reg, err := s.st.GetRegistrationByID(ctx, b.RegistrationID)
+	if reg.UserID != userID {
+		return false, domain.ErrNotFound
+	}
+	return s.st.RegistrationHasPhoto(ctx, reg.ID)
+}
+
+// UploadDeckPhoto lets the participant set (or replace, while editable) the
+// single photo of their whole deck (D18). Setting it moves a `registered`
+// registration to `submitted`.
+func (s *Service) UploadDeckPhoto(ctx context.Context, userID, regID string, photo []byte) error {
+	reg, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return err
+	}
+	if reg.UserID != userID {
+		return domain.ErrNotFound // never reveal other people's regs
+	}
+	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
+		return domain.ErrBeyNotEditable
+	}
+	ct, err := normalizeImage(photo)
+	if err != nil {
+		return err
+	}
+	if err := s.st.SetRegistrationPhoto(ctx, reg.ID, photo, ct); err != nil {
+		return err
+	}
+	return s.becomeSubmitted(ctx, reg)
+}
+
+// DeckPhoto returns the deck photo's bytes for its owner or any admin.
+// Everyone else sees not-found (no leak of registration existence).
+func (s *Service) DeckPhoto(ctx context.Context, userID string, role domain.Role, regID string) ([]byte, string, error) {
+	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		return nil, "", err
 	}
 	if reg.UserID != userID && role != domain.RoleAdmin {
 		return nil, "", domain.ErrNotFound
 	}
-	return b.Photo, b.ContentType, nil
+	return s.st.RegistrationPhoto(ctx, reg.ID)
 }
 
-// Confirm transitions a registration with at least one bey photo to
-// `confirmed` and forwards the record to the WhatsApp adapter. WhatsApp
-// failures are logged, never fatal (AC-R5.1/5.2/5.4).
+// AdminDeckPhoto stores an admin-captured photo of the deck on their device
+// (SPEC R5.2). Replaces the participant's upload when one exists.
+func (s *Service) AdminDeckPhoto(ctx context.Context, regID string, photo []byte) error {
+	reg, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return err
+	}
+	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
+		return domain.ErrBeyNotEditable
+	}
+	ct, err := normalizeImage(photo)
+	if err != nil {
+		return err
+	}
+	if err := s.st.SetRegistrationPhoto(ctx, reg.ID, photo, ct); err != nil {
+		return err
+	}
+	return s.becomeSubmitted(ctx, reg)
+}
+
+// Confirm transitions a full-deck registration (all its beys' parts declared +
+// a deck photo present) to `confirmed` and forwards the record to the WhatsApp
+// adapter. WhatsApp failures are logged, never fatal (AC-R5.1/5.2/5.4).
 func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registration, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		return domain.Registration{}, err
+	}
+	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
+		return domain.Registration{}, domain.ErrBeyNotEditable
 	}
 	beys, err := s.st.ListBeysByRegistration(ctx, reg.ID)
 	if err != nil {
 		return domain.Registration{}, err
 	}
 	if len(beys) == 0 {
-		return domain.Registration{}, domain.ErrBeyRequired // AC-R5.2
-	}
-	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
-		return domain.Registration{}, domain.ErrBeyNotEditable
+		return domain.Registration{}, domain.ErrBeyRequired
 	}
 	// The event's format dictates the deck size; confirm requires a full deck.
 	deck, err := s.deckSize(ctx, reg)
@@ -266,6 +320,14 @@ func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registratio
 	if len(beys) != deck {
 		return domain.Registration{}, fmt.Errorf("this event is %dG — exactly %d beys must be registered, found %d: %w",
 			deck, deck, len(beys), domain.ErrBeyCountMismatch)
+	}
+	// A single photo of the whole deck must be present (D18).
+	hasPhoto, err := s.st.RegistrationHasPhoto(ctx, reg.ID)
+	if err != nil {
+		return domain.Registration{}, err
+	}
+	if !hasPhoto {
+		return domain.Registration{}, domain.ErrDeckPhotoRequired
 	}
 	now := s.now().UTC()
 	reg.Status = domain.RegStatusConfirmed
@@ -277,8 +339,8 @@ func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registratio
 	return reg, nil
 }
 
-// Retake attaches an admin note asking the participant to resubmit a photo
-// (AC-R5.3). The registration stays `submitted`.
+// Retake attaches an admin note asking the participant to resubmit a photo of
+// the deck (AC-R5.3). The registration stays `submitted`.
 func (s *Service) Retake(ctx context.Context, regID, note string) (domain.Registration, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -289,7 +351,7 @@ func (s *Service) Retake(ctx context.Context, regID, note string) (domain.Regist
 	}
 	note = strings.TrimSpace(note)
 	if note == "" {
-		note = "Retake requested — please upload a clearer photo of your bey."
+		note = "Retake requested — please upload a clearer photo of your whole deck."
 	}
 	reg.AdminNote = note
 	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
@@ -298,11 +360,11 @@ func (s *Service) Retake(ctx context.Context, regID, note string) (domain.Regist
 	return reg, nil
 }
 
-// CaptureBey attaches or corrects a bey photo/parts on the admin's own device
+// AdminBey declares or corrects one bey's parts on the admin's own device
 // (SPEC R5.2). When beyID is empty a new admin-source bey is stored; otherwise
-// the existing bey's parts/photo are replaced. A registration captured while
-// still `registered` becomes `submitted` and therefore confirmable.
-func (s *Service) CaptureBey(ctx context.Context, regID, beyID string, in BeyInput) (domain.Bey, error) {
+// the existing bey's parts are replaced (its source is preserved). A
+// registration edited while still `registered` becomes `submitted`.
+func (s *Service) AdminBey(ctx context.Context, regID, beyID string, in BeyInput) (domain.Bey, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		return domain.Bey{}, err
@@ -310,14 +372,12 @@ func (s *Service) CaptureBey(ctx context.Context, regID, beyID string, in BeyInp
 	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
 		return domain.Bey{}, domain.ErrBeyNotEditable
 	}
-	ct, err := s.validateBey(ctx, in)
-	if err != nil {
+	if err := s.validateParts(ctx, in); err != nil {
 		return domain.Bey{}, err
 	}
 	base := domain.Bey{
 		RegistrationID: reg.ID,
 		BladeID:        in.BladeID, RatchetID: in.RatchetID, BitID: in.BitID,
-		Photo: in.Photo, ContentType: ct,
 	}
 	if beyID == "" {
 		deck, err := s.deckSize(ctx, reg)
@@ -348,11 +408,11 @@ func (s *Service) CaptureBey(ctx context.Context, regID, beyID string, in BeyInp
 		return domain.Bey{}, domain.ErrNotFound
 	}
 	base.ID = existing.ID
+	base.Source = existing.Source
+	base.CreatedAt = existing.CreatedAt
 	if err := s.st.UpdateBey(ctx, base); err != nil {
 		return domain.Bey{}, err
 	}
-	base.Source = existing.Source
-	base.CreatedAt = existing.CreatedAt
 	return base, s.becomeSubmitted(ctx, reg)
 }
 
@@ -387,7 +447,11 @@ func (s *Service) EventQueue(ctx context.Context, eventID string) ([]QueueItem, 
 			return nil, domain.Event{}, err
 		}
 		item.BeyCount = len(beys)
-		item.HasPhoto = len(beys) > 0
+		hasPhoto, err := s.st.RegistrationHasPhoto(ctx, r.ID)
+		if err != nil {
+			return nil, domain.Event{}, err
+		}
+		item.HasPhoto = hasPhoto
 		out = append(out, item)
 	}
 	return out, ev, nil
@@ -407,7 +471,11 @@ func (s *Service) AdminDetail(ctx context.Context, regID string) (AdminDetailVie
 	if err != nil {
 		return AdminDetailView{}, err
 	}
-	out := AdminDetailView{Registration: reg, Event: ev}
+	hasDeckPhoto, err := s.st.RegistrationHasPhoto(ctx, reg.ID)
+	if err != nil {
+		return AdminDetailView{}, err
+	}
+	out := AdminDetailView{Registration: reg, Event: ev, HasDeckPhoto: hasDeckPhoto}
 	if u, err := s.st.GetUserByID(ctx, reg.UserID); err == nil {
 		out.Username = u.Username
 		out.UserEmail = u.Email
@@ -435,9 +503,9 @@ func (s *Service) deckSize(ctx context.Context, reg domain.Registration) (int, e
 	return ev.DeckSize, nil
 }
 
-// validateBey checks every part exists, is enabled and matches its slot, then
-// normalizes the photo (AC-R4.2).
-func (s *Service) validateBey(ctx context.Context, in BeyInput) (string, error) {
+// validateParts checks every part exists, is enabled and matches its slot
+// (AC-R4.2, parts half). Photos are validated separately in normalizeImage.
+func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
 	for _, slot := range []struct {
 		id  string
 		typ domain.PartType
@@ -449,15 +517,15 @@ func (s *Service) validateBey(ctx context.Context, in BeyInput) (string, error) 
 		p, err := s.st.GetPart(ctx, slot.id)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
-				return "", domain.ErrPartUnavailable
+				return domain.ErrPartUnavailable
 			}
-			return "", err
+			return err
 		}
 		if p.Type != slot.typ || !p.Enabled {
-			return "", domain.ErrPartUnavailable
+			return domain.ErrPartUnavailable
 		}
 	}
-	return normalizeImage(in.Photo)
+	return nil
 }
 
 func (s *Service) forward(ctx context.Context, reg domain.Registration, beys []domain.Bey) {
@@ -468,8 +536,13 @@ func (s *Service) forward(ctx context.Context, reg domain.Registration, beys []d
 	if ev, err := s.st.GetEvent(ctx, reg.EventID); err == nil {
 		m.EventName = ev.Name
 	}
+	// Forward the one deck photo plus every declared bey's parts.
+	if photo, _, err := s.st.RegistrationPhoto(ctx, reg.ID); err == nil {
+		m.Photos = append(m.Photos, photo)
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		s.logf("deck photo read failed for registration %s: %v", reg.ID, err)
+	}
 	for _, b := range beys {
-		m.Photos = append(m.Photos, b.Photo)
 		if meta, err := s.toMeta(ctx, b); err == nil {
 			m.Setups = append(m.Setups, SetupLine{Blade: meta.BladeName, Ratchet: meta.RatchetName, Bit: meta.BitName})
 		}
@@ -487,7 +560,7 @@ func (s *Service) toMeta(ctx context.Context, b domain.Bey) (BeyMeta, error) {
 	return BeyMeta{
 		ID: b.ID, BladeID: b.BladeID, RatchetID: b.RatchetID, BitID: b.BitID,
 		BladeName: names[0], RatchetName: names[1], BitName: names[2],
-		Source: b.Source, ContentType: b.ContentType, CreatedAt: b.CreatedAt,
+		Source: b.Source, CreatedAt: b.CreatedAt,
 	}, nil
 }
 

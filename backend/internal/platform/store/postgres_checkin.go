@@ -83,14 +83,14 @@ ORDER BY type, name`)
 	return out, rows.Err()
 }
 
-// --- beys (R4/R5) ---
+// --- beys (R4/R5, parts only) ---
 
 func (p *PostgresStore) CreateBey(ctx context.Context, b domain.Bey) (domain.Bey, error) {
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO beys (id, registration_id, blade_id, ratchet_id, bit_id, photo, content_type, source, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		b.ID, b.RegistrationID, b.BladeID, b.RatchetID, b.BitID, b.Photo,
-		b.ContentType, string(b.Source), b.CreatedAt)
+INSERT INTO beys (id, registration_id, blade_id, ratchet_id, bit_id, source, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		b.ID, b.RegistrationID, b.BladeID, b.RatchetID, b.BitID,
+		string(b.Source), b.CreatedAt)
 	if isFKViolation(err) {
 		return domain.Bey{}, domain.ErrNotFound // registration or part missing
 	}
@@ -99,16 +99,16 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 
 func (p *PostgresStore) GetBey(ctx context.Context, id string) (domain.Bey, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, registration_id, blade_id, ratchet_id, bit_id, photo, content_type, source, created_at
+SELECT id, registration_id, blade_id, ratchet_id, bit_id, source, created_at
 FROM beys WHERE id = $1`, id)
 	return scanBey(row)
 }
 
 func (p *PostgresStore) UpdateBey(ctx context.Context, b domain.Bey) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE beys SET blade_id = $2, ratchet_id = $3, bit_id = $4, photo = $5, content_type = $6
+UPDATE beys SET blade_id = $2, ratchet_id = $3, bit_id = $4
 WHERE id = $1`,
-		b.ID, b.BladeID, b.RatchetID, b.BitID, b.Photo, b.ContentType)
+		b.ID, b.BladeID, b.RatchetID, b.BitID)
 	if err != nil {
 		return err
 	}
@@ -131,7 +131,7 @@ func (p *PostgresStore) DeleteBey(ctx context.Context, id string) error {
 
 func (p *PostgresStore) ListBeysByRegistration(ctx context.Context, registrationID string) ([]domain.Bey, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, registration_id, blade_id, ratchet_id, bit_id, photo, content_type, source, created_at
+SELECT id, registration_id, blade_id, ratchet_id, bit_id, source, created_at
 FROM beys WHERE registration_id = $1 ORDER BY created_at`, registrationID)
 	if err != nil {
 		return nil, err
@@ -151,8 +151,44 @@ FROM beys WHERE registration_id = $1 ORDER BY created_at`, registrationID)
 func scanBey(row pgx.Row) (domain.Bey, error) {
 	var b domain.Bey
 	if err := row.Scan(&b.ID, &b.RegistrationID, &b.BladeID, &b.RatchetID, &b.BitID,
-		&b.Photo, &b.ContentType, &b.Source, &b.CreatedAt); err != nil {
+		&b.Source, &b.CreatedAt); err != nil {
 		return domain.Bey{}, mapNoRows(err)
 	}
 	return b, nil
+}
+
+// --- deck photo (R4/R5) ---
+
+func (p *PostgresStore) SetRegistrationPhoto(ctx context.Context, registrationID string, photo []byte, contentType string) error {
+	tag, err := p.pool.Exec(ctx, `
+INSERT INTO registration_photos (registration_id, photo, content_type)
+VALUES ($1, $2, $3)
+ON CONFLICT (registration_id) DO UPDATE SET photo = EXCLUDED.photo, content_type = EXCLUDED.content_type`,
+		registrationID, photo, contentType)
+	if err != nil {
+		if isFKViolation(err) {
+			return domain.ErrNotFound // registration missing
+		}
+		return err
+	}
+	_ = tag
+	return nil
+}
+
+func (p *PostgresStore) RegistrationPhoto(ctx context.Context, registrationID string) ([]byte, string, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT photo, content_type FROM registration_photos WHERE registration_id = $1`, registrationID)
+	var data []byte
+	var ct string
+	if err := row.Scan(&data, &ct); err != nil {
+		return nil, "", mapNoRows(err)
+	}
+	return data, ct, nil
+}
+
+func (p *PostgresStore) RegistrationHasPhoto(ctx context.Context, registrationID string) (bool, error) {
+	var exists bool
+	err := p.pool.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM registration_photos WHERE registration_id = $1)`, registrationID).Scan(&exists)
+	return exists, err
 }

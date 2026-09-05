@@ -1,18 +1,21 @@
 "use client";
 
 // Participant bey submission (R4) and the admin review queue (R5) live here so
-// the dashboard stays readable. Every photo is authenticated: <img> cannot send
-// the bearer token, so PhotoImg fetches the bytes and shows an object URL.
+// the dashboard stays readable. D18: beys are parts-only declarations and ONE
+// photo of the whole deck is uploaded per registration. Every photo is
+// authenticated: <img> cannot send the bearer token, so PhotoImg fetches the
+// bytes and shows an object URL.
 
 import { FormEvent, useEffect, useState } from "react";
 import {
-  adminConfirm,
-  adminQueue,
-  adminRegistration,
-  adminRetake,
   AdminQueue,
   AdminRegDetail,
-  adminCaptureBey,
+  adminConfirm,
+  adminDeckPhoto,
+  adminQueue,
+  adminRecordBey,
+  adminRegistration,
+  adminRetake,
   authedImage,
   BeyView,
   CatalogPart,
@@ -22,11 +25,12 @@ import {
   myBeys,
   RegistrationView,
   submitBey,
+  uploadDeckPhoto,
 } from "@/lib/api";
 
 export const REG_STATUS_LABEL: Record<string, string> = {
   registered: "Registered",
-  submitted: "Photo submitted",
+  submitted: "Deck submitted",
   confirmed: "Confirmed",
   added_to_bracket: "In bracket",
   cancelled: "Cancelled",
@@ -98,7 +102,7 @@ export function PhotoImg({
 }
 
 /* ------------------------------------------------------------------ */
-/* Participant: upload / manage their bey(s) for one registration      */
+/* Participant: declare their deck for one registration (R4, D18)      */
 /* ------------------------------------------------------------------ */
 
 export function ParticipantBeyCard({
@@ -114,14 +118,22 @@ export function ParticipantBeyCard({
   const deck = Math.max(1, reg.event.deck_size || 1); // event G format
   const [catalog, setCatalog] = useState<CatalogPart[] | null>(null);
   const [beys, setBeys] = useState<BeyView[] | null>(null);
+  const [hasDeckPhoto, setHasDeckPhoto] = useState(false);
+  const [deckPhotoUrl, setDeckPhotoUrl] = useState("");
   const [blade, setBlade] = useState("");
   const [ratchet, setRatchet] = useState("");
   const [bit, setBit] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const count = beys?.length ?? 0;
   const deckFull = beys !== null && count >= deck;
+
+  async function load() {
+    const res = await myBeys(token, reg.id);
+    setBeys(res.beys);
+    setHasDeckPhoto(res.has_deck_photo);
+    setDeckPhotoUrl(res.deck_photo_url);
+  }
 
   useEffect(() => {
     if (!canEdit) return;
@@ -133,7 +145,10 @@ export function ParticipantBeyCard({
       .catch(() => undefined);
     myBeys(token, reg.id)
       .then((res) => {
-        if (alive) setBeys(res.beys);
+        if (!alive) return;
+        setBeys(res.beys);
+        setHasDeckPhoto(res.has_deck_photo);
+        setDeckPhotoUrl(res.deck_photo_url);
       })
       .catch(() => setBeys([]));
     return () => {
@@ -141,30 +156,39 @@ export function ParticipantBeyCard({
     };
   }, [canEdit, reg.id, token]);
 
-  async function upload(e: FormEvent) {
+  async function addBey(e: FormEvent) {
     e.preventDefault();
-    if (!blade || !ratchet || !bit || !file) {
-      setErr("Pick a Blade, Ratchet and Bit, then choose a photo.");
+    if (!blade || !ratchet || !bit) {
+      setErr("Pick a Blade, Ratchet and Bit for this bey.");
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      const fd = new FormData();
-      fd.append("blade_id", blade);
-      fd.append("ratchet_id", ratchet);
-      fd.append("bit_id", bit);
-      fd.append("photo", file);
-      await submitBey(token, reg.id, fd);
+      await submitBey(token, reg.id, { blade_id: blade, ratchet_id: ratchet, bit_id: bit });
       setBlade("");
       setRatchet("");
       setBit("");
-      setFile(null);
-      const b = await myBeys(token, reg.id);
-      setBeys(b.beys);
+      await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Upload failed");
+      setErr(ex instanceof Error ? ex.message : "Submit failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // One photo of the WHOLE deck is uploaded (D18) — never per bey.
+  async function pickDeckPhoto(f: File | null) {
+    if (!f) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await uploadDeckPhoto(token, reg.id, f);
+      await load();
+      await onChanged();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Deck photo failed");
     } finally {
       setBusy(false);
     }
@@ -175,8 +199,7 @@ export function ParticipantBeyCard({
     setErr("");
     try {
       await deleteBey(token, reg.id, beyId);
-      const b = await myBeys(token, reg.id);
-      setBeys(b.beys);
+      await load();
       await onChanged();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Remove failed");
@@ -186,6 +209,19 @@ export function ParticipantBeyCard({
   }
 
   const byType = (t: string) => (catalog ?? []).filter((p) => p.type === t);
+  const deckReady = deckFull && hasDeckPhoto;
+  // Short guidance when the deck is not ready yet.
+  let hint = "";
+  if (canEdit && beys !== null && !deckReady) {
+    if (!hasDeckPhoto) {
+      hint =
+        count >= deck
+          ? "Deck parts full — add ONE photo of your whole deck to finish."
+          : `Declare bey ${count + 1} of ${deck}, then add one photo of your whole deck.`;
+    } else if (count < deck) {
+      hint = `Declare bey ${count + 1} of ${deck} below.`;
+    }
+  }
 
   return (
     <article style={s.card}>
@@ -201,7 +237,8 @@ export function ParticipantBeyCard({
         Format: <strong>{gFormat(deck)}</strong>
         {beys !== null && (
           <>
-            {" "}· {count}/{deck} {deck === 1 ? "bey" : "beys"} uploaded
+            {" "}· {count}/{deck} {deck === 1 ? "bey" : "beys"} declared
+            {" · "}deck photo {hasDeckPhoto ? "✓" : "missing"}
           </>
         )}
       </p>
@@ -211,66 +248,85 @@ export function ParticipantBeyCard({
           <div style={s.muted}>Your proof code</div>
           <div style={s.proofCode}>{reg.proof_code}</div>
         </div>
-      ) : canEdit && deckFull ? (
+      ) : canEdit && deckReady ? (
         <p style={s.notice}>
-          {deck === 1
-            ? "Bey submitted ✓ — the admin will verify it on site."
-            : `Deck complete (${count}/${deck}) ✓ — the admin will verify your beys on site.`}
+          Deck ready ({count}/{deck} beys + photo) ✓ — the admin will verify it on site.
         </p>
-      ) : canEdit ? (
+      ) : canEdit && count === 0 && !hasDeckPhoto ? (
         <p style={s.muted}>
-          {deck === 1
-            ? "Upload a clear photo of your bey (Blade + Ratchet + Bit) so the admin can verify it on site."
-            : `Upload photos of your ${deck} beys — each bey is one Blade + Ratchet + Bit combination.`}
+          Declare your bey parts below, then take <strong>one photo of your whole deck</strong>{" "}
+          {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`} so the admin can verify it on site.
         </p>
+      ) : canEdit && hint ? (
+        <p style={s.muted}>{hint}</p>
       ) : (
-        <p style={s.muted}>Proof code appears after the admin confirms your payment &amp; bey.</p>
+        <p style={s.muted}>Proof code appears after the admin confirms your payment &amp; deck.</p>
       )}
 
       {beys && beys.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
           {beys.map((b, i) => (
-            <div key={b.id} style={{ maxWidth: 120 }}>
-              <PhotoImg src={b.photo_url} token={token} alt={`Your bey ${i + 1}`} />
-              {deck > 1 && (
-                <div style={{ ...s.muted, textAlign: "center", fontWeight: 600 }}>Bey {i + 1}</div>
-              )}
+            <div key={b.id} style={{ maxWidth: 220, minWidth: 160 }}>
+              <div style={s.partRow}>
+                <span style={s.beyBadge}>{i + 1}</span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    {catalog?.find((p) => p.id === b.blade_id)?.name ?? b.blade_id}
+                  </div>
+                  <div style={s.muted}>
+                    {catalog?.find((p) => p.id === b.ratchet_id)?.name ?? b.ratchet_id} /{" "}
+                    {catalog?.find((p) => p.id === b.bit_id)?.name ?? b.bit_id}
+                  </div>
+                </div>
+              </div>
+              {b.source === "admin" && <div style={s.muted}>recorded by admin</div>}
               <button style={s.xBtn} onClick={() => remove(b.id)} disabled={busy}>
-                Remove {b.source === "admin" ? "(admin)" : ""}
+                Remove bey {i + 1}
               </button>
             </div>
           ))}
         </div>
       )}
 
+      {canEdit && hasDeckPhoto && (
+        <div>
+          <PhotoImg src={deckPhotoUrl} token={token} alt={`Your ${gFormat(deck)} deck`} />
+        </div>
+      )}
+      {canEdit && (
+        <label style={s.fileBtn}>
+          {hasDeckPhoto
+            ? "📷 Replace deck photo"
+            : "📷 Upload photo of your whole deck (all beys together)"}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            capture="environment"
+            style={{ display: "none" }}
+            onChange={(e) => pickDeckPhoto(e.target.files?.[0] ?? null)}
+          />
+        </label>
+      )}
+
       {canEdit && !deckFull && (
-        <form onSubmit={upload} style={s.form}>
+        <form onSubmit={addBey} style={s.form}>
           <div style={s.rowWrap}>
             <PartSelect label="Blade" value={blade} parts={byType("blade")} onChange={setBlade} />
             <PartSelect label="Ratchet" value={ratchet} parts={byType("ratchet")} onChange={setRatchet} />
             <PartSelect label="Bit" value={bit} parts={byType("bit")} onChange={setBit} />
           </div>
-          <label style={s.fileBtn}>
-            {file ? `📷 ${file.name}` : "📷 Choose bey photo"}
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
-              style={{ display: "none" }}
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
-          {err && <p style={s.error}>{err}</p>}
           <button style={s.primary} type="submit" disabled={busy || !catalog}>
             {busy
-              ? "Uploading…"
+              ? "Working…"
               : reg.status === "registered" && count === 0
-                ? "Upload & submit bey"
+                ? "Declare bey 1 & submit deck"
                 : deck > 1
                   ? `Add bey ${count + 1} of ${deck}`
                   : "Add another bey"}
           </button>
         </form>
       )}
+      {canEdit && err && <p style={s.error}>{err}</p>}
     </article>
   );
 }
@@ -358,7 +414,7 @@ export function AdminReview({
     setNotice("");
     try {
       await adminConfirm(token, selectedId);
-      setNotice("Confirmed ✓ (payment paid + bey verified; photo forwarded to WhatsApp record).");
+      setNotice("Confirmed ✓ (payment paid + deck verified; deck photo forwarded to WhatsApp record).");
       await refreshDetailAndQueue();
     } catch (ex) {
       setNotice(ex instanceof Error ? ex.message : "Confirm failed");
@@ -374,7 +430,7 @@ export function AdminReview({
     try {
       await adminRetake(token, selectedId, note);
       setNote("");
-      setNotice("Retake requested — participant was asked to re-upload.");
+      setNotice("Retake requested — participant was asked to re-upload the deck photo.");
       await refreshDetailAndQueue();
     } catch (ex) {
       setNotice(ex instanceof Error ? ex.message : "Retake failed");
@@ -437,7 +493,7 @@ export function AdminReview({
               </div>
               <StatusPill status={r.status} />
               <span style={s.muted}>
-                {r.has_photo ? `📷 ${r.bey_count}/${deck}` : `no photo · 0/${deck}`}
+                {r.has_photo ? `📷 photo · ${r.bey_count}/${deck}` : `no photo · ${r.bey_count}/${deck}`}
               </span>
             </button>
           ))}
@@ -456,7 +512,8 @@ export function AdminReview({
               Proof code: <strong style={{ letterSpacing: 1 }}>{detail.proof_code}</strong>
             </p>
             <p style={s.muted}>
-              Format: <strong>{gFormat(deck)}</strong> · {detail.beys.length}/{deck} beys
+              Format: <strong>{gFormat(deck)}</strong> · {detail.beys.length}/{deck} beys declared · deck photo{" "}
+              {detail.has_deck_photo ? "✓" : "missing"}
             </p>
             {detail.admin_note && (
               <p style={{ ...s.error, background: "#fef2f2", padding: 6, borderRadius: 8 }}>
@@ -464,17 +521,31 @@ export function AdminReview({
               </p>
             )}
 
-            {detail.beys.length === 0 ? (
-              <p style={s.empty}>No bey photo yet — the participant has not uploaded. Capture one below to confirm.</p>
+            {/* The single deck photo (D18). */}
+            {detail.has_deck_photo ? (
+              <div style={{ margin: "8px 0" }}>
+                <PhotoImg src={detail.deck_photo_url} token={token} alt={`Deck of ${detail.username}`} />
+              </div>
             ) : (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "8px 0" }}>
-                {detail.beys.map((b) => (
-                  <div key={b.id} style={{ flex: "1 1 200px", maxWidth: 280 }}>
-                    <PhotoImg src={b.photo_url} token={token} alt={`${b.blade_name} ${b.ratchet_name}/${b.bit_name}`} />
-                    <div style={{ fontSize: 13, marginTop: 4 }}>
+              editable(detail.status) && (
+                <AdminDeckPhotoForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
+              )
+            )}
+
+            {/* Declared bey parts */}
+            {detail.beys.length === 0 ? (
+              <p style={s.empty}>No bey parts declared yet.</p>
+            ) : (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "8px 0" }}>
+                {detail.beys.map((b, i) => (
+                  <div key={b.id} style={{ minWidth: 170, border: "1px solid #e5e7eb", borderRadius: 10, padding: 8 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>
+                      Bey {i + 1} <span style={s.muted}>{b.source === "admin" ? "· by admin" : "· by player"}</span>
+                    </div>
+                    <div style={{ fontSize: 13, marginTop: 2 }}>
                       <strong>{b.blade_name}</strong>
                       <div style={s.muted}>
-                        {b.ratchet_name} / {b.bit_name} · {b.source === "admin" ? "admin photo" : "participant photo"}
+                        {b.ratchet_name} / {b.bit_name}
                       </div>
                     </div>
                   </div>
@@ -484,14 +555,12 @@ export function AdminReview({
 
             {editable(detail.status) && (
               <>
-                {detail.beys.length >= deck ? (
-                  <p style={s.notice}>Deck complete ({deck}/{deck} beys) — nothing more to capture.</p>
-                ) : (
-                  <CaptureForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
+                {detail.beys.length < deck && (
+                  <AdminAddBeyForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
                 )}
                 {detail.beys.length < deck && detail.beys.length > 0 && (
                   <p style={s.error}>
-                    {gFormat(deck)} event — needs {deck} beys before confirming, currently {detail.beys.length}.
+                    {gFormat(deck)} event — needs {deck} declared beys before confirming, currently {detail.beys.length}.
                   </p>
                 )}
                 <div style={{ ...s.rowWrap, marginTop: 8 }}>
@@ -507,11 +576,13 @@ export function AdminReview({
                   <button
                     style={s.primary}
                     onClick={confirm}
-                    disabled={busy || detail.beys.length < deck}
+                    disabled={busy || detail.beys.length < deck || !detail.has_deck_photo}
                   >
                     {detail.beys.length < deck
                       ? `Need ${deck - detail.beys.length} more bey${deck - detail.beys.length === 1 ? "" : "s"}`
-                      : "✓ Confirm — paid & verified"}
+                      : !detail.has_deck_photo
+                        ? "Awaiting deck photo"
+                        : "✓ Confirm — paid & verified"}
                   </button>
                 </div>
               </>
@@ -526,7 +597,8 @@ export function AdminReview({
   );
 }
 
-function CaptureForm({
+// Admin records a missing bey's parts on their own device (R5.2, D18).
+function AdminAddBeyForm({
   token,
   regId,
   onDone,
@@ -539,7 +611,6 @@ function CaptureForm({
   const [blade, setBlade] = useState("");
   const [ratchet, setRatchet] = useState("");
   const [bit, setBit] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -551,23 +622,20 @@ function CaptureForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!blade || !ratchet || !bit || !file) {
-      setErr("Pick parts and a photo taken from your device.");
+    if (!blade || !ratchet || !bit) {
+      setErr("Pick a Blade, Ratchet and Bit.");
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      const fd = new FormData();
-      fd.append("blade_id", blade);
-      fd.append("ratchet_id", ratchet);
-      fd.append("bit_id", bit);
-      fd.append("photo", file);
-      await adminCaptureBey(token, regId, fd);
-      setBlade(""); setRatchet(""); setBit(""); setFile(null);
+      await adminRecordBey(token, regId, { blade_id: blade, ratchet_id: ratchet, bit_id: bit });
+      setBlade("");
+      setRatchet("");
+      setBit("");
       await onDone();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Capture failed");
+      setErr(ex instanceof Error ? ex.message : "Record failed");
     } finally {
       setBusy(false);
     }
@@ -576,27 +644,63 @@ function CaptureForm({
   const byType = (t: string) => (catalog ?? []).filter((p) => p.type === t);
   return (
     <form onSubmit={submit} style={{ ...s.form, marginTop: 8 }}>
-      <p style={s.cardTitle}>Capture photo myself</p>
+      <p style={s.cardTitle}>Record a bey&apos;s parts myself</p>
       <div style={s.rowWrap}>
         <PartSelect label="Blade" value={blade} parts={byType("blade")} onChange={setBlade} />
         <PartSelect label="Ratchet" value={ratchet} parts={byType("ratchet")} onChange={setRatchet} />
         <PartSelect label="Bit" value={bit} parts={byType("bit")} onChange={setBit} />
       </div>
+      {err && <p style={s.error}>{err}</p>}
+      <button style={s.primary} type="submit" disabled={busy || !catalog}>
+        {busy ? "Saving…" : "Record bey parts (this device)"}
+      </button>
+    </form>
+  );
+}
+
+// Admin captures the whole deck photo on their own device (R5.2, D18).
+function AdminDeckPhotoForm({
+  token,
+  regId,
+  onDone,
+}: {
+  token: string;
+  regId: string;
+  onDone: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function capture(f: File | null) {
+    if (!f) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await adminDeckPhoto(token, regId, f);
+      await onDone();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Capture failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ ...s.form, marginTop: 8 }}>
+      <p style={s.cardTitle}>No deck photo yet</p>
+      <p style={s.muted}>Capture the whole deck on this device, or ask the participant to upload one.</p>
       <label style={s.fileBtn}>
-        {file ? `📷 ${file.name}` : "📷 Take / choose photo (this device)"}
+        {busy ? "Uploading…" : "📷 Take / choose deck photo (this device)"}
         <input
           type="file"
           accept="image/*"
           capture="environment"
           style={{ display: "none" }}
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          onChange={(e) => capture(e.target.files?.[0] ?? null)}
         />
       </label>
       {err && <p style={s.error}>{err}</p>}
-      <button style={s.primary} type="submit" disabled={busy || !catalog}>
-        {busy ? "Saving…" : "Attach photo & mark submitted"}
-      </button>
-    </form>
+    </div>
   );
 }
 
@@ -666,6 +770,19 @@ const s: Record<string, React.CSSProperties> = {
   error: { color: "#dc2626", fontSize: 13, margin: 0 },
   notice: { color: "#16a34a", fontSize: 13, margin: "6px 0" },
   empty: { color: "#6b7280", fontSize: 14 },
+  partRow: { display: "flex", gap: 8, alignItems: "center" },
+  beyBadge: {
+    background: "#2563eb",
+    color: "#fff",
+    borderRadius: "50%",
+    width: 22,
+    height: 22,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 12,
+    flexShrink: 0,
+  },
   proofBox: {
     border: "1px dashed #16a34a",
     borderRadius: 10,

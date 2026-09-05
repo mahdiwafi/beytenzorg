@@ -49,20 +49,24 @@ func pngBytes() []byte {
 	return []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0x0, 0x1, 0x2, 0x3}
 }
 
-// doBeyUpload posts a multipart bey submission and parses the JSON response.
-func doBeyUpload(t *testing.T, h http.Handler, method, path, token string,
-	blade, ratchet, bit string, photo []byte) (*httptest.ResponseRecorder, map[string]any) {
+// doBeyJSON posts a JSON bey declaration (parts only — D18) and parses the
+// JSON response.
+func doBeyJSON(t *testing.T, h http.Handler, path, token, blade, ratchet, bit string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	body := `{"blade_id":"` + blade + `","ratchet_id":"` + ratchet + `","bit_id":"` + bit + `"}`
+	return doJSON(t, h, http.MethodPost, path, body, token)
+}
+
+// doDeckPhotoUpload posts a multipart deck photo and parses the JSON response.
+func doDeckPhotoUpload(t *testing.T, h http.Handler, path, token string, photo []byte) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	_ = mw.WriteField("blade_id", blade)
-	_ = mw.WriteField("ratchet_id", ratchet)
-	_ = mw.WriteField("bit_id", bit)
-	fw, _ := mw.CreateFormFile("photo", "bey.png")
+	fw, _ := mw.CreateFormFile("photo", "deck.png")
 	_, _ = fw.Write(photo)
 	_ = mw.Close()
 
-	req := httptest.NewRequest(method, path, &buf)
+	req := httptest.NewRequest(http.MethodPost, path, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -76,7 +80,7 @@ func doBeyUpload(t *testing.T, h http.Handler, method, path, token string,
 	return rec, parsed
 }
 
-func getPhoto(t *testing.T, h http.Handler, path, token string) *httptest.ResponseRecorder {
+func getBytes(t *testing.T, h http.Handler, path, token string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	if token != "" {
@@ -88,8 +92,9 @@ func getPhoto(t *testing.T, h http.Handler, path, token string) *httptest.Respon
 }
 
 // setupFlow seeds the catalog, an admin + player, an open event and the
-// player's registration, optionally with a submitted bey.
-func setupFlow(t *testing.T, submitBey bool) (http.Handler, *store.MemoryStore, string, string, string, string) {
+// player's registration. When ready=true the player has also declared one bey
+// and uploaded the deck photo (a fully submittable 1G deck).
+func setupFlow(t *testing.T, ready bool) (http.Handler, *store.MemoryStore, string, string, string, string) {
 	t.Helper()
 	h, st := newApp(t)
 	seedAPICatalog(t, st)
@@ -105,18 +110,22 @@ func setupFlow(t *testing.T, submitBey bool) (http.Handler, *store.MemoryStore, 
 	}
 	regID := regBody["registration"].(map[string]any)["id"].(string)
 
-	if submitBey {
+	if ready {
 		b, r, bit := apiParts(t, st)
-		rec, body := doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
+		rec, body := doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("submit bey: got %d; body=%v", rec.Code, body)
+		}
+		rec, body = doDeckPhotoUpload(t, h, "/api/registrations/"+regID+"/deck-photo", player, pngBytes())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("upload deck photo: got %d; body=%v", rec.Code, body)
 		}
 	}
 	return h, st, admin, player, evID, regID
 }
 
-// AC-R4.1 + R4.2 (HTTP): participant photo upload moves the registration to
-// submitted; bad parts or non-image uploads return 422 and leave it registered.
+// AC-R4.1 + R4.2 (HTTP): declaring a bey's parts moves the registration to
+// submitted; bad parts or a non-image deck photo return 422 unchanged.
 func TestAC_R4_UploadValidationHTTP(t *testing.T) {
 	h, st, _, player, _, regID := setupFlow(t, false)
 	b, r, bit := apiParts(t, st)
@@ -127,28 +136,42 @@ func TestAC_R4_UploadValidationHTTP(t *testing.T) {
 	}
 
 	// Bad part id -> 422, status unchanged (AC-R4.2).
-	rec, body := doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, "nope", r, bit, pngBytes())
+	rec, body := doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, "nope", r, bit)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad part: got %d, want 422; body=%v", rec.Code, body)
 	}
-	// Non-image -> 422 (AC-R4.2).
-	rec, _ = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, []byte("hello world, definitely not a png"))
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("bad image: got %d, want 422", rec.Code)
+
+	// Valid bey -> submitted (AC-R4.1).
+	rec, body = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("valid bey: got %d; body=%v", rec.Code, body)
 	}
 
-	// Valid upload -> submitted (AC-R4.1) + stored.
-	rec, body = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("valid upload: got %d; body=%v", rec.Code, body)
+	// Non-image deck photo -> 422 (AC-R4.2).
+	rec, _ = doDeckPhotoUpload(t, h, "/api/registrations/"+regID+"/deck-photo", player, []byte("hello world, definitely not a png"))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad deck image: got %d, want 422", rec.Code)
+	}
+
+	// Valid deck photo -> 200 + status stays submitted.
+	rec, body = doDeckPhotoUpload(t, h, "/api/registrations/"+regID+"/deck-photo", player, pngBytes())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid deck photo: got %d; body=%v", rec.Code, body)
 	}
 	rec, single = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
 	if single["registration"].(map[string]any)["status"] != string(domain.RegStatusSubmitted) {
 		t.Fatalf("status = %v, want submitted", single["registration"].(map[string]any)["status"])
 	}
 	rec, beys := doJSON(t, h, http.MethodGet, "/api/registrations/"+regID+"/beys", "", player)
-	if rec.Code != http.StatusOK || len(beys["beys"].([]any)) != 1 {
-		t.Fatalf("list beys: code=%d beys=%v", rec.Code, beys)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list beys: code=%d", rec.Code)
+	}
+	beysMap := beys["beys"].([]any)
+	if len(beysMap) != 1 || beys["has_deck_photo"] != true {
+		t.Fatalf("list beys wrong: %v", beys)
+	}
+	if beys["deck_photo_url"] != "/api/registrations/"+regID+"/deck-photo" {
+		t.Fatalf("deck_photo_url = %v", beys["deck_photo_url"])
 	}
 }
 
@@ -175,20 +198,23 @@ func TestAC_R5_AdminConfirmFlowHTTP(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("detail: got %d", rec.Code)
 	}
-	beys := detail["registration"].(map[string]any)["beys"].([]any)
+	d := detail["registration"].(map[string]any)
+	beys := d["beys"].([]any)
 	if len(beys) != 1 || beys[0].(map[string]any)["blade_name"] == "" {
 		t.Fatalf("detail beys wrong: %v", beys)
 	}
+	if d["has_deck_photo"] != true || d["deck_photo_url"] != "/api/registrations/"+regID+"/deck-photo" {
+		t.Fatalf("detail deck photo flags wrong: %v", d)
+	}
 
-	// The photo is served to the admin, hidden (404) from other participants.
-	beyID := beys[0].(map[string]any)["id"].(string)
-	photoRec := getPhoto(t, h, "/api/beys/"+beyID+"/photo", admin)
+	// The deck photo is served to the admin, hidden (404) from other players.
+	photoRec := getBytes(t, h, "/api/registrations/"+regID+"/deck-photo", admin)
 	if photoRec.Code != http.StatusOK || photoRec.Header().Get("Content-Type") != "image/png" {
-		t.Fatalf("admin photo: %d ct=%q", photoRec.Code, photoRec.Header().Get("Content-Type"))
+		t.Fatalf("admin deck photo: %d ct=%q", photoRec.Code, photoRec.Header().Get("Content-Type"))
 	}
 	other := registerToken(t, h, "other@example.com", "blader_two")
-	if photoRec = getPhoto(t, h, "/api/beys/"+beyID+"/photo", other); photoRec.Code != http.StatusNotFound {
-		t.Fatalf("other player photo: got %d, want 404", photoRec.Code)
+	if photoRec = getBytes(t, h, "/api/registrations/"+regID+"/deck-photo", other); photoRec.Code != http.StatusNotFound {
+		t.Fatalf("other player deck photo: got %d, want 404", photoRec.Code)
 	}
 
 	// R5.5 — a non-admin cannot confirm.
@@ -233,17 +259,32 @@ func TestAC_R5_3_RetakeHTTP(t *testing.T) {
 	}
 }
 
-// R5.2 (HTTP): confirming a registration with no photo -> 422, unchanged.
+// R5.2 (HTTP): confirming a registration with no bey -> 422, unchanged; with
+// beys but no deck photo -> 422 ErrDeckPhotoRequired (D18).
 func TestAC_R5_2_ConfirmEmptyRegistrationHTTP(t *testing.T) {
-	h, _, admin, _, _, regID := setupFlow(t, false)
+	h, st, admin, player, _, regID := setupFlow(t, false)
+
+	// No beys at all.
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("confirm empty: got %d, want 422; body=%v", rec.Code, body)
 	}
+
+	// Bey declared but no deck photo yet → deck photo required.
+	b, r, bit := apiParts(t, st)
+	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("submit bey: got %d", rec.Code)
+	}
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body["error"].(string), "deck") {
+		t.Fatalf("confirm no photo: got %d body=%v, want 422 mentioning the deck", rec.Code, body)
+	}
 }
 
-// D17 (HTTP): a 3G event requires exactly 3 beys — an incomplete deck cannot be
-// confirmed (AC-R5.6) and a 4th upload is refused (AC-R4.3).
+// D17 + D18 (HTTP): a 3G event requires exactly 3 beys AND the single deck
+// photo — an incomplete deck cannot be confirmed (AC-R5.6), a 4th bey is
+// refused (AC-R4.3), and confirm stays blocked until the photo is uploaded.
 func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 	h, st := newApp(t)
 	seedAPICatalog(t, st)
@@ -272,9 +313,9 @@ func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 	regID := regBody["registration"].(map[string]any)["id"].(string)
 	b, r, bit := apiParts(t, st)
 
-	// Two beys then confirm → 422 count mismatch.
+	// Two beys then confirm → 422 count mismatch (mentions the 3G format).
 	for i := 0; i < 2; i++ {
-		rec, _ = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
+		rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("submit bey %d: got %d", i+1, rec.Code)
 		}
@@ -287,19 +328,29 @@ func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 		t.Fatalf("mismatch message = %v, want it to mention 3G", msg)
 	}
 
-	// Third bey makes the deck full; confirm succeeds.
-	rec, _ = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
+	// Third bey fills the deck; a 4th is refused (AC-R4.3).
+	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("submit bey 3: got %d", rec.Code)
+	}
+	rec, body = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("4th bey: got %d, want 422; body=%v", rec.Code, body)
+	}
+
+	// A full parts deck with no photo cannot confirm yet (D18)…
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body["error"].(string), "deck") {
+		t.Fatalf("confirm no photo: got %d body=%v, want 422 mentioning the deck", rec.Code, body)
+	}
+
+	// …upload the single deck photo, then confirm succeeds.
+	rec, _ = doDeckPhotoUpload(t, h, "/api/registrations/"+regID+"/deck-photo", player, pngBytes())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deck photo upload: got %d", rec.Code)
 	}
 	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("confirm full deck: got %d; body=%v", rec.Code, body)
-	}
-
-	// A 4th upload is refused once the deck is full (AC-R4.3).
-	rec, body = doBeyUpload(t, h, http.MethodPost, "/api/registrations/"+regID+"/beys", player, b, r, bit, pngBytes())
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("4th bey: got %d, want 422; body=%v", rec.Code, body)
 	}
 }

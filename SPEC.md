@@ -8,7 +8,7 @@
 ## 1. Purpose
 
 Software for the **Beytenzorg** Beyblade X community that:
-1. Lets participants **register** for events with account/username, provide a **photo + parts ("setup")** of their bey/deck, and get **proof of registration**.
+1. Lets participants **register** for events with account/username, **declare the parts of each bey in their deck and upload ONE photo of the whole deck**, and get **proof of registration**.
 2. Lets admins **confirm payment (offline/direct) and verify the bey from their own device**, forward the verified photo to a **WhatsApp record**, and add the participant to the **Challonge** bracket (Challonge stays the bracket tool — not replaced).
 3. Pulls finished match results from Challonge and rates each match **chess-style (Elo)** into a **season-only rating** that resets every 4–6 months and is kept **compressed near 1200** (no runaway 1600-vs-900 gaps).
 
@@ -18,8 +18,8 @@ Software for the **Beytenzorg** Beyblade X community that:
 
 | Role | Can do |
 |---|---|
-| **Participant** (any user) | Register/login (**Google SSO or email+password**) with a **unique username**; view events; register for an event; upload bey photo + parts; see proof code once confirmed; view own rating + season history; view leaderboards. |
-| **Admin** | Everything a participant can, **plus**: create/manage seasons and events with **price** and Challonge linkage; review/confirm registrations (mark paid + verify bey from device, request retake, or photograph the bey themselves); run the two-stage tournament flow (add to bracket, create stage 2, seed); trigger **Challonge sync** and rating updates; manage the parts catalog. An admin may also register/participate. |
+| **Participant** (any user) | Register/login (**Google SSO or email+password**) with a **unique username**; view events; register for an event; declare each bey's parts and upload one deck photo; see proof code once confirmed; view own rating + season history; view leaderboards. |
+| **Admin** | Everything a participant can, **plus**: create/manage seasons and events with **price** and Challonge linkage; review/confirm registrations (mark paid + verify bey from device, request retake, or record parts/capture the deck photo themselves); run the two-stage tournament flow (add to bracket, create stage 2, seed); trigger **Challonge sync** and rating updates; manage the parts catalog. An admin may also register/participate. |
 
 **First admin bootstrap:** if zero admins exist, the first account to register becomes admin (config flag; optionally `ADMIN_EMAILS` env var). No manual DB edits required — works on Azure.
 
@@ -28,7 +28,7 @@ Software for the **Beytenzorg** Beyblade X community that:
 ## 3. Domain Glossary
 
 - **Bey** — a Beyblade X combination: exactly **1 Blade + 1 Ratchet + 1 Bit**.
-- **Deck / Setup** — the bey(s) a participant brings to an event; recorded as one or more beys. MVP: parts are picked from the catalog manually; a photo is stored per bey for the later AI phase.
+- **Deck / Setup** — the bey(s) a participant brings to an event; recorded as one or more beys. Each bey is a **parts-only** combination (Blade + Ratchet + Bit picked from the catalog); the **whole deck is photographed once** as a single image (D18) so a 3G deck stores one picture instead of three (storage minimization). The one deck photo is what the later AI phase sees.
 - **Format (G-count)** — the event-level deck rule: how many beys each player must register. `1G` = 1 bey (3 parts), `3G` = 3 beys (9 parts), `4G` = 4 beys, `5G` = 5 beys, etc. Stored as the event's `deck_size` (D17).
 - **Parts catalog** — reference list of Beyblade X Blades, Ratchets, Bits.
 - **Season** — a 4–6 month competitive window (e.g., `2026-1`). Every player's rating **resets to 1200** at season start. Has its own leaderboard.
@@ -58,6 +58,7 @@ Software for the **Beytenzorg** Beyblade X community that:
 | D15 | **Event format = two-stage.** Stage 1 Round Robin → Stage 2 Double Elimination. Upper half of RR standing seeds into the winners bracket; lower half seeds into the losers bracket. May map to **two linked Challonge tournaments** (details resolved in Challonge integration; both stages' completed matches feed ratings). |
 | D16 | **QRIS deferred**; **AI part recognition deferred** (uses stored photos + catalog). |
 | D17 | **Event format = G-count (`deck_size`)** chosen at tournament creation (default `1G`; presets 1/3/4/5G). Every participant must register **exactly `deck_size` beys** — no more (upload rejected when the deck is full) and no fewer (admin cannot confirm an incomplete deck). Bey submission, the admin review queue and capture UI all show `n/deck_size` progress. |
+| D18 | **One deck photo per registration, not one per bey.** Beys are **parts-only** declarations (Blade/Ratchet/Bit); a single photo of the whole deck is uploaded separately (stored in a `registration_photos` table) to minimize storage. Uploading it (participant) or capturing it (admin on their device) flips `registered → submitted`; **confirm requires the full `deck_size` bey deck AND the deck photo**. Retake asks the participant to re-upload the deck photo. |
 
 ---
 
@@ -81,13 +82,13 @@ registered → submitted → confirmed → added_to_bracket
 | Status | Meaning | Transition |
 |---|---|---|
 | `registered` | Signed up for the event. Proof code hidden. | system, on register |
-| `submitted` | Participant uploaded bey photo(s) + selected parts. | participant, from `registered` |
-| `confirmed` | Admin reviewed on device and clicked confirm = **paid (offline) + bey verified**. Proof code visible. WhatsApp record sent. | admin, requires the **full `deck_size` bey deck** (submitted or admin-captured) |
+| `submitted` | Participant declared the deck's bey parts (n/`deck_size`) and/or uploaded the single deck photo. | participant, from `registered` |
+| `confirmed` | Admin reviewed on device and clicked confirm = **paid (offline) + bey verified**. Proof code visible. WhatsApp record sent. | admin, requires the **full `deck_size` bey deck** (parts declared, submitted or admin-recorded) **and the deck photo** |
 | `added_to_bracket` | Participant added to Stage 1 (Round Robin) bracket in Challonge (auto-creating it if the event has none). | admin/system after `confirmed` |
 
 Rules:
-- Admin **cannot confirm** without a bey photo (participant-submitted **or** admin-captured during confirmation).
-- Admin may **request retake** (→ `submitted` + note) or **capture/replace** the photo and correct parts before confirming.
+- Admin **cannot confirm** without the full deck (parts) **and** a deck photo — participant-uploaded **or** admin-captured during confirmation (D18).
+- Admin may **request retake** (→ `submitted` + note) or **record/correct parts and capture the deck photo** themselves before confirming.
 - Duplicate registration for same event+user = conflict; admin may cancel a registration (terminal `cancelled`).
 
 ---
@@ -122,22 +123,22 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - **AC-R3.3** Given a registration still `registered`/`submitted`, when the participant fetches their proof code, then it is not returned.
 - **AC-R3.4** Given a `confirmed` registration, when the participant fetches their profile, then the proof code/QR is returned.
 
-### R4 Bey photo submission (participant)
-- R4.1 Participant submits, per registration, the event's **`deck_size` beys exactly** (D17); each bey = Blade + Ratchet + Bit from catalog + a photo. Status → `submitted` on the first bey.
-- R4.2 Uploads validated (image type/size).
-- **AC-R4.1** Given a `registered` registration, when the participant uploads a valid photo + valid parts for ≥1 bey, then status becomes `submitted` and beys are stored.
-- **AC-R4.2** Given an unknown catalog part id or non-image upload, then API returns `422` and status is unchanged.
-- **AC-R4.3** Given a `deck_size` > 1 (e.g. 3G) registration, when the participant tries to upload more than `deck_size` beys, then API returns `422` (`ErrDeckFull`) and no extra bey is stored.
+### R4 Bey deck submission (participant)
+- R4.1 Participant declares, per registration, exactly the event's **`deck_size` beys** (D17); each bey = **parts only** (Blade + Ratchet + Bit from catalog). The whole deck is **photographed once** as a single image uploaded separately (D18). Status → `submitted` on the first bey or the deck photo.
+- R4.2 Deck-photo upload validated (image type/size); every bey's parts validated against the catalog.
+- **AC-R4.1** Given a `registered` registration, when the participant declares valid parts for ≥1 bey and uploads a valid deck photo, then status becomes `submitted` and beys + photo are stored.
+- **AC-R4.2** Given an unknown catalog part id, or a non-image/oversized deck-photo upload, then API returns `422` and status is unchanged.
+- **AC-R4.3** Given a `deck_size` > 1 (e.g. 3G) registration, when the participant tries to declare more than `deck_size` beys, then API returns `422` (`ErrDeckFull`) and no extra bey is stored.
 
 ### R5 Admin confirmation (paid + verify), incl. WhatsApp
-- R5.1 Admin views a registration's submitted photos/parts on their device.
-- R5.2 Admin actions: **confirm** (paid + verified), **request retake** (→ `submitted` + note), **capture photo** (attaches admin photo, may correct parts) then confirm.
-- R5.3 Confirmation requires a photo present **and the full deck** (`deck_size` beys registered / verified) — a 3G event cannot be confirmed with 1–2 beys (D17).
-- R5.4 On confirm, forward the photo(s) to the configured WhatsApp record (mock in dev/test).
-- **AC-R5.1** Given a registration in `submitted` with photo + parts, when admin confirms, then status → `confirmed` and proof code becomes visible.
-- **AC-R5.2** Given a registration with no bey photo, when admin attempts confirm, then API returns `422` and status is unchanged.
-- **AC-R5.3** Given admin "request retake", then status reverts to `submitted` with the admin's note attached.
-- **AC-R5.4** Given a successful confirm, when the WhatsApp adapter is enabled, then a send is recorded (photo, username, event, parts); failures log and do not block confirmation.
+- R5.1 Admin views a registration's submitted bey parts and its single deck photo on their device.
+- R5.2 Admin actions: **confirm** (paid + verified), **request retake** (→ `submitted` + note), **record/correct a bey's parts** and **capture the deck photo** themselves, then confirm.
+- R5.3 Confirmation requires the **full deck** (`deck_size` beys' parts declared/verified) **and a deck photo present** (D18) — a 3G event cannot be confirmed with 1–2 beys (D17).
+- R5.4 On confirm, forward the single deck photo to the configured WhatsApp record (mock in dev/test).
+- **AC-R5.1** Given a registration in `submitted` with a full deck + deck photo, when admin confirms, then status → `confirmed` and proof code becomes visible.
+- **AC-R5.2** Given a registration with no deck photo — or no beys at all — when admin attempts confirm, then API returns `422` and status is unchanged.
+- **AC-R5.3** Given admin "request retake", then status reverts to `submitted` with the admin's note attached (asking for a clearer deck photo).
+- **AC-R5.4** Given a successful confirm, when the WhatsApp adapter is enabled, then a send is recorded (deck photo, username, event, parts); failures log and do not block confirmation.
 - **AC-R5.5** Given a non-admin, when they call confirm/retake/capture, then API returns `403`.
 - **AC-R5.6** Given a `deck_size` > 1 registration with fewer than `deck_size` beys, when admin attempts confirm, then API returns `422` (`ErrBeyCountMismatch`) and status stays unchanged until the deck is full.
 
@@ -200,13 +201,13 @@ Effect: with divisor 250 most players settle within roughly ±150–200 of 1200;
 - **Caveat (open):** Challonge does not natively seed participants directly into a double-elimination losers bracket. Exact Stage 2 mechanics (two tournaments, manual seeding, or a supported workaround) are resolved during Challonge integration. Ratings only need final match results, so this does not block Phase 1.
 
 ### 9.2 WhatsApp (Phase 1 record forward)
-- Verified bey photo forwarded on confirm to a configured WhatsApp recipient.
+- Verified **deck photo** forwarded on confirm to a configured WhatsApp recipient.
 - **Adapter-based:** mock in dev/test; real impl can be WhatsApp Business/Cloud API or another working solution (any accepted). Needs credentials later; failures never block confirmation.
 - Open: exact recipient/number, template copy, consent expectations.
 
 ### 9.3 Deferred (Phase 3) — not designed yet
 - **QRIS payments** — replaces manual mark-paid with a PSP webhook integration (needs merchant account).
-- **AI part recognition** — uses stored bey photos + catalog to auto-suggest Blade/Ratchet/Bit.
+- **AI part recognition** — uses the stored deck photos + catalog to auto-suggest Blade/Ratchet/Bit.
 
 ---
 

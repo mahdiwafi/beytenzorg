@@ -9,7 +9,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
 
-// maxUploadBytes bounds a whole multipart submission (1 bey photo ≤5 MB plus
+// maxUploadBytes bounds a whole multipart submission (1 deck photo <=5 MB plus
 // form overhead). The service itself caps the photo and sniffs its type.
 const maxUploadBytes = 10 << 20
 
@@ -52,10 +52,10 @@ func (s *Server) handleCreatePart(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// --- participant bey submission (R4) ---
+// --- participant bey parts + deck photo (R4, D18) ---
 
 func (s *Server) handleSubmitBey(w http.ResponseWriter, r *http.Request) {
-	in, ok := readBeyForm(w, r)
+	in, ok := readBeyJSON(w, r)
 	if !ok {
 		return
 	}
@@ -66,12 +66,18 @@ func (s *Server) handleSubmitBey(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"bey":     participantBeyView(b),
-		"message": "bey submitted — an admin will confirm it",
+		"message": "bey recorded — finish your deck, then upload one deck photo",
 	})
 }
 
 func (s *Server) handleMyBeys(w http.ResponseWriter, r *http.Request) {
-	beys, err := s.checkSvc.ListOwnBeys(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	regID := r.PathValue("id")
+	beys, err := s.checkSvc.ListOwnBeys(r.Context(), currentUser(r).Subject, regID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	hasDeckPhoto, err := s.checkSvc.OwnDeckPhotoStatus(r.Context(), currentUser(r).Subject, regID)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -80,7 +86,11 @@ func (s *Server) handleMyBeys(w http.ResponseWriter, r *http.Request) {
 	for _, b := range beys {
 		out = append(out, participantBeyView(b))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"beys": out})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"beys":           out,
+		"has_deck_photo": hasDeckPhoto,
+		"deck_photo_url": deckPhotoURL(regID),
+	})
 }
 
 func (s *Server) handleDeleteBey(w http.ResponseWriter, r *http.Request) {
@@ -92,8 +102,27 @@ func (s *Server) handleDeleteBey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "bey removed"})
 }
 
-func (s *Server) handleBeyPhoto(w http.ResponseWriter, r *http.Request) {
-	photo, ct, err := s.checkSvc.BeyPhoto(r.Context(), currentUser(r).Subject,
+func (s *Server) handleUploadDeckPhoto(w http.ResponseWriter, r *http.Request) {
+	photo, ok := readPhotoFile(w, r)
+	if !ok {
+		return
+	}
+	regID := r.PathValue("id")
+	if err := s.checkSvc.UploadDeckPhoto(r.Context(), currentUser(r).Subject, regID, photo); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message":        "deck photo uploaded",
+		"has_deck_photo": true,
+		"deck_photo_url": deckPhotoURL(regID),
+	})
+}
+
+// handleDeckPhoto serves the deck photo to its owner or any admin. Everyone
+// else gets not-found (no leak of registration existence).
+func (s *Server) handleDeckPhoto(w http.ResponseWriter, r *http.Request) {
+	photo, ct, err := s.checkSvc.DeckPhoto(r.Context(), currentUser(r).Subject,
 		domain.Role(currentUser(r).Role), r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
@@ -153,7 +182,7 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"registration": adminRegistrationView(d),
-		"message":      "confirmed — payment marked paid and bey verified",
+		"message":      "confirmed — payment marked paid and deck verified",
 	})
 }
 
@@ -180,75 +209,110 @@ func (s *Server) handleRetake(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request) {
-	in, ok := readBeyForm(w, r)
+// handleAdminBey records or corrects one bey's parts from the admin's device.
+func (s *Server) handleAdminBey(w http.ResponseWriter, r *http.Request) {
+	in, ok := readBeyJSON(w, r)
 	if !ok {
 		return
 	}
-	b, err := s.checkSvc.CaptureBey(r.Context(), r.PathValue("id"), r.FormValue("bey_id"), in)
+	b, err := s.checkSvc.AdminBey(r.Context(), r.PathValue("id"),
+		strings.TrimSpace(r.FormValue("bey_id")), in)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"bey":     participantBeyView(b),
-		"message": "photo captured by admin",
+		"message": "bey parts recorded",
+	})
+}
+
+// handleAdminDeckPhoto stores an admin-captured photo of the whole deck.
+func (s *Server) handleAdminDeckPhoto(w http.ResponseWriter, r *http.Request) {
+	photo, ok := readPhotoFile(w, r)
+	if !ok {
+		return
+	}
+	if err := s.checkSvc.AdminDeckPhoto(r.Context(), r.PathValue("id"), photo); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"message": "deck photo captured",
 	})
 }
 
 // --- helpers ---
 
-// readBeyForm parses a multipart bey submission (photo + blade/ratchet/bit).
-// Validation of the image itself happens in the service (AC-R4.2).
-func readBeyForm(w http.ResponseWriter, r *http.Request) (checkin.BeyInput, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	if err := r.ParseMultipartForm(4 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "expected a multipart form with photo + parts")
+// readBeyJSON parses a JSON bey declaration (parts by catalog id).
+func readBeyJSON(w http.ResponseWriter, r *http.Request) (checkin.BeyInput, bool) {
+	var in struct {
+		BladeID   string `json:"blade_id"`
+		RatchetID string `json:"ratchet_id"`
+		BitID     string `json:"bit_id"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return checkin.BeyInput{}, false
 	}
-	in := checkin.BeyInput{
-		BladeID:   strings.TrimSpace(r.FormValue("blade_id")),
-		RatchetID: strings.TrimSpace(r.FormValue("ratchet_id")),
-		BitID:     strings.TrimSpace(r.FormValue("bit_id")),
+	return checkin.BeyInput{
+		BladeID:   strings.TrimSpace(in.BladeID),
+		RatchetID: strings.TrimSpace(in.RatchetID),
+		BitID:     strings.TrimSpace(in.BitID),
+	}, true
+}
+
+// readPhotoFile parses the "photo" file out of a multipart form. Validation of
+// the image itself happens in the service (AC-R4.2).
+func readPhotoFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "expected a multipart form with a photo")
+		return nil, false
 	}
 	f, _, err := r.FormFile("photo")
-	if err == nil {
-		defer f.Close()
-		data, err := io.ReadAll(f)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "could not read photo")
-			return checkin.BeyInput{}, false
-		}
-		in.Photo = data
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "expected a photo file field")
+		return nil, false
 	}
-	return in, true
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "could not read photo")
+		return nil, false
+	}
+	return data, true
+}
+
+func deckPhotoURL(regID string) string {
+	return "/api/registrations/" + regID + "/deck-photo"
 }
 
 func participantBeyView(b domain.Bey) map[string]any {
 	return map[string]any{
-		"id":           b.ID,
-		"blade_id":     b.BladeID,
-		"ratchet_id":   b.RatchetID,
-		"bit_id":       b.BitID,
-		"source":       b.Source,
-		"content_type": b.ContentType,
-		"created_at":   b.CreatedAt,
-		"photo_url":    "/api/beys/" + b.ID + "/photo",
+		"id":         b.ID,
+		"blade_id":   b.BladeID,
+		"ratchet_id": b.RatchetID,
+		"bit_id":     b.BitID,
+		"source":     b.Source,
+		"created_at": b.CreatedAt,
 	}
 }
 
 func adminRegistrationView(d checkin.AdminDetailView) map[string]any {
 	m := map[string]any{
-		"id":         d.Registration.ID,
-		"event_id":   d.Registration.EventID,
-		"user_id":    d.Registration.UserID,
-		"username":   d.Username,
-		"email":      d.UserEmail,
-		"status":     d.Registration.Status,
-		"admin_note": d.Registration.AdminNote,
-		"created_at": d.Registration.CreatedAt,
-		"event":      eventView(d.Event),
-		"beys":       beyMetaViews(d.Beys),
+		"id":             d.Registration.ID,
+		"event_id":       d.Registration.EventID,
+		"user_id":        d.Registration.UserID,
+		"username":       d.Username,
+		"email":          d.UserEmail,
+		"status":         d.Registration.Status,
+		"admin_note":     d.Registration.AdminNote,
+		"created_at":     d.Registration.CreatedAt,
+		"event":          eventView(d.Event),
+		"beys":           beyMetaViews(d.Beys),
+		"has_deck_photo": d.HasDeckPhoto,
+		"deck_photo_url": deckPhotoURL(d.Registration.ID),
 	}
 	// The admin manages the proof code; it is only ever exposed over HTTPS to
 	// authorized sessions and still hidden from the participant until confirmed.
@@ -271,9 +335,7 @@ func beyMetaViews(beys []checkin.BeyMeta) []map[string]any {
 			"bit_id":       b.BitID,
 			"bit_name":     b.BitName,
 			"source":       b.Source,
-			"content_type": b.ContentType,
 			"created_at":   b.CreatedAt,
-			"photo_url":    "/api/beys/" + b.ID + "/photo",
 		})
 	}
 	return out

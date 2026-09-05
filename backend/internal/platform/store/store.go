@@ -44,10 +44,15 @@ type Store interface {
 	GetPart(ctx context.Context, id string) (domain.BeyPart, error)
 	ListParts(ctx context.Context) ([]domain.BeyPart, error)
 
-	// Beys (R4/R5)
+	// Beys (R4/R5) — each bey is a parts-only combination (no photo).
 	CreateBey(ctx context.Context, b domain.Bey) (domain.Bey, error)
 	GetBey(ctx context.Context, id string) (domain.Bey, error)
 	UpdateBey(ctx context.Context, b domain.Bey) error
 	DeleteBey(ctx context.Context, id string) error
 	ListBeysByRegistration(ctx context.Context, registrationID string) ([]domain.Bey, error)
+
+	// Deck photo (R4/R5) — one photo per registration, covering the whole deck.
+	SetRegistrationPhoto(ctx context.Context, registrationID string, photo []byte, contentType string) error
+	RegistrationPhoto(ctx context.Context, registrationID string) ([]byte, string, error) // ErrNotFound when absent
+	RegistrationHasPhoto(ctx context.Context, registrationID string) (bool, error)
 }
