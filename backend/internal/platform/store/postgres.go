@@ -108,6 +108,12 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// The deck photo is one image per registration covering all of a
 		// player's beys (D17/D18) — separate table so the small registration
 		// rows (queue scans) never drag megabytes along.
+		// D18: beys no longer store a photo. Deployments created before D18
+		// have `photo BYTEA NOT NULL`; relax it so parts-only inserts work.
+		`ALTER TABLE beys ALTER COLUMN photo DROP NOT NULL;`,
+		// Legacy deployments also made `content_type` NOT NULL without a default;
+		// give it one so parts-only inserts (which never write it) still work.
+		`ALTER TABLE beys ALTER COLUMN content_type SET DEFAULT '';`,
 		`CREATE TABLE IF NOT EXISTS registration_photos (
 		    registration_id TEXT PRIMARY KEY REFERENCES registrations(id),
 		    photo           BYTEA NOT NULL,
