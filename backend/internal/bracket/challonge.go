@@ -36,6 +36,12 @@ const (
 	// real Beytenzorg events use).
 	twoStageGroupSize       = 6
 	twoStageAdvancePerGroup = 4
+
+	// challongePerPage caps each paged list request. The endpoint never returns
+	// more than per_page items, so R6.6 keeps paging until a short page proves
+	// the list is exhausted — a partial pull (the ELO-sync root cause) is
+	// impossible by construction.
+	challongePerPage = 250
 )
 
 // newHTTPAPI builds the production Challonge client from the environment.
@@ -73,6 +79,14 @@ func (unconfiguredAPI) ResolveTournament(context.Context, string) (Tournament, e
 
 func (unconfiguredAPI) AddParticipant(context.Context, string, AddParticipantInput) (int64, error) {
 	return 0, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+}
+
+func (unconfiguredAPI) ListParticipants(context.Context, string) ([]Participant, error) {
+	return nil, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+}
+
+func (unconfiguredAPI) ListMatches(context.Context, string) ([]Match, error) {
+	return nil, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
 }
 
 // httpAPI talks to the Challonge v2.1 (JSON:API) REST API. Authentication uses
@@ -167,6 +181,122 @@ func (c *httpAPI) AddParticipant(ctx context.Context, tournamentID string, in Ad
 		return 0, err
 	}
 	return strconv.ParseInt(resp.Data.ID, 10, 64)
+}
+
+// ListParticipants pages over GET /participants and returns every participant
+// with the round-robin group they were drawn into (R6.6). Group id is null for
+// players not in a group (single-stage brackets).
+func (c *httpAPI) ListParticipants(ctx context.Context, tournamentID string) ([]Participant, error) {
+	var out []Participant
+	for page := 1; ; page++ {
+		var resp struct {
+			Data []struct {
+				ID         string `json:"id"`
+				Attributes struct {
+					Name    string `json:"name"`
+					GroupID *int64 `json:"group_id"`
+				} `json:"attributes"`
+			} `json:"data"`
+		}
+		path := fmt.Sprintf("/tournaments/%s/participants?page=%d&per_page=%d",
+			url.PathEscape(tournamentID), page, challongePerPage)
+		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
+			return nil, err
+		}
+		for _, d := range resp.Data {
+			id, err := strconv.ParseInt(d.ID, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("decoding Challonge participant id %q: %v: %w", d.ID, err, domain.ErrChallonge)
+			}
+			out = append(out, Participant{ID: id, Name: d.Attributes.Name, GroupID: d.Attributes.GroupID})
+		}
+		if len(resp.Data) < challongePerPage {
+			break
+		}
+	}
+	return out, nil
+}
+
+// ListMatches pages over GET /matches until the list is exhausted and returns
+// every match on the bracket — group stage and top cut together (R6.6). Player
+// ids come from the player1/player2 relationships, with points_by_participant
+// as the fallback (completed double-elimination matches expose only the latter).
+func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match, error) {
+	var out []Match
+	for page := 1; ; page++ {
+		var resp struct {
+			Data []struct {
+				ID         string `json:"id"`
+				Attributes struct {
+					Round      int    `json:"round"`
+					Identifier string `json:"identifier"`
+					State      string `json:"state"`
+					Scores     string `json:"scores"`
+					WinnerID   *int64 `json:"winner_id"`
+					Points     []struct {
+						ParticipantID int64 `json:"participant_id"`
+					} `json:"points_by_participant"`
+				} `json:"attributes"`
+				Relationships struct {
+					Player1 struct {
+						Data *struct {
+							ID string `json:"id"`
+						} `json:"data"`
+					} `json:"player1"`
+					Player2 struct {
+						Data *struct {
+							ID string `json:"id"`
+						} `json:"data"`
+					} `json:"player2"`
+				} `json:"relationships"`
+			} `json:"data"`
+		}
+		path := fmt.Sprintf("/tournaments/%s/matches?page=%d&per_page=%d",
+			url.PathEscape(tournamentID), page, challongePerPage)
+		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
+			return nil, err
+		}
+		for _, d := range resp.Data {
+			m := Match{
+				ID: d.ID, Round: d.Attributes.Round, Identifier: d.Attributes.Identifier,
+				State: d.Attributes.State, Scores: d.Attributes.Scores,
+				WinnerID: d.Attributes.WinnerID,
+			}
+			if d.Relationships.Player1.Data != nil {
+				if v := parseMatchPlayer(d.Relationships.Player1.Data.ID); v != nil {
+					m.Player1ID = v
+				}
+			}
+			if d.Relationships.Player2.Data != nil {
+				if v := parseMatchPlayer(d.Relationships.Player2.Data.ID); v != nil {
+					m.Player2ID = v
+				}
+			}
+			// Completed DE matches drop player1/player2 relationships; their two
+			// sides are recoverable from points_by_participant.
+			if len(d.Attributes.Points) > 0 && m.Player1ID == nil {
+				v := d.Attributes.Points[0].ParticipantID
+				m.Player1ID = &v
+			}
+			if len(d.Attributes.Points) > 1 && m.Player2ID == nil {
+				v := d.Attributes.Points[1].ParticipantID
+				m.Player2ID = &v
+			}
+			out = append(out, m)
+		}
+		if len(resp.Data) < challongePerPage {
+			break
+		}
+	}
+	return out, nil
+}
+
+func parseMatchPlayer(id string) *int64 {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &n
 }
 
 // do performs one JSON:API round trip. Every non-2xx becomes a wrapped

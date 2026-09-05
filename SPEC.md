@@ -149,10 +149,14 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R6.3 Challonge errors surface clearly; state stays retryable.
 - R6.4 Stage 2 (Double Elimination) support: admin may link/create the Stage 2 bracket once Stage 1 is complete; app can seed from RR standing (see §9.1 and §11).
 - R6.5 From an **event card**, the admin can run one idempotent action that **creates the Stage 1 bracket when the event has none** and then **adds every `confirmed` participant** to it — never unconfirmed ones, and never twice (`added_to_bracket` ones are skipped). Response summarises the sync: bracket link, added / already-added / not-confirmed counts, and any per-registration failures (which stay retryable).
+- R6.6 From an **event card**, any signed-in user can **view all matches** played on the event's bracket — every round of the Stage 1 group stage and the Stage 2 double-elimination top cut — fully paginated from Challonge (so none are silently dropped), resolved with the players' names, scores and winner, and grouped by stage.
 - **AC-R6.1** Given a `confirmed` registration for an event with an existing Stage 1 link, when admin adds to bracket, then Challonge participant created, id stored, status → `added_to_bracket`.
 - **AC-R6.2** Given a `confirmed` registration for an event without a Stage 1 bracket, when admin adds to bracket, then a new round-robin Challonge tournament is auto-created, linked, and the participant added.
 - **AC-R6.3** Given Challonge unreachable/erroring, when admin adds to bracket, then API returns a clear error and registration remains `confirmed` (retryable).
 - **AC-R6.4** Given a Stage 1 bracket completes with standings, when admin creates Stage 2, then upper/lower-half seeding guidance is provided and participants can be added to Stage 2.
+- **AC-R6.5** Given an event card for an event whose bracket already exists and has `confirmed` participants, when admin runs the sync action, then every un-bracketed `confirmed` participant is added once and the response reports added / already-added / not-confirmed counts.
+- **AC-R6.6** Given a signed-in user opens an event that has a linked bracket, when they request "view all matches", then the API returns **every** match on the bracket (both stages, paged until exhausted) with each side resolved to a player name, its scores, stage label and winner.
+- **AC-R6.7** Given an event with no bracket, or Challonge unreachable, when a user requests matches, then the API returns an empty match list / a clear `502` respectively — never a partial list.
 
 ### R7 Parts catalog (admin)
 - R7.1 Admin can list/import/add/disable **Blades**, **Ratchets**, **Bits**.

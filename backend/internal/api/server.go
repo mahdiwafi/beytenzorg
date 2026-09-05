@@ -78,6 +78,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/registrations/{id}/add-to-bracket", s.requireAdmin(s.handleAddToBracket))
 	// R6 event-card action: create the bracket if missing + add all confirmed.
 	mux.HandleFunc("POST /api/admin/events/{id}/sync-to-bracket", s.requireAdmin(s.handleSyncToBracket))
+	// R6.6 view-all-matches: every match on the event's bracket (both stages).
+	mux.HandleFunc("GET /api/events/{id}/matches", s.requireAuth(s.handleEventMatches))
 
 	return withCORS(logRequests(mux))
 }

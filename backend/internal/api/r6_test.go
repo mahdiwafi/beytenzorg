@@ -29,6 +29,17 @@ type fakeR6API struct {
 	addID  int64
 	addErr error
 	addIn  []bracket.AddParticipantInput
+
+	participants []bracket.Participant
+	matches      []bracket.Match
+}
+
+func (f *fakeR6API) ListParticipants(_ context.Context, _ string) ([]bracket.Participant, error) {
+	return f.participants, nil
+}
+
+func (f *fakeR6API) ListMatches(_ context.Context, _ string) ([]bracket.Match, error) {
+	return f.matches, nil
 }
 
 func (f *fakeR6API) CreateTournament(_ context.Context, in bracket.CreateTournamentInput) (bracket.Tournament, error) {
@@ -309,3 +320,74 @@ func TestEventSync_ChallongeDownHTTP(t *testing.T) {
 		t.Fatalf("retry sync body = %v", body)
 	}
 }
+
+// AC-R6.6 (HTTP): any signed-in user can GET the event's matches — both stages
+// resolved with names. No auth -> 401; unknown event -> 404.
+func TestEventMatches_ListAllHTTP(t *testing.T) {
+	g1, g2 := int64(1), int64(2)
+	fake := &fakeR6API{
+		participants: []bracket.Participant{
+			{ID: 1, Name: "alice", GroupID: &g1}, {ID: 2, Name: "bob", GroupID: &g1},
+			{ID: 3, Name: "carol", GroupID: &g2}, {ID: 4, Name: "dave", GroupID: &g2},
+		},
+		matches: []bracket.Match{
+			{ID: "1", Round: 1, Identifier: "A", State: "complete", Scores: "4 - 1",
+				Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(1)},
+			{ID: "2", Round: 1, Identifier: "B", State: "complete", Scores: "3 - 2",
+				Player1ID: i64p(3), Player2ID: i64p(4), WinnerID: i64p(3)},
+			{ID: "3", Round: 1, Identifier: "A", State: "complete", Scores: "5 - 4",
+				Player1ID: i64p(1), Player2ID: i64p(3), WinnerID: i64p(3)},
+		},
+	}
+	h, st, _ := newR6App(t, fake)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+
+	url := "https://challonge.com/twostage"
+	ev, err := st.CreateEvent(context.Background(), domain.Event{
+		ID: "ev-matches", SeasonID: seasonID, Name: "Two Stage Cup",
+		Date: time.Now().Add(48 * time.Hour), Status: domain.EventStatusOpen,
+		DeckSize: 1, IsRated: true, ChallongeURL: &url, ChallongeTournamentID: "99",
+	})
+	if err != nil {
+		t.Fatalf("seed event: %v", err)
+	}
+
+	// Any signed-in user (not just admin) may read public match results.
+	rec, body := doJSON(t, h, http.MethodGet, "/api/events/"+ev.ID+"/matches", "", player)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("matches: got %d; body=%v", rec.Code, body)
+	}
+	if body["bracket_url"] != url {
+		t.Fatalf("bracket_url = %v", body["bracket_url"])
+	}
+	if body["group_total"] != float64(2) || body["bracket_total"] != float64(1) {
+		t.Fatalf("totals = %v/%v", body["group_total"], body["bracket_total"])
+	}
+	ms, _ := body["matches"].([]any)
+	if len(ms) != 3 {
+		t.Fatalf("matches = %v", body["matches"])
+	}
+	first := ms[0].(map[string]any)
+	if first["stage"] != "group" {
+		t.Fatalf("first stage = %v", first["stage"])
+	}
+	p1 := first["player1"].(map[string]any)
+	if p1["name"] != "alice" || first["winner"] != "player1" || first["scores"] != "4 - 1" {
+		t.Fatalf("first match = %v", first)
+	}
+
+	// Unauthenticated and unknown-event paths.
+	rec, _ = doJSON(t, h, http.MethodGet, "/api/events/"+ev.ID+"/matches", "", "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no auth: got %d, want 401", rec.Code)
+	}
+	rec, _ = doJSON(t, h, http.MethodGet, "/api/events/nope/matches", "", player)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown event: got %d, want 404", rec.Code)
+	}
+}
+
+// i64p returns a pointer to n (test helper for match player/winner ids).
+func i64p(n int64) *int64 { return &n }

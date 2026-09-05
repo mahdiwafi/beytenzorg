@@ -331,3 +331,32 @@ export function adminSyncToBracket(token: string, eventId: string) {
     method: "POST",
   });
 }
+
+// R6.6 — "view all matches" for an event's bracket. The backend pulls EVERY
+// match (both the group stage and the double-elimination top cut) from
+// Challonge, paging until the list is exhausted, and resolves each side to a
+// player name. Any signed-in user may read these — results are public.
+export type MatchPlayer = { id: string; name: string };
+export type MatchRow = {
+  id: string;
+  stage: "group" | "bracket"; // group stage vs double-elimination top cut
+  round: number;
+  identifier: string;
+  state: string; // pending | open | complete
+  scores: string; // raw Challonge score string, e.g. "3 - 0"
+  player1?: MatchPlayer;
+  player2?: MatchPlayer;
+  winner: "" | "player1" | "player2"; // which side won ("" when not decided)
+};
+
+export type EventMatchesResult = {
+  event: EventView;
+  bracket_url: string | null;
+  group_total: number; // matches in the round-robin group stage
+  bracket_total: number; // matches in the double-elimination top cut
+  matches: MatchRow[];
+};
+
+export function eventMatches(token: string, eventId: string) {
+  return request<EventMatchesResult>(`/api/events/${eventId}/matches`, token);
+}

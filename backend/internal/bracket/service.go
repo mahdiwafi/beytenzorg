@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +39,29 @@ type AddParticipantInput struct {
 	Email string
 }
 
+// Participant is one player on the bracket (R6.6 match listing).
+type Participant struct {
+	ID      int64
+	Name    string
+	GroupID *int64 // set during the group stage; identifies which RR group they were in
+}
+
+// Match is a raw Challonge match as the adapter returns it (R6.6). Both stage
+// types come back through the same flat endpoint, so players are resolved from
+// the player1/player2 relationships when present and from
+// points_by_participant otherwise (completed double-elimination matches only
+// expose the latter).
+type Match struct {
+	ID         string
+	Round      int
+	Identifier string
+	State      string
+	Scores     string
+	Player1ID  *int64
+	Player2ID  *int64
+	WinnerID   *int64
+}
+
 // API is the Challonge boundary. Implementations: a real HTTP v2.1 client
 // authenticated with the account's classic API key (CHALLONGE_API_KEY via the
 // documented Authorization-Type: v1 headers — challonge.go) or a test double.
@@ -49,6 +74,12 @@ type API interface {
 	ResolveTournament(ctx context.Context, idOrSlug string) (Tournament, error)
 	// AddParticipant adds a player and returns the Challonge participant id.
 	AddParticipant(ctx context.Context, tournamentID string, in AddParticipantInput) (int64, error)
+	// ListParticipants lists every participant (name + RR group) on the bracket.
+	ListParticipants(ctx context.Context, tournamentID string) ([]Participant, error)
+	// ListMatches lists every match on the bracket — both stages. Implementations
+	// must page until they have all of them (R6.6 exists because a partial pull
+	// silently under-counts matches).
+	ListMatches(ctx context.Context, tournamentID string) ([]Match, error)
 }
 
 // Service contains the R6 add-to-bracket use-cases.
@@ -259,6 +290,163 @@ func (s *Service) ensureTournament(ctx context.Context, ev domain.Event) (Tourna
 		return Tournament{}, wrapChallonge("auto-creating the two-stage bracket", err)
 	}
 	return tour, nil
+}
+
+// MatchPlayer is one side of a listed match (R6.6).
+type MatchPlayer struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// MatchRow is one match as shown by "view all matches". Stage is "group"
+// (round-robin group stage) or "bracket" (double-elimination top cut). Winner
+// is "player1", "player2", "draw", or "" when not decided.
+type MatchRow struct {
+	ID         string       `json:"id"`
+	Stage      string       `json:"stage"`
+	Round      int          `json:"round"`
+	Identifier string       `json:"identifier"`
+	State      string       `json:"state"`
+	Scores     string       `json:"scores"`
+	Player1    *MatchPlayer `json:"player1,omitempty"`
+	Player2    *MatchPlayer `json:"player2,omitempty"`
+	Winner     string       `json:"winner"`
+}
+
+// EventMatchesView is the read-model behind the event's "view all matches"
+// (R6.6). BracketURL is empty when the event has no Challonge bracket yet.
+type EventMatchesView struct {
+	BracketURL   string     `json:"bracket_url"`
+	GroupTotal   int        `json:"group_total"`
+	BracketTotal int        `json:"bracket_total"`
+	Matches      []MatchRow `json:"matches"`
+}
+
+// ListEventMatches returns every match on an event's bracket — both the group
+// stage and the double-elimination top cut — resolved with participant names
+// and labelled by stage (AC-R6.6). It is fully paginated upstream so no match
+// is silently dropped (the ELO-sync root cause). An event with no bracket yet
+// returns an empty view with no error; Challonge failures surface as a wrapped
+// domain.ErrChallonge (502).
+func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.Event, EventMatchesView, error) {
+	var view EventMatchesView
+	ev, err := s.st.GetEvent(ctx, eventID)
+	if err != nil {
+		return ev, view, err
+	}
+
+	tid := ev.ChallongeTournamentID
+	if tid == "" {
+		if ev.ChallongeURL == nil || strings.TrimSpace(*ev.ChallongeURL) == "" {
+			return ev, view, nil // no bracket linked yet — nothing to list
+		}
+		tour, err := s.api.ResolveTournament(ctx, tournamentSlug(*ev.ChallongeURL))
+		if err != nil {
+			return ev, view, wrapChallonge(fmt.Sprintf("resolving bracket %q", *ev.ChallongeURL), err)
+		}
+		tid = tour.ID
+		view.BracketURL = tour.URL
+	}
+	if view.BracketURL == "" && ev.ChallongeURL != nil {
+		view.BracketURL = *ev.ChallongeURL
+	}
+
+	participants, err := s.api.ListParticipants(ctx, tid)
+	if err != nil {
+		return ev, view, wrapChallonge("listing bracket participants", err)
+	}
+	raw, err := s.api.ListMatches(ctx, tid)
+	if err != nil {
+		return ev, view, wrapChallonge("listing bracket matches", err)
+	}
+
+	// Participants keep their group id once they reach the top cut, so the RR
+	// group rosters are recoverable from the participant list. A round robin of
+	// n players is n(n-1)/2 matches (single iteration — the Beytenzorg format).
+	byGroup := map[int64]int{}
+	for _, p := range participants {
+		if p.GroupID != nil {
+			byGroup[*p.GroupID]++
+		}
+	}
+	groupMatchTotal := 0
+	for _, n := range byGroup {
+		groupMatchTotal += n * (n - 1) / 2
+	}
+
+	// Challonge creates the whole group schedule first and only generates the
+	// DE bracket after the group stage is finalized, so the flat match list is
+	// group matches first; sorting by match id makes that ordering explicit.
+	sort.SliceStable(raw, func(i, j int) bool { return matchNum(raw[i].ID) < matchNum(raw[j].ID) })
+
+	byID := map[int64]Participant{}
+	for _, p := range participants {
+		byID[p.ID] = p
+	}
+	for i, m := range raw {
+		stage := "bracket"
+		if i < groupMatchTotal {
+			stage = "group"
+		}
+		row := MatchRow{
+			ID: m.ID, Stage: stage, Round: m.Round, Identifier: m.Identifier,
+			State: m.State, Scores: m.Scores,
+		}
+		row.Player1 = playerOf(byID, m.Player1ID)
+		row.Player2 = playerOf(byID, m.Player2ID)
+		row.Winner = winnerLabel(m, row.Player1, row.Player2)
+		if stage == "group" {
+			view.GroupTotal++
+		} else {
+			view.BracketTotal++
+		}
+		view.Matches = append(view.Matches, row)
+	}
+	return ev, view, nil
+}
+
+func playerOf(byID map[int64]Participant, id *int64) *MatchPlayer {
+	if id == nil {
+		return nil
+	}
+	p, ok := byID[*id]
+	if !ok {
+		return &MatchPlayer{ID: fmt.Sprintf("%d", *id), Name: "?"}
+	}
+	return &MatchPlayer{ID: fmt.Sprintf("%d", p.ID), Name: p.Name}
+}
+
+func winnerLabel(m Match, p1, p2 *MatchPlayer) string {
+	if m.WinnerID == nil {
+		return ""
+	}
+	w := *m.WinnerID
+	if p1 != nil && idStr(m.Player1ID) == idStr(&w) {
+		return "player1"
+	}
+	if p2 != nil && idStr(m.Player2ID) == idStr(&w) {
+		return "player2"
+	}
+	// Only one side known (e.g. a bye) — the sole player is the winner.
+	if p1 != nil && p2 == nil && idStr(m.Player1ID) == idStr(&w) {
+		return "player1"
+	}
+	return ""
+}
+
+func idStr(v *int64) string {
+	if v == nil {
+		return ""
+	}
+	return strconv.FormatInt(*v, 10)
+}
+
+func matchNum(id string) int64 {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // wrapChallonge labels any adapter failure with context while preserving a

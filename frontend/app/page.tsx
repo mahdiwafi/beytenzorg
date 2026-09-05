@@ -7,12 +7,15 @@ import {
   ApiAuthError,
   createEvent,
   createSeason,
+  EventMatchesResult,
+  eventMatches,
   EventView,
   gFormat,
   listAllEvents,
   listEvents,
   listSeasons,
   login,
+  MatchRow,
   me,
   myRegistrations,
   register,
@@ -232,6 +235,7 @@ export default function Home() {
           events={events}
           mine={mine}
           busy={busy}
+          token={token!}
           onRegister={doRegister}
           onRefresh={refreshEvents}
         />
@@ -347,9 +351,12 @@ function EventsPanel(props: {
   events: EventView[];
   mine: RegistrationView[];
   busy: boolean;
+  token: string;
   onRegister: (id: string) => void;
   onRefresh: () => void;
 }) {
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const viewing = props.events.find((ev) => ev.id === viewingId) || null;
   return (
     <section>
       <div style={styles.panelHead}>
@@ -365,6 +372,7 @@ function EventsPanel(props: {
           {props.events.map((ev) => {
             const open = ev.status === "open";
             const mineHere = props.mine.find((r) => r.event.id === ev.id);
+            const isViewing = ev.id === viewingId;
             return (
               <article key={ev.id} style={styles.eventCard}>
                 <div style={styles.rowBetween}>
@@ -378,7 +386,13 @@ function EventsPanel(props: {
                 </p>
                 <p style={styles.price}>{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
                 {ev.challonge_url && (
-                  <a style={styles.link} href={ev.challonge_url} target="_blank" rel="noreferrer">Bracket ↗</a>
+                  <div style={styles.rowWrap}>
+                    <a style={styles.link} href={ev.challonge_url} target="_blank" rel="noreferrer">Bracket ↗</a>
+                    <button style={styles.miniBtn}
+                      onClick={() => setViewingId(isViewing ? null : ev.id)}>
+                      {isViewing ? "Hide matches" : "View matches"}
+                    </button>
+                  </div>
                 )}
                 <div style={styles.cardFoot}>
                   {mineHere ? (
@@ -395,7 +409,129 @@ function EventsPanel(props: {
           })}
         </div>
       )}
+      {viewing && (
+        <EventMatchesPanel token={props.token} ev={viewing} onClose={() => setViewingId(null)} />
+      )}
     </section>
+  );
+}
+
+/* ---------- R6.6 view all matches ---------- */
+
+function EventMatchesPanel(props: { token: string; ev: EventView; onClose: () => void }) {
+  const [res, setRes] = useState<EventMatchesResult | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError("");
+    setRes(null);
+    eventMatches(props.token, props.ev.id)
+      .then((r) => {
+        if (!alive) return;
+        setRes(r);
+        setLoading(false);
+      })
+      .catch((ex) => {
+        if (!alive) return;
+        setError(ex instanceof Error ? ex.message : "Failed to load matches");
+        setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [props.token, props.ev.id]);
+
+  const group = (res?.matches || []).filter((m) => m.stage === "group");
+  const bracket = (res?.matches || []).filter((m) => m.stage === "bracket");
+
+  return (
+    <section style={styles.matchesPanel}>
+      <div style={styles.panelHead}>
+        <h2 style={styles.h2}>
+          Matches · {props.ev.name}
+          {res ? (
+            <span style={styles.muted}>
+              {" "}· {group.length} group match{group.length === 1 ? "" : "es"}
+              {bracket.length > 0 ? ` · ${bracket.length} final match${bracket.length === 1 ? "" : "es"}` : ""}
+            </span>
+          ) : null}
+        </h2>
+        <div style={styles.rowWrap}>
+          {res?.bracket_url ? (
+            <a style={styles.link} href={res.bracket_url} target="_blank" rel="noreferrer">Full bracket ↗</a>
+          ) : null}
+          <button style={styles.ghost} onClick={props.onClose}>Close</button>
+        </div>
+      </div>
+
+      {loading && <p style={styles.muted}>Loading matches…</p>}
+
+      {!loading && error && (
+        <p style={styles.error}>Could not load matches: {error}</p>
+      )}
+
+      {!loading && !error && (!res || res.matches.length === 0) && (
+        <p style={styles.empty}>No matches have been played on this bracket yet.</p>
+      )}
+
+      {!loading && !error && res && res.matches.length > 0 && (
+        <>
+          {group.length > 0 && (
+            <MatchStageSection
+              title="Group stage"
+              subtitle={`round robin · ${group.length} match${group.length === 1 ? "" : "es"}`}
+              rows={group}
+            />
+          )}
+          {bracket.length > 0 && (
+            <MatchStageSection
+              title="Final stage"
+              subtitle={`double elimination · ${bracket.length} match${bracket.length === 1 ? "" : "es"}`}
+              rows={bracket}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function MatchStageSection(props: { title: string; subtitle: string; rows: MatchRow[] }) {
+  return (
+    <div style={{ marginTop: 16 }}>
+      <h3 style={{ ...styles.cardTitle, margin: "0 0 8px" }}>
+        {props.title} <span style={styles.muted}>· {props.subtitle}</span>
+      </h3>
+      <div style={styles.matchList}>
+        {props.rows.map((m) => (
+          <MatchRowView key={m.id} m={m} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MatchRowView({ m }: { m: MatchRow }) {
+  const done = m.state === "complete";
+  const p1Win = done && m.winner === "player1";
+  const p2Win = done && m.winner === "player2";
+  const name1 = m.player1?.name;
+  const name2 = m.player2?.name;
+  return (
+    <div style={styles.matchRow}>
+      <span style={{ ...styles.matchName, ...(p1Win ? styles.matchWinner : null) }}>
+        {name1 ? (p1Win ? `${name1} ✓` : name1) : "—"}
+      </span>
+      <span style={styles.matchScore}>
+        {done ? (m.scores || "win") : <em style={styles.matchState}>{m.state || "pending"}</em>}
+      </span>
+      <span style={{ ...styles.matchName, textAlign: "right", ...(p2Win ? styles.matchWinner : null) }}>
+        {name2 ? (p2Win ? `${name2} ✓` : name2) : "—"}
+      </span>
+    </div>
   );
 }
 
@@ -444,6 +580,7 @@ function AdminPanel(props: {
 }) {
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
+  const [viewingMatchesId, setViewingMatchesId] = useState<string | null>(null);
 
   // Event-card Challonge action: create the event's two-stage bracket (groups →
   // double elim) when it has none yet, then add every CONFIRMED participant to
@@ -500,6 +637,12 @@ function AdminPanel(props: {
                 onClick={() => props.onReview(ev.id)}>
                 Review registrations
               </button>
+              {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+                <button style={styles.miniBtn}
+                  onClick={() => setViewingMatchesId(viewingMatchesId === ev.id ? null : ev.id)}>
+                  {viewingMatchesId === ev.id ? "Hide matches" : "View matches"}
+                </button>
+              )}
               <button style={styles.miniBtn}
                 title="Creates the event's two-stage Challonge bracket (groups → double elim) if it doesn't exist yet, then adds every confirmed participant."
                 disabled={syncing === ev.id}
@@ -513,6 +656,12 @@ function AdminPanel(props: {
           </article>
         ))}
       </div>
+      {(() => {
+        const v = props.events.find((ev) => ev.id === viewingMatchesId);
+        return v ? (
+          <EventMatchesPanel token={props.token} ev={v} onClose={() => setViewingMatchesId(null)} />
+        ) : null;
+      })()}
     </section>
   );
 }
@@ -734,6 +883,33 @@ const styles: Record<string, React.CSSProperties> = {
   link: { color: "var(--brand)", fontSize: 13, fontWeight: 600 },
   cardFoot: { marginTop: "auto", paddingTop: 6 },
   empty: { color: "var(--muted)", fontSize: 14 },
+  matchesPanel: {
+    marginTop: 18, border: "1px solid var(--border)", background: "var(--surface)",
+    borderRadius: 14, padding: 16, boxShadow: "var(--shadow)",
+  },
+  matchList: {
+    display: "flex", flexDirection: "column", gap: 4,
+    background: "var(--surface-soft)", border: "1px solid var(--border)",
+    borderRadius: 10, padding: 8,
+  },
+  matchRow: {
+    display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8,
+    padding: "5px 8px", borderRadius: 8,
+  },
+  matchName: {
+    fontSize: 13, fontWeight: 600, color: "var(--fg)", minWidth: 0,
+    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+  },
+  matchWinner: { color: "var(--brand-bright)", fontWeight: 800 },
+  matchScore: {
+    minWidth: 52, textAlign: "center", fontSize: 12, fontWeight: 700,
+    color: "var(--brand-bright)", background: "rgba(110,122,255,0.14)",
+    padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap",
+  },
+  matchState: {
+    color: "var(--muted)", fontWeight: 600, textTransform: "capitalize",
+    fontStyle: "normal", fontSize: 11,
+  },
   proofBox: {
     border: "1px dashed var(--ok)", background: "var(--ok-soft)", borderRadius: 12,
     padding: 12, textAlign: "center", marginTop: 6,

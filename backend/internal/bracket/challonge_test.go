@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -196,5 +197,107 @@ func TestUnconfiguredAPI_IsClear(t *testing.T) {
 	}
 	if _, err := api.AddParticipant(context.Background(), "1", AddParticipantInput{}); !errors.Is(err, domain.ErrChallonge) {
 		t.Fatalf("unconfigured add error = %v", err)
+	}
+}
+
+// ListParticipants: GET /participants?page&per_page, decodes name + group id,
+// stops on a short page.
+func TestHTTPAPI_ListParticipants(t *testing.T) {
+	var gotPath string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.String()
+		if r.Header.Get("Authorization-Type") != "v1" || r.Header.Get("Authorization") != "k123" {
+			t.Errorf("auth headers = %v", r.Header)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"100","type":"participant","attributes":{"name":"blader_one","group_id":7}},
+			{"id":"101","type":"participant","attributes":{"name":"blader_two","group_id":null}}
+		]}`))
+	}))
+	defer ts.Close()
+
+	parts, err := newTestAPI(ts).ListParticipants(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("list participants: %v", err)
+	}
+	if want := "/tournaments/t1/participants?page=1&per_page=250"; gotPath != want {
+		t.Fatalf("path = %q, want %q", gotPath, want)
+	}
+	if len(parts) != 2 || parts[0].Name != "blader_one" || parts[0].GroupID == nil ||
+		*parts[0].GroupID != 7 || parts[1].Name != "blader_two" || parts[1].GroupID != nil {
+		t.Fatalf("participants = %+v", parts)
+	}
+}
+
+// ListMatches pages until a short page and resolves players from the
+// player1/player2 relationships (and from points_by_participant when those are
+// gone — completed double-elimination matches).
+func TestHTTPAPI_ListMatches_PagesUntilShort(t *testing.T) {
+	var pages []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages = append(pages, r.URL.String())
+		per := 250
+		if len(pages) > 1 {
+			per = 2 // second page is short -> loop must stop
+		}
+		items := make([]map[string]any, per)
+		for i := 0; i < per; i++ {
+			p1 := 1000 + i*2
+			p2 := 1001 + i*2
+			if len(pages) > 1 {
+				// DE-style: no player1/player2 relationships; sides come from
+				// points_by_participant.
+				items[i] = map[string]any{
+					"id":   "9" + fmt.Sprint(i),
+					"type": "match",
+					"attributes": map[string]any{
+						"state": "complete", "scores": "3 - 0", "round": 2, "identifier": "B",
+						"winner_id":             float64(p1),
+						"points_by_participant": []map[string]any{{"participant_id": float64(p1), "scores": []int{3}}, {"participant_id": float64(p2), "scores": []int{0}}},
+					},
+				}
+				continue
+			}
+			items[i] = map[string]any{
+				"id":   fmt.Sprint(100 + i),
+				"type": "match",
+				"attributes": map[string]any{
+					"state": "complete", "scores": "2 - 1", "round": 1, "identifier": "A",
+					"winner_id": float64(p1),
+				},
+				"relationships": map[string]any{
+					"player1": map[string]any{"data": map[string]any{"id": fmt.Sprint(p1), "type": "participant"}},
+					"player2": map[string]any{"data": map[string]any{"id": fmt.Sprint(p2), "type": "participant"}},
+				},
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": items})
+	}))
+	defer ts.Close()
+
+	ms, err := newTestAPI(ts).ListMatches(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if len(pages) != 2 {
+		t.Fatalf("pages fetched = %d, want 2 (full page then short page)", len(pages))
+	}
+	if pages[0] != "/tournaments/t1/matches?page=1&per_page=250" ||
+		pages[1] != "/tournaments/t1/matches?page=2&per_page=250" {
+		t.Fatalf("paths = %v", pages)
+	}
+	if len(ms) != 252 {
+		t.Fatalf("matches = %d, want 250+2 (paging until short page)", len(ms))
+	}
+	first := ms[0]
+	if first.Player1ID == nil || *first.Player1ID != 1000 || first.Player2ID == nil || *first.Player2ID != 1001 ||
+		first.WinnerID == nil || *first.WinnerID != 1000 || first.Scores != "2 - 1" || first.Identifier != "A" {
+		t.Fatalf("first match = %+v", first)
+	}
+	last := ms[len(ms)-1]
+	if last.Player1ID == nil || *last.Player1ID != 1002 || last.Player2ID == nil || *last.Player2ID != 1003 {
+		t.Fatalf("last (points-derived) match = %+v", last)
 	}
 }

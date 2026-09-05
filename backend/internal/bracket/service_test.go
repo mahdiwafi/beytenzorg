@@ -25,6 +25,14 @@ type fakeAPI struct {
 	addID  int64
 	addErr error
 	addIn  []AddParticipantInput
+
+	participants   []Participant
+	participantN   int
+	participantErr error
+
+	matches    []Match
+	matchesErr error
+	matchesN   int
 }
 
 func (f *fakeAPI) CreateTournament(_ context.Context, in CreateTournamentInput) (Tournament, error) {
@@ -41,6 +49,16 @@ func (f *fakeAPI) ResolveTournament(_ context.Context, slug string) (Tournament,
 func (f *fakeAPI) AddParticipant(_ context.Context, _ string, in AddParticipantInput) (int64, error) {
 	f.addIn = append(f.addIn, in)
 	return f.addID, f.addErr
+}
+
+func (f *fakeAPI) ListParticipants(_ context.Context, _ string) ([]Participant, error) {
+	f.participantN++
+	return f.participants, f.participantErr
+}
+
+func (f *fakeAPI) ListMatches(_ context.Context, _ string) ([]Match, error) {
+	f.matchesN++
+	return f.matches, f.matchesErr
 }
 
 // seedFixture writes a season, a user and their confirmed registration for an
@@ -325,8 +343,17 @@ func TestSyncConfirmedToBracket_CreatesBracketAddsOnlyConfirmed(t *testing.T) {
 	if ev.ChallongeTournamentID != "99" {
 		t.Fatalf("event tournament id = %q, want 99", ev.ChallongeTournamentID)
 	}
-	if len(f.addIn) != 2 || f.addIn[0].Name != "sync_one" || f.addIn[1].Name != "sync_two" {
-		t.Fatalf("participants added = %+v", f.addIn)
+	// MemoryStore lists registrations by event in map order, so only the set
+	// (not the order) of added participants is asserted here.
+	if len(f.addIn) != 2 {
+		t.Fatalf("participants added = %+v, want the two confirmed ones", f.addIn)
+	}
+	added := map[string]bool{}
+	for _, in := range f.addIn {
+		added[in.Name] = true
+	}
+	if !added["sync_one"] || !added["sync_two"] {
+		t.Fatalf("participants added = %+v, want sync_one + sync_two", f.addIn)
 	}
 }
 
@@ -398,5 +425,121 @@ func TestSyncConfirmedToBracket_ChallongeDownReturnsErrAndRetrySucceeds(t *testi
 	}
 	if stats.CreatedBracket || stats.Added != 2 {
 		t.Fatalf("retry stats = %+v", stats)
+	}
+}
+
+func i64p(n int64) *int64 { return &n }
+
+// seedBracketEvent writes an event already linked to a Challonge tournament.
+func seedBracketEvent(t *testing.T, st store.Store, tournamentID string) string {
+	t.Helper()
+	ctx := context.Background()
+	sn, err := st.CreateSeason(ctx, domain.Season{
+		ID: id.New(), Name: "2026-matches",
+		StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("season: %v", err)
+	}
+	ev := domain.Event{
+		ID: id.New(), SeasonID: sn.ID, Name: "Two Stage Cup",
+		Date: time.Now().Add(48 * time.Hour), Status: domain.EventStatusOpen,
+		DeckSize: 1, IsRated: true, ChallongeTournamentID: tournamentID,
+	}
+	if tournamentID != "" {
+		u := "https://challonge.com/twostage"
+		ev.ChallongeURL = &u
+	}
+	if _, err := st.CreateEvent(ctx, ev); err != nil {
+		t.Fatalf("event: %v", err)
+	}
+	return ev.ID
+}
+
+// AC-R6.6: every match of a two-stage bracket is returned — group-stage and
+// final-stage — resolved with names and labelled, nothing silently dropped.
+func TestAC_R6_6_ListEventMatchesClassifiesStages(t *testing.T) {
+	st := store.NewMemoryStore()
+	evID := seedBracketEvent(t, st, "99")
+	g1, g2 := int64(1), int64(2)
+	f := &fakeAPI{
+		participants: []Participant{
+			{ID: 1, Name: "alice", GroupID: &g1}, {ID: 2, Name: "bob", GroupID: &g1},
+			{ID: 3, Name: "carol", GroupID: &g2}, {ID: 4, Name: "dave", GroupID: &g2},
+		},
+		matches: []Match{
+			{ID: "1", Round: 1, Identifier: "A", State: "complete", Scores: "4 - 1",
+				Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(1)},
+			{ID: "2", Round: 1, Identifier: "B", State: "complete", Scores: "3 - 2",
+				Player1ID: i64p(3), Player2ID: i64p(4), WinnerID: i64p(3)},
+			{ID: "3", Round: 1, Identifier: "A", State: "complete", Scores: "5 - 4",
+				Player1ID: i64p(1), Player2ID: i64p(3), WinnerID: i64p(3)},
+			{ID: "4", Round: -1, Identifier: "D", State: "complete", Scores: "2 - 0",
+				Player1ID: i64p(2), Player2ID: i64p(4), WinnerID: i64p(2)},
+		},
+	}
+	svc := newSvc(t, st, f)
+
+	_, view, err := svc.ListEventMatches(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if view.BracketURL != "https://challonge.com/twostage" {
+		t.Fatalf("bracket url = %q", view.BracketURL)
+	}
+	if f.participantN != 1 || f.matchesN != 1 {
+		t.Fatalf("participant/list calls = %d/%d, want 1/1", f.participantN, f.matchesN)
+	}
+	// Two groups of two -> 1 RR match each = 2 group matches; rest is the top cut.
+	if view.GroupTotal != 2 || view.BracketTotal != 2 || len(view.Matches) != 4 {
+		t.Fatalf("view totals = group %d bracket %d / %d matches", view.GroupTotal, view.BracketTotal, len(view.Matches))
+	}
+	for i, want := range []string{"group", "group", "bracket", "bracket"} {
+		if view.Matches[i].Stage != want {
+			t.Fatalf("matches[%d].stage = %q, want %q", i, view.Matches[i].Stage, want)
+		}
+	}
+	if view.Matches[0].Player1 == nil || view.Matches[0].Player1.Name != "alice" ||
+		view.Matches[0].Player2.Name != "bob" || view.Matches[0].Winner != "player1" {
+		t.Fatalf("group match = %+v", view.Matches[0])
+	}
+	if view.Matches[2].Player1.Name != "alice" || view.Matches[2].Player2.Name != "carol" ||
+		view.Matches[2].Winner != "player2" {
+		t.Fatalf("bracket match = %+v", view.Matches[2])
+	}
+}
+
+// AC-R6.6: an event with no bracket yet -> empty view, no Challonge traffic.
+func TestAC_R6_6_ListEventMatchesNoBracketIsEmpty(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, false)
+	reg, err := st.GetRegistrationByID(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("get reg: %v", err)
+	}
+	f := &fakeAPI{}
+	svc := newSvc(t, st, f)
+
+	_, view, err := svc.ListEventMatches(context.Background(), reg.EventID)
+	if err != nil {
+		t.Fatalf("list matches without bracket: %v", err)
+	}
+	if view.BracketURL != "" || view.GroupTotal != 0 || view.BracketTotal != 0 || len(view.Matches) != 0 {
+		t.Fatalf("expected empty view, got %+v", view)
+	}
+	if f.participantN != 0 || f.matchesN != 0 {
+		t.Fatal("no Challonge traffic expected without a bracket")
+	}
+}
+
+// AC-R6.6: Challonge down -> clear domain.ErrChallonge (502 upstream).
+func TestAC_R6_6_ListEventMatchesChallongeDown(t *testing.T) {
+	st := store.NewMemoryStore()
+	evID := seedBracketEvent(t, st, "99")
+	f := &fakeAPI{participantErr: errors.New("Challonge 503: down")}
+	svc := newSvc(t, st, f)
+
+	if _, _, err := svc.ListEventMatches(context.Background(), evID); !errors.Is(err, domain.ErrChallonge) {
+		t.Fatalf("error = %v, want domain.ErrChallonge", err)
 	}
 }
