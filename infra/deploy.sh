@@ -20,9 +20,16 @@ create_or_update() {
     --environment "$ENV_ID" --image "$image" "${REGISTRY_ARGS[@]}" "${SCALE_ARGS[@]}" "$@"
 }
 
+API_ENV=("PORT=8080" "TOKEN_SECRET=$TOKEN_SECRET" "DATABASE_URL=$DATABASE_URL")
+# R6 Challonge: when a key exists in infra/.env, pass it to the API so the real
+# bracket adapter is active (otherwise the add action fails with a clear error).
+if [[ -n "${CHALLONGE_API_KEY:-}" ]]; then
+  API_ENV+=("CHALLONGE_API_KEY=$CHALLONGE_API_KEY")
+fi
+
 create_or_update beytenzorg-api "$ACR_LOGIN/beytenzorg-api:latest" \
   --target-port 8080 --ingress external --cpu 0.5 --memory 1.0Gi \
-  --env-vars "PORT=8080" "TOKEN_SECRET=$TOKEN_SECRET" "DATABASE_URL=$DATABASE_URL"
+  --env-vars "${API_ENV[@]}"
 
 API_FQDN=$(az containerapp show -n beytenzorg-api -g "$AZURE_RESOURCE_GROUP" \
   --query properties.configuration.ingress.fqdn -o tsv)
