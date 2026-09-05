@@ -18,14 +18,17 @@
   --muted: #8b96aa;
   --faint: #5a6579;
 
-  /* brand — Beyblade X energy */
-  --brand: #00b8ff;
-  --brand-bright: #53d9ff;
-  --brand-deep: #0b6cff;
-  --brand-grad: linear-gradient(100deg, #00b8ff 0%, #0b6cff 100%);
+  /* brand — from @beytenzorg feed: electric indigo + acid lime on black */
+  --brand: #5b6cff;
+  --brand-bright: #9aa6ff;
+  --brand-deep: #2b3ce0;
+  --brand-grad: linear-gradient(100deg, #5b6cff 0%, #2b3ce0 100%);
+  --lime: #c6de45;
+  --lime-soft: rgba(198, 222, 69, 0.12);
   --ember: #ff2d55;
   --ember-grad: linear-gradient(100deg, #ff2d55 0%, #ff7a1a 100%);
-  --on-brand: #04121f;
+  --violet: #a78bfa;
+  --on-brand: #ffffff;
 
   /* semantic */
   --ok: #2fd47a;
@@ -34,13 +37,12 @@
   --danger-soft: rgba(255, 77, 94, 0.12);
   --warn: #ffb020;
   --info: #3ec9ff;
-  --violet: #a78bfa;
 
   /* effects & shape */
   --shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
-  --glow-brand: 0 0 0 1px rgba(0, 184, 255, 0.35), 0 0 22px rgba(0, 184, 255, 0.16);
-  --bg-glow: radial-gradient(1000px 520px at 12% -8%, rgba(0, 120, 255, 0.14), transparent 60%),
-    radial-gradient(760px 420px at 108% 4%, rgba(255, 45, 85, 0.08), transparent 55%);
+  --glow-brand: 0 0 0 1px rgba(91, 108, 255, 0.45), 0 0 22px rgba(91, 108, 255, 0.22);
+  --bg-glow: radial-gradient(1000px 520px at 12% -8%, rgba(91, 108, 255, 0.16), transparent 60%),
+    radial-gradient(760px 420px at 108% 4%, rgba(198, 222, 69, 0.05), transparent 55%);
 }
 
 html {
@@ -105,10 +107,10 @@ button:active:not(:disabled) {
 }
 
 :focus-visible {
-  outline: 2px solid rgba(0, 184, 255, 0.7);
+  outline: 2px solid rgba(91, 108, 255, 0.7);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: rgba(0, 184, 255, 0.35);
+  background: rgba(91, 108, 255, 0.35);
 }

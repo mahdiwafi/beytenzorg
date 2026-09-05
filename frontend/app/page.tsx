@@ -41,12 +41,12 @@ const STATUS_LABEL: Record<string, string> = {
 const STATUS_COLOR: Record<string, string> = {
   draft: "#475569",
   open: "#10b981",
-  closed: "#0ea5e9",
-  completed: "#8b5cf6",
+  closed: "#5b6cff",
+  completed: "#a78bfa",
   registered: "#64748b",
   submitted: "#f59e0b",
   confirmed: "#10b981",
-  added_to_bracket: "#0ea5e9",
+  added_to_bracket: "#5b6cff",
   cancelled: "#f43f5e",
 };
 
@@ -653,12 +653,12 @@ const styles: Record<string, React.CSSProperties> = {
   },
   brandText: { display: "flex", flexDirection: "column", lineHeight: 1.15 },
   brandName: { fontSize: 19, fontWeight: 800, letterSpacing: "0.2px" },
-  brandTag: { color: "var(--faint)", fontSize: 10.5, letterSpacing: "2px", textTransform: "uppercase", marginTop: 2, fontWeight: 600 },
+  brandTag: { color: "var(--lime)", fontSize: 10.5, letterSpacing: "2px", textTransform: "uppercase", marginTop: 2, fontWeight: 700 },
   userBox: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   userName: { fontSize: 14, display: "flex", alignItems: "center", gap: 6 },
   roleChip: {
-    background: "rgba(0,184,255,0.12)", color: "var(--brand-bright)",
-    border: "1px solid rgba(0,184,255,0.35)",
+    background: "rgba(110,122,255,0.14)", color: "var(--brand-bright)",
+    border: "1px solid rgba(110,122,255,0.45)",
     fontStyle: "normal", fontSize: 11, fontWeight: 700,
     padding: "2px 8px", borderRadius: 999, textTransform: "capitalize",
   },

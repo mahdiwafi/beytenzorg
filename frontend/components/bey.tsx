@@ -41,7 +41,7 @@ const REG_STATUS_COLOR: Record<string, string> = {
   registered: "#64748b",
   submitted: "#f59e0b",
   confirmed: "#10b981",
-  added_to_bracket: "#0ea5e9",
+  added_to_bracket: "#5b6cff",
   cancelled: "#f43f5e",
 };
 
@@ -819,11 +819,11 @@ const s: Record<string, React.CSSProperties> = {
   empty: { color: "var(--muted)", fontSize: 14 },
   link: { color: "var(--brand)", fontSize: 13, fontWeight: 600 },
   bracketBox: {
-    border: "1px solid rgba(0,184,255,0.3)",
+    border: "1px solid rgba(110,122,255,0.35)",
     borderRadius: 10,
     padding: 10,
     marginTop: 8,
-    background: "rgba(0,184,255,0.08)",
+    background: "rgba(110,122,255,0.09)",
     display: "flex",
     flexDirection: "column",
     gap: 6,
