@@ -484,9 +484,9 @@ function EventMatchesPanel(props: { token: string; ev: EventView; username: stri
       {!loading && !error && res && res.matches.length > 0 && (
         <>
           <p style={styles.matchLegend}>
-            <span style={styles.winChip}>WIN</span>
+            <span style={styles.winMark}>✓</span>
             <span>winner</span>
-            <span style={styles.youChip}>you</span>
+            <span style={styles.matchYouLegend}>name</span>
             <span>your match</span>
           </p>
           {group.length > 0 && (
@@ -541,9 +541,10 @@ function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
   );
 }
 
-// One side of a match row. The winner gets a filled WIN chip + green name; the
-// losing side is dimmed; the signed-in user's own name gets a "you" chip so
-// they can spot their matches at a glance.
+// One side of a match row. ONE highlight colour (the lime accent) and ONE mark
+// (✓) carry the meaning: the winner gets a ✓ next to a bold name (the loser is
+// dimmed), and the signed-in user's own name gets the lime highlight so they
+// can spot their matches at a glance.
 function PlayerSideCell(props: {
   p?: MatchPlayer;
   win: boolean;
@@ -558,11 +559,17 @@ function PlayerSideCell(props: {
   const isYou = !!username && p.name.trim().toLowerCase() === username.trim().toLowerCase();
   return (
     <span style={{ ...styles.matchSide, justifyContent: align === "left" ? "flex-start" : "flex-end" }}>
-      <span style={{ ...styles.matchName, ...(dim ? styles.matchDim : null), ...(win ? styles.matchWinName : null) }}>
+      <span
+        style={{
+          ...styles.matchName,
+          ...(dim ? styles.matchDim : null),
+          ...(win ? styles.matchWinName : null),
+          ...(isYou ? styles.matchYou : null),
+        }}
+      >
         {p.name}
       </span>
-      {isYou && <span style={styles.youChip}>you</span>}
-      {win && <span style={styles.winChip}>WIN</span>}
+      {win && <span style={styles.winMark}>✓</span>}
     </span>
   );
 }
@@ -941,16 +948,17 @@ const styles: Record<string, React.CSSProperties> = {
     overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
   },
   matchDim: { color: "var(--muted)", fontWeight: 500 },
-  matchWinName: { color: "var(--ok)", fontWeight: 800 },
-  winChip: {
-    flexShrink: 0, background: "var(--ok)", color: "#fff",
-    fontSize: 9.5, fontWeight: 800, letterSpacing: "0.6px",
-    padding: "1px 6px", borderRadius: 999,
+  matchWinName: { color: "var(--fg)", fontWeight: 800 },
+  // The single mark: a lime ✓ for the winner.
+  winMark: { flexShrink: 0, color: "var(--lime)", fontWeight: 900, fontSize: 13 },
+  // The single highlight colour: the signed-in user's own name.
+  matchYou: {
+    background: "rgba(198,222,69,0.16)", color: "var(--lime)",
+    fontWeight: 800, padding: "1px 7px", borderRadius: 999,
   },
-  youChip: {
-    flexShrink: 0, background: "var(--brand-bright)", color: "#fff",
-    fontSize: 9.5, fontWeight: 800, letterSpacing: "0.6px",
-    padding: "1px 6px", borderRadius: 999,
+  matchYouLegend: {
+    background: "rgba(198,222,69,0.16)", color: "var(--lime)",
+    fontWeight: 800, padding: "1px 7px", borderRadius: 999, fontSize: 11,
   },
   matchScore: {
     minWidth: 52, textAlign: "center", fontSize: 12, fontWeight: 700,
