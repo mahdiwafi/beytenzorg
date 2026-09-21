@@ -7,6 +7,10 @@ import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// The backend may be a free-tier host that sleeps when idle, so the first
+// request after a spin-down can take 30-60s to wake. Hobby allows up to 60s;
+// without this the proxy would return a platform timeout instead of waiting.
+export const maxDuration = 60;
 
 const backend = process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
 

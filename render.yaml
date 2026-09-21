@@ -1,0 +1,33 @@
+# Render Blueprint for the Beytenzorg Go API (free tier).
+#
+# Apply it with: Render Dashboard -> New -> Blueprint -> pick this repo.
+# Render reads this file and creates the `beytenzorg-api` Docker web service.
+#
+# Every value marked `sync: false` is a SECRET: Render prompts you for it in the
+# dashboard on first apply and stores it encrypted. Secret values never live in
+# this repo (infra/.env is gitignored).
+services:
+  - type: web
+    name: beytenzorg-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Neon connection string. Use the DIRECT (non-pooled) host and keep
+      # sslmode=require — the app uses pgx prepared statements, which do not
+      # survive Neon's PgBouncer transaction pooling.
+      - key: DATABASE_URL
+        sync: false
+      # HS256 signing key for auth tokens. Same value as infra/.env TOKEN_SECRET.
+      - key: TOKEN_SECRET
+        sync: false
+      # Challonge v2.1 API key. Unset => bracket actions return a clear
+      # retryable error instead of faking an add (R6.3).
+      - key: CHALLONGE_API_KEY
+        sync: false
+      # PORT is NOT set here: Render injects its own and cmd/api/main.go reads
+      # it via envOr("PORT", "8080").

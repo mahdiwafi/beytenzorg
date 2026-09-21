@@ -414,7 +414,7 @@ function EventsPanel(props: {
         </div>
       )}
       {viewing && (
-        <EventMatchesPanel token={props.token} ev={viewing} username={props.username} onClose={() => setViewingId(null)} />
+        <EventMatchesPanel key={viewing.id} token={props.token} ev={viewing} username={props.username} onClose={() => setViewingId(null)} />
       )}
     </section>
   );
@@ -427,22 +427,25 @@ function EventMatchesPanel(props: { token: string; ev: EventView; username: stri
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
+  // Same shape as the loader above: an inner async fn so no state is set
+  // synchronously in the effect body. Callers key this panel by event id, so a
+  // different event mounts a fresh panel already in the `loading` state.
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setError("");
-    setRes(null);
-    eventMatches(props.token, props.ev.id)
-      .then((r) => {
+    async function load() {
+      try {
+        const r = await eventMatches(props.token, props.ev.id);
         if (!alive) return;
         setRes(r);
-        setLoading(false);
-      })
-      .catch((ex) => {
+        setError("");
+      } catch (ex) {
         if (!alive) return;
         setError(ex instanceof Error ? ex.message : "Failed to load matches");
-        setLoading(false);
-      });
+      } finally {
+        if (alive) setLoading(false);
+      }
+    }
+    load();
     return () => {
       alive = false;
     };
@@ -699,7 +702,7 @@ function AdminPanel(props: {
       {(() => {
         const v = props.events.find((ev) => ev.id === viewingMatchesId);
         return v ? (
-          <EventMatchesPanel token={props.token} ev={v} username={props.username} onClose={() => setViewingMatchesId(null)} />
+          <EventMatchesPanel key={v.id} token={props.token} ev={v} username={props.username} onClose={() => setViewingMatchesId(null)} />
         ) : null;
       })()}
     </section>
