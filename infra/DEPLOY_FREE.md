@@ -9,6 +9,10 @@ has a **genuinely free, no-credit-card tier**:
 | Database (Postgres) | Neon | Free | No | 0.5 GB storage; scales to zero |
 | Backend (Go API) | Render | Free | No | Sleeps after ~15 min idle |
 
+The API host is the one slot with a better option: **Northflank's free tier is
+always-on**. Everything else here is identical between the two —
+see [`DEPLOY_NORTHFLANK.md`](DEPLOY_NORTHFLANK.md).
+
 ```
 browser ──▶ Vercel (Next.js)
               │  /api/* proxied at request time by
@@ -54,6 +58,12 @@ issue, or a commit):
 ---
 
 ## 2. Render (Go API)
+
+> **Want no cold starts?** Northflank's free tier is always-on — same
+> `backend/Dockerfile`, no code changes. See
+> [`DEPLOY_NORTHFLANK.md`](DEPLOY_NORTHFLANK.md). The two are interchangeable:
+> both consume the same three env vars, so you can start here and switch later
+> by changing `BACKEND_INTERNAL_URL`.
 
 1. Sign up at <https://render.com> with GitHub — **no card** for the free plan.
 2. **New → Blueprint**, pick `mahdiwafi/beytenzorg`. Render reads
@@ -105,7 +115,9 @@ the R6.6 path exercises Postgres, the auth token, and Challonge in one go.
 
 ---
 
-## 5. Keep the API awake (recommended)
+## 5. Keep the API awake (only if you stay on Render)
+
+*Skip this entirely if you deployed the API on Northflank — it is always-on.*
 
 Render's free plan spins a service down after ~15 minutes without traffic;
 the next request pays a 30–60s cold start. The Vercel proxy is configured with

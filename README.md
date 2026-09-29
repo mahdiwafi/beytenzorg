@@ -12,7 +12,7 @@ The full specification lives in [`SPEC.md`](SPEC.md). Development follows **Spec
 - **Frontend:** Next.js (React) responsive web app (`frontend/`)
 - **DB:** PostgreSQL
 - **Integrations:** Challonge (brackets), WhatsApp (photo record), later QRIS + AI part recognition
-- **Deploy:** Vercel (frontend) + Render (API) + Neon (Postgres) — see [`infra/DEPLOY_FREE.md`](infra/DEPLOY_FREE.md). The earlier Azure Container Apps path (`infra/deploy.sh`) is retained but blocked by the disabled subscription.
+- **Deploy:** Vercel (frontend) + Neon (Postgres) + a free API host — [`infra/DEPLOY_FREE.md`](infra/DEPLOY_FREE.md) for Render, [`infra/DEPLOY_NORTHFLANK.md`](infra/DEPLOY_NORTHFLANK.md) for Northflank (always-on, so no cold starts). The earlier Azure Container Apps path (`infra/deploy.sh`) is retained but blocked by the disabled subscription.
 
 ## Repo layout
 
