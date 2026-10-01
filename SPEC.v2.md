@@ -34,13 +34,14 @@ registers first.
 
 ## 3. Glossary
 
-- **Rank Points (RP)** — the single public rating number. Compressed Elo internally.
+- **Rank Points (RP)** — the single public rating number. Standard Elo internally (divisor 400).
 - **Season** — a competitive window of **~3 months**. RP and calibration reset at its start.
 - **Tournament (event)** — one tournament day inside a season. Yields **≥8 rated matches per participant** — enough to complete RP calibration in a single tournament.
 - **Deck** — the bey(s) a participant brings; each **bey = 1 Blade + 1 Ratchet + 1 Bit** (parts from the catalog).
 - **Format (G)** — the event rule for how many beys each player registers (`1G`/`3G`/`4G`/`5G`).
-- **Calibration** — two independent windows: *player* (RP hidden until ≥7 rated matches) and *leaderboard* (bands seeded after 2–3 events).
-- **Band** — the percentile group a calibrated player sits in: **top 20%**, **top 60%**, **top 100%**.
+- **Calibration** — two independent windows: *player* (RP hidden until ≥8 rated matches) and *leaderboard* (bands seeded after 2–3 events).
+- **Band** — the percentile group a calibrated player sits in: **top 20%**, **top 60%**, then the remainder with **no award**.
+- **Guest** — a Challonge participant whose name matches no account (D34): anchored at base RP, never tracked, never calibrated, never on the leaderboard — but their opponent still moves.
 
 ---
 
@@ -88,7 +89,32 @@ Rules:
 
 ---
 
-## 8. Decision log
+## 8. Requirements — Rank Points engine (`internal/rating`)
+
+The engine is a **pure function** over one player's season state: no storage, no
+network, no clock. Tests live in `backend/internal/rating/rating_test.go`.
+
+| # | Requirement |
+|---|---|
+| R8.1 | Given a player's rating and an opponent's rating, compute the expected score `E = 1 / (1 + 10^((R_opp − R)/400))`, and apply one game's result `Δ = K · (S − E)` with `S ∈ {1, 0.5, 0}`. |
+| R8.2 | The K-factor for a player's *n*-th rated game of the season ramps **40 → 24 across the 8-game calibration window** — one integer per game (40, 38, 35, 33, 31, 29, 26, 24) — then holds at 24. The ramp length and the calibration window are the same parameter. |
+| R8.3 | Ratings are clamped at the **floor of 1000** and never fall below it. There is no ceiling. |
+| R8.4 | A player is **calibrated** (and therefore leaderboard-eligible) once they have played **≥8** rated games this season. |
+| R8.5 | A game between two tracked players scores **both** sides against the other's **pre-match** rating, so neither delta depends on argument order; each side uses **its own** K. |
+| R8.6 | A **guest** opponent (D34) plays at the anchor rating (1200). The guest is never tracked or calibrated; the tracked player's result is scored normally against 1200. |
+
+**Acceptance criteria**
+
+- **AC-R8.1** — `Expected(1200,1200) = 0.5`; `Expected(1400,1200) ≈ 0.760`; `Expected(a,b) + Expected(b,a) = 1`. An established player (K=24) winning at even ratings gains exactly 12; losing drops exactly 12; a draw leaves the rating unchanged and records a draw.
+- **AC-R8.2** — `K(n)` for `n = 0…7` yields `40, 38, 35, 33, 31, 29, 26, 24`, and `K(n) = 24` for every `n ≥ 8`. A player's **first** game is scored at K=40. `K(CalibrationGames−1) = 24` (the last uncalibrated game is already at the floor), and `Calibrated(CalibrationGames−1)` is false while `Calibrated(CalibrationGames)` is true.
+- **AC-R8.3** — a player at the floor who loses stays at exactly 1000; a player just above the floor whose loss would cross it is clamped up to 1000.
+- **AC-R8.4** — `Calibrated(7) = false`, `Calibrated(8) = true`.
+- **AC-R8.5** — `ApplyPair` on two equal established players moves them by +12/−12; with a rookie (K=40) against a veteran (K=24), the rookie moves 20 and the veteran 12 in the same game.
+- **AC-R8.6** — `GuestRating = BaseRating`; a tracked player beating a guest at 1200 gains 12 (established) and the guest anchor is unmodified; a player winning all 8 calibration games against guests rises monotonically, clears 1300, and ends calibrated.
+
+---
+
+## 9. Decision log
 
 **Carried forward (still in force):** D1 (Next.js frontend), D2 (Go + Postgres), D4 (Challonge stays the bracket tool), D5 (event creation), D6 (photo-first check-in), D7 (accept = paid + verified in one action — split into separate flags by D26/D28), D8 (WhatsApp — deferred), D11 (Beyblade X parts model, unique username), D19 (Challonge v2.1 via `CHALLONGE_API_KEY`).
 
@@ -112,19 +138,21 @@ Rules:
 | D31 | Deferred to backlog: QRIS, AI part recognition, WhatsApp forward, guard/challenge matches. |
 | D32 | **Progressive K:** K ramps **40 → 24** across the 8-game calibration window, then holds at 24 — replacing the 40-then-24 step. Calibration never exceeds 10 games. |
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
+| D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
 
 ---
 
-## 9. Roadmap
+## 10. Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
-| **Core loop** | Public leaderboard (RP + bands + top 10), auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | next |
+| **RP engine** | Pure Elo engine — curve, progressive K, floor, calibration, guests (R8) | **done** (`internal/rating`) |
+| **Core loop** | Public leaderboard (RP + bands + top 10), auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | in progress |
 | **Backlog** | Caste/guard & challenge matches, tournament summary, QRIS, AI part recognition, WhatsApp forward | later |
 
 ---
 
-## 10. Open questions
+## 11. Open questions
 
 1. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
 2. Is **match history** public or login-only?
