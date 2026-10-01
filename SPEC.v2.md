@@ -36,7 +36,7 @@ registers first.
 
 - **Rank Points (RP)** — the single public rating number. Compressed Elo internally.
 - **Season** — a competitive window of **~3 months**. RP and calibration reset at its start.
-- **Tournament (event)** — one tournament day inside a season. Yields **≥7 rated matches per participant**.
+- **Tournament (event)** — one tournament day inside a season. Yields **≥8 rated matches per participant** — enough to complete RP calibration in a single tournament.
 - **Deck** — the bey(s) a participant brings; each **bey = 1 Blade + 1 Ratchet + 1 Bit** (parts from the catalog).
 - **Format (G)** — the event rule for how many beys each player registers (`1G`/`3G`/`4G`/`5G`).
 - **Calibration** — two independent windows: *player* (RP hidden until ≥7 rated matches) and *leaderboard* (bands seeded after 2–3 events).
@@ -74,7 +74,7 @@ Rules:
 ## 6. Rank Points
 
 - Compressed Elo, **season-only**, base **1200**.
-- **Progressive K.** K ramps linearly from **40 → 24 across the 7-game calibration window** — one integer per game: **40, 37, 35, 32, 29, 27, 24** — then holds at **24**. The ramp and the player-calibration window are the same parameter: the 7th game is the first at the floor, and calibration completes with it. No further decay stage.
+- **Progressive K.** K ramps linearly from **40 → 24 across the 8-game calibration window** — one integer per game: **40, 38, 35, 33, 31, 29, 26, 24** — then holds at **24**. The ramp and the player-calibration window are the same parameter: the 8th game is the first at the floor, and calibration completes with it. Calibration never exceeds **10 games**. No further decay stage.
 - Constants still tunable (see open questions): divisor **250**, band **[1000, 1400]**.
 - Only **completed matches on rated events** count. Challonge stays the bracket tool and the source of match results; sync is **admin-triggered**.
 
@@ -82,7 +82,7 @@ Rules:
 
 ## 7. Calibration
 
-- **Player:** RP is hidden until **≥7 rated matches** — i.e. after one tournament. This is exactly the window the K ramp spans.
+- **Player:** RP is hidden until **≥8 rated matches** — i.e. after one tournament. This is exactly the window the K ramp spans.
 - **Leaderboard:** bands are **seeded after 2–3 events**. Anyone joining later calibrates on RP, then enters at the **lowest band**.
 - Both calibrations reset at the start of each season.
 
@@ -101,7 +101,7 @@ Rules:
 | D20 | **Leaderboard-first.** The public homepage is the season leaderboard; login is required for everything else. |
 | D21 | The player-facing rating is **Rank Points (RP)**; the engine underneath remains compressed Elo. |
 | D22 | A season is **~3 months**; RP resets to base **1200** and both calibrations reset at season start. |
-| D23 | **Two calibrations:** player (RP hidden until ≥7 rated matches) and leaderboard (bands seeded after 2–3 events). |
+| D23 | **Two calibrations:** player (RP hidden until ≥8 rated matches) and leaderboard (bands seeded after 2–3 events). |
 | D24 | **Two awarded bands** by RP percentile — labelled **Top 20%** and **Top 60%** — then the remainder with **no award**. Top-3 band removed; **top 10 ranks highlighted**; no minimum pool, ≥1 player per band. |
 | D25 | The percentile pool is **RP-calibrated players**; the leaderboard lists only calibrated players. |
 | D26 | **Tournament-day flow:** open registration → one-click register → deck (parts) + one deck photo → desk check + payment → **admin accepts** (verified + paid) → **participant generates QR, admin scans → Challonge add**. |
@@ -110,7 +110,7 @@ Rules:
 | D29 | The **combo list** feature is dropped; a post-tournament **summary** (including decks) is backlog. |
 | D30 | The **caste/guard/border-challenge** system is **deferred** to backlog. For now, bands are computed from RP alone — no challenges. |
 | D31 | Deferred to backlog: QRIS, AI part recognition, WhatsApp forward, guard/challenge matches. |
-| D32 | **Progressive K:** K ramps **40 → 24** across the 7-game calibration window, then holds at 24 — replacing the 40-then-24 step. |
+| D32 | **Progressive K:** K ramps **40 → 24** across the 8-game calibration window, then holds at 24 — replacing the 40-then-24 step. Calibration never exceeds 10 games. |
 
 ---
 
