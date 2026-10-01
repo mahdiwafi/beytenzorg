@@ -74,7 +74,7 @@ Rules:
 ## 6. Rank Points
 
 - Compressed Elo, **season-only**, base **1200**.
-- **Progressive K.** K ramps linearly from **40 → 24 across the 7-game calibration window** (integer steps: 40, 38, 35, 33, 31, 29, 26, 24), then holds at **24**. The ramp and the player-calibration window are the same parameter: calibration ends when K bottoms out.
+- **Progressive K.** K ramps linearly from **40 → 24 across the 7-game calibration window** — one integer per game: **40, 37, 35, 32, 29, 27, 24** — then holds at **24**. The ramp and the player-calibration window are the same parameter: the 7th game is the first at the floor, and calibration completes with it. No further decay stage.
 - Constants still tunable (see open questions): divisor **250**, band **[1000, 1400]**.
 - Only **completed matches on rated events** count. Challonge stays the bracket tool and the source of match results; sync is **admin-triggered**.
 
