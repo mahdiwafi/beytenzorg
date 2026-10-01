@@ -63,10 +63,10 @@ Rules:
 ## 5. Leaderboard (public homepage)
 
 - Lists **RP-calibrated players only**, sorted by RP descending.
-- **Three bands** by RP percentile: **top 20%** → **top 60%** → the remainder (to 100%). The top-3 band was removed.
+- **Two awarded bands** by RP percentile — **Top 20%** and **Top 60%** — then the remaining players, who carry **no award**. The top-3 band was removed.
 - **The top 10 ranks are highlighted** (podium/emphasis styling) regardless of band.
 - Each row: rank, username, RP, W–L. Bands appear as section headers.
-- Default band sizing: top band = `ceil(20% × calibrated)`, then up to `ceil(60% × calibrated)`, remainder in the last band (tunable).
+- Band sizing: top band = `ceil(20% × N)`, next up to `ceil(60% × N)`, remainder last. **No minimum pool** — a band appears from a single calibrated player, and every band holds at least one player once `N ≥ 3`.
 - Public. A signed-in visitor additionally sees their own row pinned.
 
 ---
@@ -74,14 +74,15 @@ Rules:
 ## 6. Rank Points
 
 - Compressed Elo, **season-only**, base **1200**.
-- Carried constants (tunable, see open questions): divisor **250**, `K = 40` for the first 5 rated matches then **24**, band **[1000, 1400]**.
+- **Progressive K.** K ramps linearly from **40 → 24 across the 7-game calibration window** (integer steps: 40, 38, 35, 33, 31, 29, 26, 24), then holds at **24**. The ramp and the player-calibration window are the same parameter: calibration ends when K bottoms out.
+- Constants still tunable (see open questions): divisor **250**, band **[1000, 1400]**.
 - Only **completed matches on rated events** count. Challonge stays the bracket tool and the source of match results; sync is **admin-triggered**.
 
 ---
 
 ## 7. Calibration
 
-- **Player:** RP is hidden until **≥7 rated matches** — i.e. after one tournament.
+- **Player:** RP is hidden until **≥7 rated matches** — i.e. after one tournament. This is exactly the window the K ramp spans.
 - **Leaderboard:** bands are **seeded after 2–3 events**. Anyone joining later calibrates on RP, then enters at the **lowest band**.
 - Both calibrations reset at the start of each season.
 
@@ -101,7 +102,7 @@ Rules:
 | D21 | The player-facing rating is **Rank Points (RP)**; the engine underneath remains compressed Elo. |
 | D22 | A season is **~3 months**; RP resets to base **1200** and both calibrations reset at season start. |
 | D23 | **Two calibrations:** player (RP hidden until ≥7 rated matches) and leaderboard (bands seeded after 2–3 events). |
-| D24 | **Three bands** by RP percentile: top 20%, top 60%, top 100%. Top-3 band removed; **top 10 ranks highlighted**. |
+| D24 | **Two awarded bands** by RP percentile — labelled **Top 20%** and **Top 60%** — then the remainder with **no award**. Top-3 band removed; **top 10 ranks highlighted**; no minimum pool, ≥1 player per band. |
 | D25 | The percentile pool is **RP-calibrated players**; the leaderboard lists only calibrated players. |
 | D26 | **Tournament-day flow:** open registration → one-click register → deck (parts) + one deck photo → desk check + payment → **admin accepts** (verified + paid) → **participant generates QR, admin scans → Challonge add**. |
 | D27 | **Deck lock** at bracket start. Before the lock, a change flags for re-scan (never auto-removed from Challonge); after the lock, **photo-only** replacement (same part, different colour) with admin re-verification. |
@@ -109,6 +110,7 @@ Rules:
 | D29 | The **combo list** feature is dropped; a post-tournament **summary** (including decks) is backlog. |
 | D30 | The **caste/guard/border-challenge** system is **deferred** to backlog. For now, bands are computed from RP alone — no challenges. |
 | D31 | Deferred to backlog: QRIS, AI part recognition, WhatsApp forward, guard/challenge matches. |
+| D32 | **Progressive K:** K ramps **40 → 24** across the 7-game calibration window, then holds at 24 — replacing the 40-then-24 step. |
 
 ---
 
@@ -123,10 +125,8 @@ Rules:
 
 ## 10. Open questions
 
-1. **Band sizing/rounding** and a **minimum calibrated count** before bands are meaningful (e.g. what does top 20% mean with 4 players?).
-2. **RP constants** (divisor 250, K 40/24, band [1000,1400]) — confirm or re-tune; they were never approved for v2.
-3. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
-4. Is **match history** public or login-only?
-5. **Band names** — "top 20%" is a spreadsheet, not a title. Three themed names would carry the homepage.
-6. During the badge-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
-7. Is the **QR single-use / expiring**, or idempotent per registration?
+1. **RP divisor and band** — divisor 250 and the [1000, 1400] floor/cap are still unapproved for v2, and they set how big the swings are.
+2. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
+3. Is **match history** public or login-only?
+4. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
+5. Is the **QR single-use / expiring**, or idempotent per registration?
