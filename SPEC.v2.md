@@ -73,9 +73,9 @@ Rules:
 
 ## 6. Rank Points
 
-- Compressed Elo, **season-only**, base **1200**.
+- **Elo** (the standard curve — not compressed), **season-only**, base **1200**.
 - **Progressive K.** K ramps linearly from **40 → 24 across the 8-game calibration window** — one integer per game: **40, 38, 35, 33, 31, 29, 26, 24** — then holds at **24**. The ramp and the player-calibration window are the same parameter: the 8th game is the first at the floor, and calibration completes with it. Calibration never exceeds **10 games**. No further decay stage.
-- Constants still tunable (see open questions): divisor **250**, band **[1000, 1400]**.
+- Constants: divisor **400** (so a 200-point gap ≈ a 76% expected win), base **1200**, **floor 1000, no ceiling**. Ratings cannot fall below the floor; there is no cap, because the season reset — not a ceiling — is what prevents runaways.
 - Only **completed matches on rated events** count. Challonge stays the bracket tool and the source of match results; sync is **admin-triggered**.
 
 ---
@@ -111,6 +111,7 @@ Rules:
 | D30 | The **caste/guard/border-challenge** system is **deferred** to backlog. For now, bands are computed from RP alone — no challenges. |
 | D31 | Deferred to backlog: QRIS, AI part recognition, WhatsApp forward, guard/challenge matches. |
 | D32 | **Progressive K:** K ramps **40 → 24** across the 8-game calibration window, then holds at 24 — replacing the 40-then-24 step. Calibration never exceeds 10 games. |
+| D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 
 ---
 
@@ -125,8 +126,7 @@ Rules:
 
 ## 10. Open questions
 
-1. **RP divisor and band** — divisor 250 and the [1000, 1400] floor/cap are still unapproved for v2, and they set how big the swings are.
-2. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
-3. Is **match history** public or login-only?
-4. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
-5. Is the **QR single-use / expiring**, or idempotent per registration?
+1. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
+2. Is **match history** public or login-only?
+3. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
+4. Is the **QR single-use / expiring**, or idempotent per registration?
