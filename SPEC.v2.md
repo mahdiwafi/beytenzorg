@@ -64,11 +64,11 @@ Rules:
 ## 5. Leaderboard (public homepage)
 
 - Lists **RP-calibrated players only**, sorted by RP descending.
-- **Two awarded bands** by RP percentile — **Top 20%** and **Top 60%** — then the remaining players, who carry **no award**. The top-3 band was removed.
+- **Two awarded bands** by RP percentile — **Top 20%** and **Top 60%** — then the remaining players in a **Top 100%** band that carries **no award**. The top-3 band was removed.
 - **The top 10 ranks are highlighted** (podium/emphasis styling) regardless of band.
 - Each row: rank, username, RP, W–L. Bands appear as section headers.
 - Band sizing: top band = `ceil(20% × N)`, next up to `ceil(60% × N)`, remainder last. **No minimum pool** — a band appears from a single calibrated player, and every band holds at least one player once `N ≥ 3`.
-- Public. A signed-in visitor additionally sees their own row pinned.
+- Public, served by `GET /api/leaderboard` (no token). A signed-in visitor additionally sees their own row pinned.
 
 ---
 
@@ -114,7 +114,31 @@ network, no clock. Tests live in `backend/internal/rating/rating_test.go`.
 
 ---
 
-## 9. Decision log
+## 9. Requirements — Standings & leaderboard (`internal/standings`)
+
+The service folds results into season ratings and serves the public board. It
+owns the seam between the pure engine and persistence: the store gains
+`GetPlayerRating`, `ListSeasonRatings`, `RecordMatch`, `GetMatchByExternalID`
+and `ListMatchesBySeason` (both a Postgres and an in-memory implementation), and
+the HTTP surface is `GET /api/leaderboard`.
+
+| # | Requirement |
+|---|---|
+| R9.1 | Record one completed rated match: score both tracked sides through the engine and persist the resulting ratings together with the match. A side with no account is a **guest** (D34) — anchored at base RP and never given a rating row. |
+| R9.2 | Applying the same `(source, external id)` twice changes nothing, and the match plus both ratings land together or not at all — an admin-triggered sync is safe to re-run. |
+| R9.3 | Serve a season's leaderboard: **RP-calibrated players only**, RP descending, in three bands — Top 20%, Top 60%, and the unawarded remainder — with the **top 10** ranks flagged. |
+| R9.4 | The leaderboard endpoint is **public** (no token) and defaults to the current season when `season_id` is omitted. |
+
+**Acceptance criteria**
+
+- **AC-R9.1** — a first-game win between two new accounts on the season's base rating scores 1220 / 1180 with W–L recorded, and both match and ratings are readable afterwards. A match with a guest side moves only the tracked player (1180 on a loss), and no rating row exists for the guest.
+- **AC-R9.2** — re-applying a match with the same external id reports *not applied*, returns the already-recorded result, and leaves the ratings at a single game's worth. A match with no external id is never deduplicated.
+- **AC-R9.3** — with `N = 12` calibrated players the bands hold `ceil(20%·N) = 3`, `ceil(60%·N) − 3 = 5` and the remaining 4; ranks 1–10 are flagged and 11–12 are not. Bands always partition the pool, and once `N ≥ 3` no band is empty. Only calibrated players are listed, and they alone form the percentile pool. Equal RP is ordered by username so the board never reshuffles.
+- **AC-R9.4** — an anonymous `GET /api/leaderboard` returns 200 with the current season; an empty season returns 200 with three empty bands; an unknown `season_id` returns 404.
+
+---
+
+## 10. Decision log
 
 **Carried forward (still in force):** D1 (Next.js frontend), D2 (Go + Postgres), D4 (Challonge stays the bracket tool), D5 (event creation), D6 (photo-first check-in), D7 (accept = paid + verified in one action — split into separate flags by D26/D28), D8 (WhatsApp — deferred), D11 (Beyblade X parts model, unique username), D19 (Challonge v2.1 via `CHALLONGE_API_KEY`).
 
@@ -139,20 +163,22 @@ network, no clock. Tests live in `backend/internal/rating/rating_test.go`.
 | D32 | **Progressive K:** K ramps **40 → 24** across the 8-game calibration window, then holds at 24 — replacing the 40-then-24 step. Calibration never exceeds 10 games. |
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 | D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
+| D35 | The unawarded third band is labelled **Top 100%** (the user's own framing) and carries `awarded: false`, so the leaderboard always renders as three sections. |
 
 ---
 
-## 10. Roadmap
+## 11. Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
 | **RP engine** | Pure Elo engine — curve, progressive K, floor, calibration, guests (R8) | **done** (`internal/rating`) |
-| **Core loop** | Public leaderboard (RP + bands + top 10), auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | in progress |
+| **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) |
+| **Core loop** | Public leaderboard homepage, auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | in progress |
 | **Backlog** | Caste/guard & challenge matches, tournament summary, QRIS, AI part recognition, WhatsApp forward | later |
 
 ---
 
-## 11. Open questions
+## 12. Open questions
 
 1. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
 2. Is **match history** public or login-only?

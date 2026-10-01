@@ -31,6 +31,10 @@ type MemoryStore struct {
 	beysByRegID map[string][]string // registration id -> bey ids (insertion order)
 
 	regPhotoByID map[string]regPhoto // registration id -> deck photo
+
+	ratingsByKey map[string]domain.PlayerRating // "<seasonID>|<userID>" -> rating
+	matchesByID  map[string]domain.MatchResult
+	matchByExt   map[string]string // "<source>|<externalID>" -> match id
 }
 
 type regPhoto struct {
@@ -56,6 +60,10 @@ func NewMemoryStore() *MemoryStore {
 		beysByRegID: map[string][]string{},
 
 		regPhotoByID: map[string]regPhoto{},
+
+		ratingsByKey: map[string]domain.PlayerRating{},
+		matchesByID:  map[string]domain.MatchResult{},
+		matchByExt:   map[string]string{},
 	}
 }
 

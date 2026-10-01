@@ -14,6 +14,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
 
 func newTestServer(t *testing.T) http.Handler {
@@ -25,7 +26,8 @@ func newTestServer(t *testing.T) http.Handler {
 	regSvc := registration.NewService(st)
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc).Handler()
+	standingsSvc := standings.NewService(st)
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc).Handler()
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path, body string, token string) (*httptest.ResponseRecorder, map[string]any) {

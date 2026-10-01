@@ -55,4 +55,11 @@ type Store interface {
 	SetRegistrationPhoto(ctx context.Context, registrationID string, photo []byte, contentType string) error
 	RegistrationPhoto(ctx context.Context, registrationID string) ([]byte, string, error) // ErrNotFound when absent
 	RegistrationHasPhoto(ctx context.Context, registrationID string) (bool, error)
+
+	// Rank Points & standings (R8/R9), scoped to one season.
+	GetPlayerRating(ctx context.Context, seasonID, userID string) (domain.PlayerRating, error)       // ErrNotFound when the player has no rated game yet
+	ListSeasonRatings(ctx context.Context, seasonID string) ([]domain.PlayerRating, error)           // Username populated; the leaderboard pool
+	RecordMatch(ctx context.Context, m domain.MatchResult, ratings []domain.PlayerRating) error      // ErrMatchExists; match + both ratings land together or not at all
+	GetMatchByExternalID(ctx context.Context, source, externalID string) (domain.MatchResult, error) // ErrNotFound when absent
+	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
 }

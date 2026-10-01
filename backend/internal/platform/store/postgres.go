@@ -126,6 +126,39 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    content_type    TEXT NOT NULL,
 		    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
+		// Rank Points are per (season, user): a season reset is just a new row
+		// key, never an update of the old season (R8/D22).
+		`CREATE TABLE IF NOT EXISTS player_ratings (
+		    season_id  TEXT NOT NULL REFERENCES seasons(id),
+		    user_id    TEXT NOT NULL REFERENCES users(id),
+		    rating     DOUBLE PRECISION NOT NULL,
+		    games      BIGINT NOT NULL DEFAULT 0,
+		    wins       BIGINT NOT NULL DEFAULT 0,
+		    losses     BIGINT NOT NULL DEFAULT 0,
+		    draws      BIGINT NOT NULL DEFAULT 0,
+		    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		    PRIMARY KEY (season_id, user_id)
+		);`,
+		// One completed rated match. A side's user id is empty for a guest (D34),
+		// so the name is always stored alongside.
+		`CREATE TABLE IF NOT EXISTS matches (
+		    id          TEXT PRIMARY KEY,
+		    season_id   TEXT NOT NULL REFERENCES seasons(id),
+		    event_id    TEXT NOT NULL DEFAULT '',
+		    source      TEXT NOT NULL DEFAULT '',
+		    external_id TEXT NOT NULL DEFAULT '',
+		    a_user_id   TEXT NOT NULL DEFAULT '',
+		    a_name      TEXT NOT NULL DEFAULT '',
+		    b_user_id   TEXT NOT NULL DEFAULT '',
+		    b_name      TEXT NOT NULL DEFAULT '',
+		    a_score     DOUBLE PRECISION NOT NULL,
+		    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
+		// Idempotent sync: a match reported twice by the same source is one row.
+		// Partial, so matches with no external id are never deduplicated.
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external
+		    ON matches (source, external_id) WHERE external_id <> '';`,
+		`CREATE INDEX IF NOT EXISTS ix_matches_season ON matches (season_id);`,
 	}
 	for _, q := range stmts {
 		if _, err := p.pool.Exec(ctx, q); err != nil {

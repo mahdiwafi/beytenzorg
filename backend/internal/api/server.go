@@ -15,20 +15,22 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
 
 // Server holds handlers' dependencies.
 type Server struct {
-	authSvc    *auth.AccountService
-	eventsSvc  *events.Service
-	regSvc     *registration.Service
-	checkSvc   *checkin.Service
-	bracketSvc *bracket.Service
+	authSvc      *auth.AccountService
+	eventsSvc    *events.Service
+	regSvc       *registration.Service
+	checkSvc     *checkin.Service
+	bracketSvc   *bracket.Service
+	standingsSvc *standings.Service
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service) *Server {
-	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc}
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service) *Server {
+	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc, standingsSvc: standingsSvc}
 }
 
 // Handler returns the root HTTP handler.
@@ -80,6 +82,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/events/{id}/sync-to-bracket", s.requireAdmin(s.handleSyncToBracket))
 	// R6.6 view-all-matches: every match on the event's bracket (both stages).
 	mux.HandleFunc("GET /api/events/{id}/matches", s.requireAuth(s.handleEventMatches))
+
+	// R9 leaderboard (public homepage — no token; D20)
+	mux.HandleFunc("GET /api/leaderboard", s.handleLeaderboard)
 
 	return withCORS(logRequests(mux))
 }

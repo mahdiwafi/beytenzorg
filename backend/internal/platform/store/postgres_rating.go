@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+)
+
+// --- rank points & standings (R8/R9), postgres ---
+
+const ratingCols = `r.season_id, r.user_id, u.username, r.rating, r.games,
+       r.wins, r.losses, r.draws, r.updated_at`
+
+func (p *PostgresStore) GetPlayerRating(ctx context.Context, seasonID, userID string) (domain.PlayerRating, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT `+ratingCols+`
+FROM player_ratings r JOIN users u ON u.id = r.user_id
+WHERE r.season_id = $1 AND r.user_id = $2`, seasonID, userID)
+	return scanRating(row)
+}
+
+func (p *PostgresStore) ListSeasonRatings(ctx context.Context, seasonID string) ([]domain.PlayerRating, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT `+ratingCols+`
+FROM player_ratings r JOIN users u ON u.id = r.user_id
+WHERE r.season_id = $1
+ORDER BY r.rating DESC, u.username`, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.PlayerRating{}
+	for rows.Next() {
+		r, err := scanRating(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// RecordMatch writes the match and every rating it produced in one transaction,
+// so a failure cannot leave a recorded result with un-applied ratings — which a
+// later re-sync would skip as a duplicate (R8.7).
+func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult, ratings []domain.PlayerRating) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // no-op once committed
+
+	_, err = tx.Exec(ctx, `
+INSERT INTO matches (id, season_id, event_id, source, external_id,
+                     a_user_id, a_name, b_user_id, b_name, a_score, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
+		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.CreatedAt)
+	if isUniqueViolation(err) {
+		return domain.ErrMatchExists
+	}
+	if isFKViolation(err) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	for _, r := range ratings {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO player_ratings (season_id, user_id, rating, games, wins, losses, draws, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (season_id, user_id) DO UPDATE SET
+    rating = EXCLUDED.rating, games = EXCLUDED.games, wins = EXCLUDED.wins,
+    losses = EXCLUDED.losses, draws = EXCLUDED.draws, updated_at = EXCLUDED.updated_at`,
+			r.SeasonID, r.UserID, r.Rating, r.Games, r.Wins, r.Losses, r.Draws, r.UpdatedAt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *PostgresStore) GetMatchByExternalID(ctx context.Context, source, externalID string) (domain.MatchResult, error) {
+	if externalID == "" {
+		return domain.MatchResult{}, domain.ErrNotFound
+	}
+	row := p.pool.QueryRow(ctx, `
+SELECT id, season_id, event_id, source, external_id,
+       a_user_id, a_name, b_user_id, b_name, a_score, created_at
+FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
+	return scanMatch(row)
+}
+
+func (p *PostgresStore) ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, season_id, event_id, source, external_id,
+       a_user_id, a_name, b_user_id, b_name, a_score, created_at
+FROM matches WHERE season_id = $1 ORDER BY created_at`, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.MatchResult{}
+	for rows.Next() {
+		m, err := scanMatch(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func scanRating(row interface{ Scan(...any) error }) (domain.PlayerRating, error) {
+	var r domain.PlayerRating
+	if err := row.Scan(&r.SeasonID, &r.UserID, &r.Username, &r.Rating,
+		&r.Games, &r.Wins, &r.Losses, &r.Draws, &r.UpdatedAt); err != nil {
+		return domain.PlayerRating{}, mapNoRows(err)
+	}
+	return r, nil
+}
+
+func scanMatch(row interface{ Scan(...any) error }) (domain.MatchResult, error) {
+	var m domain.MatchResult
+	if err := row.Scan(&m.ID, &m.SeasonID, &m.EventID, &m.Source, &m.ExternalID,
+		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.CreatedAt); err != nil {
+		return domain.MatchResult{}, mapNoRows(err)
+	}
+	return m, nil
+}
