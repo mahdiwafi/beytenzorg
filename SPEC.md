@@ -1,7 +1,17 @@
 # Beytenzorg — Registration, Bey Check-in & Rating System
 
-> Spec-Driven Development · Phase 0 deliverable
-> Status: **Draft for review** · Last updated: 2026-09-02
+> **ARCHIVED — Phase 0 sketch, kept for history.** The current spec is
+> [`SPEC.v2.md`](SPEC.v2.md). This file is still the *only* home of the
+> implemented requirements **R1–R7** (auth, seasons/events, registration, deck
+> check-in, Challonge add, catalog) until they are restated in v2 — but its
+> **rating sections are superseded and should not be followed**: the live
+> engine uses divisor **400**, base **1200**, **floor 1000, no ceiling**,
+> progressive K **40→24** over **8** games, and **RP** naming (§4 D13/D14, §8
+> below say divisor 250, K 40-then-24, bounds [1000,1400], ≥5 matches — all
+> replaced by D32/D33). The `ADMIN_EMAILS` bootstrap note in §2 is likewise
+> replaced by D38 (in-app admin grant).
+>
+> Spec-Driven Development · Phase 0 deliverable · Last updated: 2026-09-02
 
 ---
 

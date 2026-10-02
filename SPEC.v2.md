@@ -1,8 +1,14 @@
 # Beytenzorg — Spec v2 (leaderboard-first)
 
-> Supersedes `SPEC.md` (the Phase 0 sketch — kept in the repo for reference).
+> Supersedes `SPEC.md` (the Phase 0 sketch — archived in the repo for reference).
 > Status: **draft for review**. Development stays spec-driven: every requirement
 > `R*` gets acceptance criteria `AC-*`, and tests are written before implementation.
+>
+> Scope note: this document is authoritative for the leaderboard/RP surface
+> (R8–R10) and the tournament-day flow. The implemented but not-yet-restated
+> requirements — auth (R1), seasons/events (R2), registration (R3), deck
+> check-in (R4/R5), Challonge add (R6) and the parts catalog (R7) — still live in
+> `SPEC.md`; they move here as they are revised.
 
 ---
 
@@ -15,7 +21,8 @@ A **leaderboard-first** web app for the Beytenzorg Beyblade X community.
 2. Everything else (registration, deck check-in, match history, admin) needs an account.
 3. On tournament day the app replaces the paper flow: register on your phone, set
    your deck and upload one deck photo, get verified and paid at the desk, then
-   get added to the Challonge bracket by having your QR scanned.
+   show your QR — the admin scans it to open your registration and add you to the
+   Challonge bracket.
 
 ---
 
@@ -43,9 +50,9 @@ considered and dropped (D38).
 - **Tournament (event)** — one tournament day inside a season. Yields **≥8 rated matches per participant** — enough to complete RP calibration in a single tournament.
 - **Deck** — the bey(s) a participant brings; each **bey = 1 Blade + 1 Ratchet + 1 Bit** (parts from the catalog).
 - **Format (G)** — the event rule for how many beys each player registers (`1G`/`3G`/`4G`/`5G`).
-- **Calibration** — two independent windows: *player* (RP hidden until ≥8 rated matches) and *leaderboard* (bands seeded after 2–3 events).
+- **Calibration** — a player's RP is hidden until they have played **≥8 rated matches** (one tournament). There is **no separate leaderboard window**: bands render from the first calibrated player (D24).
 - **Band** — the percentile group a calibrated player sits in: **Top 20%**, **Top 60%**, then **Participant** (the remainder, with no award).
-- **Guest** — a Challonge participant whose name matches no account (D34): anchored at base RP, never tracked, never calibrated, never on the leaderboard — but their opponent still moves.
+- **Guest** — a Challonge participant with **no account linked to it**, i.e. no registration carrying its Challonge participant id (D34/D37 — never matched by name). Anchored at base RP, never tracked, never calibrated, never on the leaderboard — but their opponent still moves.
 
 ---
 
@@ -54,12 +61,12 @@ considered and dropped (D38).
 1. **Admin opens registration** for the day's event.
 2. **Participant one-click registers** (account required).
 3. **Participant sets the deck** — exactly `deck_size` beys (parts) **and** uploads **one photo of the whole deck**.
-4. **At the desk** the admin performs the physical bey check and collects payment (cash or QRIS).
-5. If both are fine, the admin **accepts** in the web → sets *deck verified* + *paid*.
+4. **At the desk** the admin performs the physical bey check and collects payment (cash or transfer — recorded by hand; there is no payment integration, D28).
+5. If both are fine, the admin **accepts** in the web — one action that records *paid* + *deck verified*.
 6. The **participant shows a QR** (a link carrying their proof code), the **admin scans it** → that registration opens in the review queue, and the admin **adds them to the Challonge bracket**. Working the queue and typing the code still work; the scan just skips the search (D39).
 
 Rules:
-- The QR is unavailable until **both** flags are set.
+- The QR is unavailable until the admin **accepts** the registration (paid + deck verified).
 - **Deck lock** at bracket start. Before the lock, a deck change **flags the registration for re-scan** (it is never auto-removed from Challonge). After the lock only the deck **photo** may be replaced (same part, different colour) and the admin re-verifies.
 - No payment integration: *mark paid* is a manual admin button.
 
@@ -72,7 +79,7 @@ Rules:
 - **The top 10 ranks are highlighted** (podium/emphasis styling) regardless of band.
 - Each row: rank, username, RP, W–L. Bands appear as section headers.
 - Band sizing: top band = `ceil(20% × N)`, next up to `ceil(60% × N)`, remainder last. **No minimum pool** — a band appears from a single calibrated player, and every band holds at least one player once `N ≥ 3`.
-- Public, served by `GET /api/leaderboard` (no token). A signed-in visitor additionally sees their own row pinned.
+- Public, served by `GET /api/leaderboard` (no token). A signed-in visitor's own row is **highlighted** (lime tint + a `you` chip) — it is not reordered to the top.
 
 ---
 
@@ -88,8 +95,8 @@ Rules:
 ## 7. Calibration
 
 - **Player:** RP is hidden until **≥8 rated matches** — i.e. after one tournament. This is exactly the window the K ramp spans.
-- **Leaderboard:** bands are **seeded after 2–3 events**. Anyone joining later calibrates on RP, then enters at the **lowest band**.
-- Both calibrations reset at the start of each season.
+- **Leaderboard:** no event threshold — a band renders as soon as one player is calibrated, and a late joiner lands wherever their RP sorts them, not at the bottom by default.
+- The player window resets at the start of each season.
 
 ---
 
@@ -168,18 +175,18 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 
 ## 11. Decision log
 
-**Carried forward (still in force):** D1 (Next.js frontend), D2 (Go + Postgres), D4 (Challonge stays the bracket tool), D5 (event creation), D6 (photo-first check-in), D7 (accept = paid + verified in one action — split into separate flags by D26/D28), D8 (WhatsApp — deferred), D11 (Beyblade X parts model, unique username), D19 (Challonge v2.1 via `CHALLONGE_API_KEY`).
+**Carried forward (still in force):** D1 (Next.js frontend), D2 (Go + Postgres), D4 (Challonge stays the bracket tool), D5 (event creation), D6 (photo-first check-in), D7 (accept is one admin action covering *paid* + *verified* — the code keeps a single `confirm`, no separate flags), D8 (WhatsApp — deferred), D11 (Beyblade X parts model, unique username), D19 (Challonge v2.1 via `CHALLONGE_API_KEY`).
 
-**Superseded:** D3 (Azure → the free-tier stack: Vercel + Northflank + Neon), D13 (naming → **RP**), D14 (≥5 matches → 7-game calibration + percentile bands), D15 (two-stage bracket detail — deferred), D16 (no QRIS integration; manual mark-paid), D17/D18 (deck model — refined by D27).
+**Superseded:** D3 (Azure → the free-tier stack: Vercel + Northflank + Neon), D13 (naming → **RP**), D14 (≥5 matches → 8-game calibration + percentile bands), D15 (two-stage bracket detail — deferred), D16 (no QRIS integration; manual mark-paid), D17/D18 (deck model — refined by D27).
 
 **New:**
 
 | # | Decision |
 |---|---|
 | D20 | **Leaderboard-first.** The public homepage is the season leaderboard; login is required for everything else. |
-| D21 | The player-facing rating is **Rank Points (RP)**; the engine underneath remains compressed Elo. |
-| D22 | A season is **~3 months**; RP resets to base **1200** and both calibrations reset at season start. |
-| D23 | **Two calibrations:** player (RP hidden until ≥8 rated matches) and leaderboard (bands seeded after 2–3 events). |
+| D21 | The player-facing rating is **Rank Points (RP)**; the engine underneath is standard Elo (divisor 400 — D33). |
+| D22 | A season is **~3 months**; RP and calibration reset to base **1200** at season start. |
+| D23 | **One calibration:** a player's RP is hidden until **≥8 rated matches**. Bands have no separate seeding window — they render from the first calibrated player. |
 | D24 | **Two awarded bands** by RP percentile — labelled **Top 20%** and **Top 60%** — then the remainder with **no award**. Top-3 band removed; **top 10 ranks highlighted**; no minimum pool, ≥1 player per band. |
 | D25 | The percentile pool is **RP-calibrated players**; the leaderboard lists only calibrated players. |
 | D26 | **Tournament-day flow:** open registration → one-click register → deck (parts) + one deck photo → desk check + payment → **admin accepts** (verified + paid) → **participant generates QR, admin scans → Challonge add**. |
@@ -190,12 +197,12 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 | D31 | Deferred to backlog: QRIS, AI part recognition, WhatsApp forward, guard/challenge matches. |
 | D32 | **Progressive K:** K ramps **40 → 24** across the 8-game calibration window, then holds at 24 — replacing the 40-then-24 step. Calibration never exceeds 10 games. |
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
-| D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
+| D34 | **Guests.** A Challonge participant with **no account linked** (nothing carries its Challonge participant id — never a name match, D37) is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
 | D35 | The unawarded third band is labelled **Participant** and carries `awarded: false`, so the leaderboard always renders as three sections. |
-| D39 | **The desk QR is a link, not a scanner.** The participant's QR encodes `…/?scan=<proof code>`; the admin's own camera app opens it and the app resolves the code to that registration in the review queue (R5.5). So there is no camera library, no permission prompt, and no in-app scanner — and the proof code stays a readable identifier, because the admin can still type it or work the queue by hand. The code is not a secret for the same reason: the only action it leads to is admin-gated and already idempotent. |
-| D38 | **An existing admin grants the admin role in-app** (`GET /api/admin/users`, `PATCH /api/admin/users/{id}`), replacing the `ADMIN_EMAILS` allowlist this spec used to propose. An env allowlist needs a redeploy per change and owns the league from outside the app; the in-app grant is immediate, visible in the user list, and needs no infrastructure. The bootstrap rule still makes the first account the admin. Two guards: the **last admin cannot be demoted**, and the role is only re-read from the token, so a promoted user signs in again. |
-| D37 | **Results sync is admin-triggered and idempotent, keyed on the Challonge match id.** A bracket participant links to an account only through the `ChallongeParticipantID` the QR add writes — there is no name matching, so a hand-added participant is a guest (D34) rather than a guess that could double-count a registered account. |
 | D36 | **Every event managed in the app is rated.** `is_rated` defaults to **true** and is no longer an admin choice — an unrated event is played in plain Challonge, where its matches never reach us, so the rating pipeline only ever sees rated events. The field and column stay (an unrated event is not worth a destructive migration), and no code enforces the flag: a guard that can never fail is worse than none. Test events go in a throwaway season instead. |
+| D37 | **Results sync is admin-triggered and idempotent, keyed on the Challonge match id.** A bracket participant links to an account only through the `ChallongeParticipantID` the QR add writes — there is no name matching, so a hand-added participant is a guest (D34) rather than a guess that could double-count a registered account. |
+| D38 | **An existing admin grants the admin role in-app** (`GET /api/admin/users`, `PATCH /api/admin/users/{id}`), replacing the `ADMIN_EMAILS` allowlist this spec used to propose. An env allowlist needs a redeploy per change and owns the league from outside the app; the in-app grant is immediate, visible in the user list, and needs no infrastructure. The bootstrap rule still makes the first account the admin. Two guards: the **last admin cannot be demoted**, and the role is only re-read from the token, so a promoted user signs in again. |
+| D39 | **The desk QR is a link, not a scanner.** The participant's QR encodes `…/?scan=<proof code>`; the admin's own camera app opens it and the app resolves the code to that registration in the review queue (R5.5). So there is no camera library, no permission prompt, and no in-app scanner — and the proof code stays a readable identifier, because the admin can still type it or work the queue by hand. The code is not a secret for the same reason: the only action it leads to is admin-gated and already idempotent. |
 
 ---
 
@@ -206,7 +213,7 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 | **RP engine** | Pure Elo engine — curve, progressive K, floor, calibration, guests (R8) | **done** (`internal/rating`) |
 | **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) |
 | **Homepage** | The public homepage *is* the leaderboard — bands, top 10, own row highlighted; signing in is opt-in (D20) | **done** |
-| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add | in progress |
+| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add | **done** — the **deck lock** (D27) is specified but not built |
 | **Results sync** | Challonge's finished matches → RP, admin-triggered + idempotent (R10) | **done** (`internal/ratingsync`) |
 | **Backlog** | Caste/guard & challenge matches, tournament summary, QRIS, AI part recognition, WhatsApp forward | later |
 
@@ -214,12 +221,15 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 
 ## 13. Open questions
 
-1. Is **match history** public or login-only?
-2. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
-3. Is the **QR single-use / expiring**, or idempotent per registration?
-   *(Closed by D39: the code need not be secret or expiring, because the only
-   thing it can lead to is an admin-gated, already-idempotent action.)*
+1. **[open — currently login-only]** Is **match history** public or login-only?
+   `GET /api/events/{id}/matches` requires an account today (R6.6 in `SPEC.md`),
+   while the spec calls results "public". Decide whether to drop the token
+   requirement.
+2. **[open]** The **deck lock** (D27) is specified but not built. Build it, or
+   drop it and let decks stay editable until the bracket starts?
 
-*(Closed: the `is_rated` gate — settled by D36. The QR's lifetime — settled by
-D39: the code need not be secret, because the action it triggers is admin-gated
-and already idempotent.)*
+*Closed:* the leaderboard pool (the earlier "badge window" conflict) — the pool
+is **RP-calibrated players** only, no separate window (D24/D25/R9.3); the QR
+lifetime — it need not be single-use, since the only thing it leads to is an
+admin-gated, already-idempotent action (D39); the `is_rated` gate — settled by
+D36.
