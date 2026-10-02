@@ -310,104 +310,108 @@ export default function Home() {
   const isAdmin = account?.role === "admin";
 
   return (
-    <main style={styles.app}>
-      <header style={styles.header}>
-        <div style={styles.brand}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/btz-badge.png" alt="Beytenzorg" width={44} height={44} style={styles.brandLogo} />
-          <span style={styles.brandText}>
-            <span style={styles.brandName}>Beytenzorg</span>
-            <span style={styles.brandTag}>Beyblade X · battle hub</span>
-          </span>
-        </div>
-        {account ? (
-          <div style={styles.userBox}>
-            <span style={styles.userName}>
-              {account.username} <em style={styles.roleChip}>{account.role}</em>
+    <main className="app">
+      <div className="topbar">
+        <header className="header">
+          <div className="brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/btz-badge.png" alt="Beytenzorg" width={42} height={42} className="brand-logo" />
+            <span className="brand-text">
+              <span className="brand-name">Beytenzorg</span>
+              <span className="brand-tag">Beyblade X · battle hub</span>
             </span>
-            <button style={styles.linkBtn} onClick={() => setShowPw((v) => !v)}>Change password</button>
-            <button style={styles.linkBtn} onClick={logout}>Log out</button>
           </div>
-        ) : (
-          <div style={styles.userBox}>
-            <button style={styles.linkBtn} onClick={() => { setMode("login"); setShowAuth(true); }}>Log in</button>
-            <button style={styles.primarySm} onClick={() => { setMode("register"); setShowAuth(true); }}>Create account</button>
-          </div>
-        )}
-      </header>
-
-      {account && showPw && token && (
-        <PasswordCard token={token} onClose={() => setShowPw(false)} />
-      )}
-
-      <nav style={styles.tabs}>
-        <TabBtn active={tab === "leaderboard"} label="Leaderboard" onClick={() => setTab("leaderboard")} />
-        {account && <TabBtn active={tab === "events"} label="Events" onClick={() => setTab("events")} />}
-        {account && <TabBtn active={tab === "mine"} label="My registrations" onClick={() => setTab("mine")} />}
-        {isAdmin && <TabBtn active={tab === "admin"} label="Admin" onClick={() => { setTab("admin"); loadSeasons(); }} />}
-      </nav>
-
-      {notice && <p style={styles.notice}>{notice}</p>}
-      {scanCode && !scanDone && (token || storedToken) && (
-        <p style={styles.opening}>Opening scanned registration…</p>
-      )}
-      {scanCode && !scanDone && !(token || storedToken) && (
-        <p style={styles.notice}>Scanned code {scanCode} — sign in as an admin to open it.</p>
-      )}
-      {scanCode && account && account.role !== "admin" && (
-        <p style={styles.error}>
-          Code {scanCode} is a desk scan — it needs an admin account to open.
-        </p>
-      )}
-
-      {tab === "leaderboard" && (
-        <LeaderboardPanel
-          board={board}
-          error={boardErr}
-          username={account?.username}
-          signedIn={!!account}
-          onRetry={() => { setBoardErr(""); setBoardNonce((n) => n + 1); }}
-          onSignIn={() => { setMode("register"); setShowAuth(true); }}
-        />
-      )}
-      {account && tab === "events" && (
-        <EventsPanel
-          season={publicSeason}
-          events={events}
-          mine={mine}
-          busy={busy}
-          token={token!}
-          username={account.username}
-          onRegister={doRegister}
-          onRefresh={refreshEvents}
-        />
-      )}
-      {account && tab === "mine" && (
-        <MyPanel registrations={mine} token={token!} onChanged={refreshMine} />
-      )}
-      {isAdmin && tab === "admin" && (
-        <>
-          <AdminPanel
-            token={token!}
-            seasons={seasons}
-            events={events}
-            username={account.username}
-            onSeasonsChanged={() => { loadSeasons(); refreshEvents(); }}
-            onStatus={changeStatus}
-            onAdminEvents={loadAdminEvents}
-            onReview={setReviewEventId}
-          />
-          {reviewEventId && (
-            <AdminReview
-              token={token!}
-              eventId={reviewEventId}
-              initialRegistrationId={scanRegId ?? undefined}
-              initialDetail={scanDetail ?? undefined}
-              onClose={() => setReviewEventId(null)}
-            />
+          {account ? (
+            <div className="usermenu">
+              <span className="username">
+                {account.username} <em className="chip chip--lime">{account.role}</em>
+              </span>
+              <button className="linkbtn" onClick={() => setShowPw((v) => !v)}>Change password</button>
+              <button className="linkbtn" onClick={logout}>Log out</button>
+            </div>
+          ) : (
+            <div className="usermenu">
+              <button className="linkbtn" onClick={() => { setMode("login"); setShowAuth(true); }}>Log in</button>
+              <button className="btn btn--primary btn--sm" onClick={() => { setMode("register"); setShowAuth(true); }}>Create account</button>
+            </div>
           )}
-        </>
-      )}
+        </header>
+
+        <nav className="tabs">
+          <TabBtn active={tab === "leaderboard"} label="Leaderboard" onClick={() => setTab("leaderboard")} />
+          {account && <TabBtn active={tab === "events"} label="Events" onClick={() => setTab("events")} />}
+          {account && <TabBtn active={tab === "mine"} label="My registrations" onClick={() => setTab("mine")} />}
+          {isAdmin && <TabBtn active={tab === "admin"} label="Admin" onClick={() => { setTab("admin"); loadSeasons(); }} />}
+        </nav>
+      </div>
+
+      <div className="stack">
+        {account && showPw && token && (
+          <PasswordCard token={token} onClose={() => setShowPw(false)} />
+        )}
+
+        {notice && <p className="alert alert--ok">{notice}</p>}
+        {scanCode && !scanDone && (token || storedToken) && (
+          <p className="alert alert--info">Opening scanned registration…</p>
+        )}
+        {scanCode && !scanDone && !(token || storedToken) && (
+          <p className="alert alert--info">Scanned code {scanCode} — sign in as an admin to open it.</p>
+        )}
+        {scanCode && account && account.role !== "admin" && (
+          <p className="alert alert--err">
+            Code {scanCode} is a desk scan — it needs an admin account to open.
+          </p>
+        )}
+
+        {tab === "leaderboard" && (
+          <LeaderboardPanel
+            board={board}
+            error={boardErr}
+            username={account?.username}
+            signedIn={!!account}
+            onRetry={() => { setBoardErr(""); setBoardNonce((n) => n + 1); }}
+            onSignIn={() => { setMode("register"); setShowAuth(true); }}
+          />
+        )}
+        {account && tab === "events" && (
+          <EventsPanel
+            season={publicSeason}
+            events={events}
+            mine={mine}
+            busy={busy}
+            token={token!}
+            username={account.username}
+            onRegister={doRegister}
+            onRefresh={refreshEvents}
+          />
+        )}
+        {account && tab === "mine" && (
+          <MyPanel registrations={mine} token={token!} onChanged={refreshMine} />
+        )}
+        {isAdmin && tab === "admin" && (
+          <>
+            <AdminPanel
+              token={token!}
+              seasons={seasons}
+              events={events}
+              username={account.username}
+              onSeasonsChanged={() => { loadSeasons(); refreshEvents(); }}
+              onStatus={changeStatus}
+              onAdminEvents={loadAdminEvents}
+              onReview={setReviewEventId}
+            />
+            {reviewEventId && (
+              <AdminReview
+                token={token!}
+                eventId={reviewEventId}
+                initialRegistrationId={scanRegId ?? undefined}
+                initialDetail={scanDetail ?? undefined}
+                onClose={() => setReviewEventId(null)}
+              />
+            )}
+          </>
+        )}
+      </div>
     </main>
   );
 
@@ -478,61 +482,63 @@ function AuthScreen(props: {
   }
 
   return (
-    <main style={styles.card}>
-      {s.onBack && <button style={styles.linkBtn} onClick={s.onBack}>← Leaderboard</button>}
-      <div style={styles.authBrand}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/btz-badge.png" alt="Beytenzorg" width={72} height={72} style={styles.authLogo} />
-        <h1 style={styles.h1}>Beytenzorg</h1>
-      </div>
-      <p style={{ ...styles.muted, textAlign: "center" }}>Beyblade X registration &amp; check-in</p>
+    <main className="auth-wrap">
+      <section className="auth-card rise">
+        {s.onBack && <button className="linkbtn" onClick={s.onBack}>← Leaderboard</button>}
+        <div className="auth-brand">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/btz-badge.png" alt="Beytenzorg" width={76} height={76} className="auth-logo" />
+          <h1 className="h1">Beytenzorg</h1>
+        </div>
+        <p className="muted" style={{ textAlign: "center" }}>Beyblade X registration &amp; check-in</p>
 
-      {forgot ? (
-        <form onSubmit={askReset} style={styles.form}>
-          <p style={{ ...styles.muted, textAlign: "center" }}>
-            Enter your email and an admin will issue you a temporary password.
-          </p>
-          <input style={styles.input} type="email" placeholder="Email" value={s.email}
-            onChange={(e) => s.setEmail(e.target.value)} required />
-          {forgotErr && <p style={styles.error}>{forgotErr}</p>}
-          {forgotMsg && <p style={styles.notice}>{forgotMsg}</p>}
-          <button style={styles.primary} type="submit" disabled={busy}>
-            {busy ? "Sending…" : "Send reset request"}
-          </button>
-          <button type="button" style={styles.ghost}
-            onClick={() => { setForgot(false); setForgotMsg(""); setForgotErr(""); }}>
-            ← Back to sign in
-          </button>
-        </form>
-      ) : (
-        <>
-          <div style={styles.seg}>
-            <button style={s.mode === "register" ? styles.segActive : styles.segBtn}
-              onClick={() => s.setMode("register")}>Register</button>
-            <button style={s.mode === "login" ? styles.segActive : styles.segBtn}
-              onClick={() => s.setMode("login")}>Log in</button>
-          </div>
-
-          <form onSubmit={s.onSubmit} style={styles.form}>
-            {s.mode === "register" && (
-              <input style={styles.input} placeholder="Username (unique)" value={s.username}
-                onChange={(e) => s.setUsername(e.target.value)} required />
-            )}
-            <input style={styles.input} type="email" placeholder="Email" value={s.email}
+        {forgot ? (
+          <form onSubmit={askReset} className="form">
+            <p className="muted" style={{ textAlign: "center" }}>
+              Enter your email and an admin will issue you a temporary password.
+            </p>
+            <input className="input" type="email" placeholder="Email" value={s.email}
               onChange={(e) => s.setEmail(e.target.value)} required />
-            <input style={styles.input} type="password" placeholder="Password (8+ chars)" value={s.password}
-              onChange={(e) => s.setPassword(e.target.value)} required />
-            {s.error && <p style={styles.error}>{s.error}</p>}
-            {s.notice && <p style={styles.notice}>{s.notice}</p>}
-            <button style={styles.primary} type="submit">
-              {s.mode === "register" ? "Create account" : "Sign in"}
+            {forgotErr && <p className="alert alert--err">{forgotErr}</p>}
+            {forgotMsg && <p className="alert alert--ok">{forgotMsg}</p>}
+            <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
+              {busy ? "Sending…" : "Send reset request"}
+            </button>
+            <button type="button" className="btn btn--ghost btn--block"
+              onClick={() => { setForgot(false); setForgotMsg(""); setForgotErr(""); }}>
+              ← Back to sign in
             </button>
           </form>
-          <button type="button" style={styles.linkBtn} onClick={() => setForgot(true)}>
-            Forgot password?
-          </button>
-        </>
-      )}
+        ) : (
+          <>
+            <div className="seg">
+              <button className={`seg-btn${s.mode === "register" ? " is-active" : ""}`}
+                onClick={() => s.setMode("register")}>Register</button>
+              <button className={`seg-btn${s.mode === "login" ? " is-active" : ""}`}
+                onClick={() => s.setMode("login")}>Log in</button>
+            </div>
+
+            <form onSubmit={s.onSubmit} className="form">
+              {s.mode === "register" && (
+                <input className="input" placeholder="Username (unique)" value={s.username}
+                  onChange={(e) => s.setUsername(e.target.value)} required />
+              )}
+              <input className="input" type="email" placeholder="Email" value={s.email}
+                onChange={(e) => s.setEmail(e.target.value)} required />
+              <input className="input" type="password" placeholder="Password (8+ chars)" value={s.password}
+                onChange={(e) => s.setPassword(e.target.value)} required />
+              {s.error && <p className="alert alert--err">{s.error}</p>}
+              {s.notice && <p className="alert alert--ok">{s.notice}</p>}
+              <button className="btn btn--primary btn--block" type="submit">
+                {s.mode === "register" ? "Create account" : "Sign in"}
+              </button>
+            </form>
+            <button type="button" className="linkbtn" onClick={() => setForgot(true)}>
+              Forgot password?
+            </button>
+          </>
+        )}
+      </section>
     </main>
   );
 }
@@ -564,19 +570,19 @@ function PasswordCard(props: { token: string; onClose: () => void }) {
   }
 
   return (
-    <section style={styles.adminCard}>
-      <div style={styles.rowBetween}>
-        <h3 style={styles.cardTitle}>Change password</h3>
-        <button style={styles.linkBtn} onClick={props.onClose}>Close</button>
+    <section className="card">
+      <div className="between">
+        <h3 className="card-title">Change password</h3>
+        <button className="linkbtn" onClick={props.onClose}>Close</button>
       </div>
-      <form onSubmit={submit} style={styles.form}>
-        <input style={styles.input} type="password" placeholder="Current password" value={current}
+      <form onSubmit={submit} className="form">
+        <input className="input" type="password" placeholder="Current password" value={current}
           onChange={(e) => setCurrent(e.target.value)} required />
-        <input style={styles.input} type="password" placeholder="New password (8+ chars)" value={next}
+        <input className="input" type="password" placeholder="New password (8+ chars)" value={next}
           onChange={(e) => setNext(e.target.value)} required />
-        {err && <p style={styles.error}>{err}</p>}
-        {msg && <p style={styles.notice}>{msg}</p>}
-        <button style={styles.primarySm} type="submit" disabled={busy}>
+        {err && <p className="alert alert--err">{err}</p>}
+        {msg && <p className="alert alert--ok">{msg}</p>}
+        <button className="btn btn--primary" type="submit" disabled={busy}>
           {busy ? "Saving…" : "Update password"}
         </button>
       </form>
@@ -599,60 +605,58 @@ function LeaderboardPanel(props: {
 }) {
   if (props.error) {
     return (
-      <div style={styles.emptyState}>
-        <p style={{ ...styles.muted, margin: 0 }}>{props.error}</p>
-        <button style={styles.ghost} onClick={props.onRetry}>Try again</button>
+      <div className="empty">
+        <p style={{ margin: 0 }}>{props.error}</p>
+        <button className="btn btn--ghost" style={{ marginTop: 12 }} onClick={props.onRetry}>Try again</button>
       </div>
     );
   }
-  if (!props.board) return <p style={styles.empty}>Loading leaderboard…</p>;
+  if (!props.board) return <p className="muted" style={{ padding: "24px 0" }}>Loading leaderboard…</p>;
 
   const b = props.board;
   return (
     <>
-      <div style={styles.panelHead}>
+      <div className="section-head">
         <div>
-          <h2 style={styles.h2}>{b.season.name}</h2>
-          <p style={styles.muted}>
+          <h2 className="h2">{b.season.name}</h2>
+          <p className="muted">
             {b.players} ranked player{b.players === 1 ? "" : "s"} · Rank Points, reset each season
           </p>
         </div>
         {!props.signedIn && (
-          <button style={styles.ghost} onClick={props.onSignIn}>Create an account to play</button>
+          <button className="btn btn--soft" onClick={props.onSignIn}>Create an account to play</button>
         )}
       </div>
 
       {b.players === 0 ? (
-        <div style={styles.emptyState}>
-          <p style={{ ...styles.muted, margin: 0 }}>Nobody is ranked yet.</p>
-          <p style={{ ...styles.muted, margin: 0 }}>
+        <div className="empty">
+          <p style={{ margin: 0 }}>Nobody is ranked yet.</p>
+          <p className="muted" style={{ margin: "6px 0 0" }}>
             A player appears once they have played 8 rated games — one tournament.
           </p>
         </div>
       ) : (
-        b.bands.map((band) => (
-          <section key={band.label} style={styles.band}>
-            <div style={styles.bandHead}>
-              <span style={band.awarded ? styles.bandChipAward : styles.bandChip}>{band.label}</span>
-              <span style={styles.bandCount}>{band.players.length}</span>
+        b.bands.map((band, bi) => (
+          <section key={band.label} className="band rise" style={stagger(bi)}>
+            <div className="band-head">
+              <span className={band.awarded ? "chip chip--solid" : "chip"}>{band.label}</span>
+              <span className="band-count">{band.players.length}</span>
             </div>
-            <ol style={styles.boardList}>
+            <ol className="board-list">
               {band.players.map((p) => {
                 const you = props.username === p.username;
+                const cls = `board-row${p.top10 ? " is-top" : ""}${you ? " is-you" : ""}`;
                 return (
-                  <li
-                    key={p.user_id}
-                    style={{ ...styles.boardRow, ...(p.top10 ? styles.boardRowTop : {}), ...(you ? styles.boardRowYou : {}) }}
-                  >
-                    <span style={{ ...styles.rank, ...(p.top10 ? styles.rankTop : {}) }}>{p.rank}</span>
-                    <span style={styles.boardName}>
+                  <li key={p.user_id} className={cls}>
+                    <span className={`rank${p.top10 ? " is-top" : ""}`}>{p.rank}</span>
+                    <span className="board-name">
                       {p.username}
-                      {you && <em style={styles.youChip}>you</em>}
+                      {you && <em className="chip chip--solid">you</em>}
                     </span>
-                    <span style={styles.boardRecord}>
+                    <span className="board-record">
                       {p.wins}–{p.losses}{p.draws > 0 ? `–${p.draws}` : ""}
                     </span>
-                    <span style={styles.boardRp}>{p.rating}</span>
+                    <span className="board-rp">{p.rating}</span>
                   </li>
                 );
               })}
@@ -680,49 +684,49 @@ function EventsPanel(props: {
   const viewing = props.events.find((ev) => ev.id === viewingId) || null;
   return (
     <section>
-      <div style={styles.panelHead}>
-        <h2 style={styles.h2}>
-          Events {props.season ? <span style={styles.muted}>· {props.season.name}</span> : null}
+      <div className="section-head">
+        <h2 className="h2">
+          Events {props.season ? <span className="muted">· {props.season.name}</span> : null}
         </h2>
-        <button style={styles.ghost} onClick={props.onRefresh}>Refresh</button>
+        <button className="btn btn--ghost btn--sm" onClick={props.onRefresh}>Refresh</button>
       </div>
       {props.events.length === 0 ? (
-        <p style={styles.empty}>No events open yet. Check back soon.</p>
+        <p className="empty">No events open yet. Check back soon.</p>
       ) : (
-        <div style={styles.cardGrid}>
-          {props.events.map((ev) => {
+        <div className="card-grid">
+          {props.events.map((ev, idx) => {
             const open = ev.status === "open";
             const mineHere = props.mine.find((r) => r.event.id === ev.id);
             const isViewing = ev.id === viewingId;
             return (
-              <article key={ev.id} style={styles.eventCard}>
-                <div style={styles.rowBetween}>
-                  <h3 style={styles.cardTitle}>{ev.name}</h3>
-                  <span style={{ ...styles.statusPill, background: STATUS_COLOR[ev.status] }}>{STATUS_LABEL[ev.status]}</span>
+              <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
+                <div className="between">
+                  <h3 className="card-title">{ev.name}</h3>
+                  <span className="status" style={dot(STATUS_COLOR[ev.status])}>{STATUS_LABEL[ev.status]}</span>
                 </div>
-                <p style={styles.muted}>{fmtDateTime(ev.date)}</p>
-                <p style={styles.muted}>
+                <p className="muted">{fmtDateTime(ev.date)}</p>
+                <p className="muted">
                   {ev.location || "TBA"} · <strong>{gFormat(ev.deck_size)}</strong>
                   {ev.is_rated ? " · rated" : " · friendly"}
                 </p>
-                <p style={styles.price}>{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
+                <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
                 {ev.challonge_url && (
-                  <div style={styles.rowWrap}>
-                    <a style={styles.link} href={ev.challonge_url} target="_blank" rel="noreferrer">Bracket ↗</a>
-                    <button style={styles.miniBtn}
+                  <div className="row">
+                    <a className="link" href={ev.challonge_url} target="_blank" rel="noreferrer">Bracket ↗</a>
+                    <button className="btn btn--ghost btn--sm"
                       onClick={() => setViewingId(isViewing ? null : ev.id)}>
                       {isViewing ? "Hide matches" : "View matches"}
                     </button>
                   </div>
                 )}
-                <div style={styles.cardFoot}>
+                <div className="card-foot">
                   {mineHere ? (
-                    <span style={styles.muted}>You are registered · {STATUS_LABEL[mineHere.status]}</span>
+                    <span className="muted">You are registered · {STATUS_LABEL[mineHere.status]}</span>
                   ) : open ? (
-                    <button style={styles.primary} disabled={props.busy}
+                    <button className="btn btn--primary btn--block" disabled={props.busy}
                       onClick={() => props.onRegister(ev.id)}>Register</button>
                   ) : (
-                    <span style={styles.muted}>Registration closed</span>
+                    <span className="muted">Registration closed</span>
                   )}
                 </div>
               </article>
@@ -772,41 +776,47 @@ function EventMatchesPanel(props: { token: string; ev: EventView; username: stri
   const bracket = (res?.matches || []).filter((m) => m.stage === "bracket");
 
   return (
-    <section style={styles.matchesPanel}>
-      <div style={styles.panelHead}>
-        <h2 style={styles.h2}>
+    <section className="panel rise" style={{ marginTop: 18 }}>
+      <div className="between">
+        <h2 className="h3">
           Matches · {props.ev.name}
           {res ? (
-            <span style={styles.muted}>
+            <span className="muted" style={{ fontWeight: 400 }}>
               {" "}· {group.length} group match{group.length === 1 ? "" : "es"}
               {bracket.length > 0 ? ` · ${bracket.length} final match${bracket.length === 1 ? "" : "es"}` : ""}
             </span>
           ) : null}
         </h2>
-        <div style={styles.rowWrap}>
+        <div className="row" style={{ alignItems: "center" }}>
           {res?.bracket_url ? (
-            <a style={styles.link} href={res.bracket_url} target="_blank" rel="noreferrer">Full bracket ↗</a>
+            <a className="link" href={res.bracket_url} target="_blank" rel="noreferrer">Full bracket ↗</a>
           ) : null}
-          <button style={styles.ghost} onClick={props.onClose}>Close</button>
+          <button className="btn btn--ghost btn--sm" onClick={props.onClose}>Close</button>
         </div>
       </div>
 
-      {loading && <p style={styles.muted}>Loading matches…</p>}
+      {loading && (
+        <div className="stack" style={{ marginTop: 12 }}>
+          <div className="skeleton" style={{ height: 40 }} />
+          <div className="skeleton" style={{ height: 40 }} />
+          <div className="skeleton" style={{ height: 40 }} />
+        </div>
+      )}
 
       {!loading && error && (
-        <p style={styles.error}>Could not load matches: {error}</p>
+        <p className="alert alert--err" style={{ marginTop: 12 }}>Could not load matches: {error}</p>
       )}
 
       {!loading && !error && (!res || res.matches.length === 0) && (
-        <p style={styles.empty}>No matches have been played on this bracket yet.</p>
+        <p className="empty" style={{ marginTop: 12 }}>No matches have been played on this bracket yet.</p>
       )}
 
       {!loading && !error && res && res.matches.length > 0 && (
         <>
-          <p style={styles.matchLegend}>
-            <span style={styles.winMark}>✓</span>
+          <p className="match-legend">
+            <span className="win-mark">✓</span>
             <span>winner</span>
-            <span style={styles.matchYouLegend}>name</span>
+            <span className="match-name is-you">name</span>
             <span>your match</span>
           </p>
           {group.length > 0 && (
@@ -834,10 +844,10 @@ function EventMatchesPanel(props: { token: string; ev: EventView; username: stri
 function MatchStageSection(props: { title: string; subtitle: string; rows: MatchRow[]; username: string }) {
   return (
     <div style={{ marginTop: 16 }}>
-      <h3 style={{ ...styles.cardTitle, margin: "0 0 8px" }}>
-        {props.title} <span style={styles.muted}>· {props.subtitle}</span>
+      <h3 className="card-title" style={{ margin: "0 0 8px" }}>
+        {props.title} <span className="muted" style={{ fontWeight: 400 }}>· {props.subtitle}</span>
       </h3>
-      <div style={styles.matchList}>
+      <div className="match-list">
         {props.rows.map((m) => (
           <MatchRowView key={m.id} m={m} username={props.username} />
         ))}
@@ -851,10 +861,10 @@ function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
   const p1Win = done && m.winner === "player1";
   const p2Win = done && m.winner === "player2";
   return (
-    <div style={styles.matchRow}>
+    <div className="match-row">
       <PlayerSideCell p={m.player1} win={p1Win} dim={done && p2Win} username={username} align="left" />
-      <span style={styles.matchScore}>
-        {done ? (m.scores || "win") : <em style={styles.matchState}>{m.state || "pending"}</em>}
+      <span className="match-score">
+        {done ? (m.scores || "win") : <em className="match-state">{m.state || "pending"}</em>}
       </span>
       <PlayerSideCell p={m.player2} win={p2Win} dim={done && p1Win} username={username} align="right" />
     </div>
@@ -874,22 +884,14 @@ function PlayerSideCell(props: {
 }) {
   const { p, win, dim, username, align } = props;
   if (!p?.name) {
-    return <span style={styles.matchName}>—</span>;
+    return <span className="match-name">—</span>;
   }
   const isYou = !!username && p.name.trim().toLowerCase() === username.trim().toLowerCase();
+  const cls = `match-name${dim ? " is-dim" : ""}${win ? " is-win" : ""}${isYou ? " is-you" : ""}`;
   return (
-    <span style={{ ...styles.matchSide, justifyContent: align === "left" ? "flex-start" : "flex-end" }}>
-      <span
-        style={{
-          ...styles.matchName,
-          ...(dim ? styles.matchDim : null),
-          ...(win ? styles.matchWinName : null),
-          ...(isYou ? styles.matchYou : null),
-        }}
-      >
-        {p.name}
-      </span>
-      {win && <span style={styles.winMark}>✓</span>}
+    <span className="match-side" style={{ justifyContent: align === "left" ? "flex-start" : "flex-end" }}>
+      <span className={cls}>{p.name}</span>
+      {win && <span className="win-mark">✓</span>}
     </span>
   );
 }
@@ -904,21 +906,22 @@ function MyPanel(props: {
   if (props.registrations.length === 0) {
     return (
       <section>
-        <h2 style={styles.h2}>My registrations</h2>
-        <p style={styles.empty}>You haven&apos;t registered for any event yet.</p>
+        <h2 className="h2" style={{ marginBottom: 12 }}>My registrations</h2>
+        <p className="empty">You haven&apos;t registered for any event yet.</p>
       </section>
     );
   }
   return (
     <section>
-      <h2 style={styles.h2}>My registrations</h2>
-      <div style={styles.cardGrid}>
-        {props.registrations.map((r) => (
+      <h2 className="h2" style={{ marginBottom: 12 }}>My registrations</h2>
+      <div className="card-grid">
+        {props.registrations.map((r, idx) => (
           <ParticipantBeyCard
             key={r.id}
             reg={r}
             token={props.token}
             onChanged={props.onChanged}
+            style={stagger(idx)}
           />
         ))}
       </div>
@@ -977,57 +980,59 @@ function AdminPanel(props: {
 
   return (
     <section>
-      <h2 style={styles.h2}>Admin</h2>
-      <div style={styles.cardGrid}>
+      <h2 className="h2" style={{ marginBottom: 12 }}>Admin</h2>
+      <div className="card-grid">
         <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
         <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
         <UsersCard token={props.token} />
       </div>
 
-      <h2 style={styles.h2}>All events</h2>
-      <button style={styles.ghost} onClick={props.onAdminEvents}>Load all events</button>
-      <div style={styles.cardGrid}>
-        {props.events.map((ev) => (
-          <article key={ev.id} style={styles.eventCard}>
-            <div style={styles.rowBetween}>
-              <h3 style={styles.cardTitle}>{ev.name}</h3>
-              <span style={{ ...styles.statusPill, background: STATUS_COLOR[ev.status] }}>{STATUS_LABEL[ev.status]}</span>
+      <div className="section-head">
+        <h2 className="h2">All events</h2>
+        <button className="btn btn--ghost btn--sm" onClick={props.onAdminEvents}>Load all events</button>
+      </div>
+      <div className="card-grid">
+        {props.events.map((ev, idx) => (
+          <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
+            <div className="between">
+              <h3 className="card-title">{ev.name}</h3>
+              <span className="status" style={dot(STATUS_COLOR[ev.status])}>{STATUS_LABEL[ev.status]}</span>
             </div>
-            <p style={styles.muted}>{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
-            <p style={styles.muted}>Season: {ev.season_name || ev.season_id}</p>
+            <p className="muted">{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
+            <p className="muted">Season: {ev.season_name || ev.season_id}</p>
             {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
-              <a style={styles.link}
+              <a className="link"
                 href={(syncMsg?.id === ev.id && syncMsg.bracketUrl) || ev.challonge_url || undefined}
                 target="_blank" rel="noreferrer">
                 Challonge bracket ↗
               </a>
             )}
-            <div style={styles.rowWrap}>
+            <div className="row" style={{ alignItems: "center" }}>
               {["draft", "open", "closed", "completed"].map((st) => (
-                <button key={st} style={styles.miniBtn}
+                <button key={st} className="btn btn--ghost btn--sm"
                   disabled={ev.status === st}
                   onClick={() => props.onStatus(ev.id, st)}>
                   {STATUS_LABEL[st]}
                 </button>
               ))}
-              <button style={styles.miniBtn}
+              <button className="btn btn--ghost btn--sm"
                 onClick={() => props.onReview(ev.id)}>
                 Review registrations
               </button>
               {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
-                <button style={styles.miniBtn}
+                <button className="btn btn--ghost btn--sm"
                   onClick={() => setViewingMatchesId(viewingMatchesId === ev.id ? null : ev.id)}>
                   {viewingMatchesId === ev.id ? "Hide matches" : "View matches"}
                 </button>
               )}
-              <button style={styles.miniBtn}
+              <button className="btn btn--soft btn--sm"
                 title="Creates the event's two-stage Challonge bracket (groups → double elim) if it doesn't exist yet, then adds every confirmed participant."
                 disabled={syncing === ev.id}
                 onClick={() => syncBracket(ev.id)}>
                 {syncing === ev.id ? "Syncing…" : "Create bracket + add confirmed"}
               </button>
               {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
-                <button style={styles.miniBtn}
+                <button className="btn btn--soft btn--sm"
                   title="Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again."
                   disabled={syncing === ev.id}
                   onClick={() => syncRatings(ev.id)}>
@@ -1036,10 +1041,10 @@ function AdminPanel(props: {
               )}
             </div>
             {syncMsg?.id === ev.id && (
-              <p style={syncMsg.ok ? styles.notice : styles.error}>{syncMsg.text}</p>
+              <p className={syncMsg.ok ? "alert alert--ok" : "alert alert--err"}>{syncMsg.text}</p>
             )}
             {ratingMsg?.id === ev.id && (
-              <p style={ratingMsg.ok ? styles.notice : styles.error}>{ratingMsg.text}</p>
+              <p className={ratingMsg.ok ? "alert alert--ok" : "alert alert--err"}>{ratingMsg.text}</p>
             )}
           </article>
         ))}
@@ -1106,31 +1111,31 @@ function UsersCard(props: { token: string }) {
   }
 
   return (
-    <section style={styles.adminCard}>
-      <h3 style={styles.cardTitle}>Admins</h3>
-      <p style={styles.muted}>
+    <section className="card">
+      <h3 className="card-title">Admins</h3>
+      <p className="muted">
         Promote a participant here. They sign in again and see the admin tab.
         If someone is locked out, issue them a temporary password.
       </p>
       {users === null ? (
-        err ? <p style={styles.error}>{err}</p> : <p style={styles.muted}>Loading users…</p>
+        err ? <p className="alert alert--err">{err}</p> : <div className="skeleton" style={{ height: 52 }} />
       ) : (
-        <div style={styles.boardList}>
+        <div className="stack" style={{ gap: 6 }}>
           {users.map((u) => (
-            <div key={u.id} style={styles.userRow}>
-              <span style={styles.userWho}>
-                <span style={styles.boardName}>
+            <div key={u.id} className="user-row">
+              <span className="user-who">
+                <span className="board-name">
                   {u.username}
-                  <em style={styles.roleChip}>{u.role}</em>
-                  {u.password_reset_requested && <em style={styles.resetChip}>wants reset</em>}
+                  <em className="chip chip--lime">{u.role}</em>
+                  {u.password_reset_requested && <em className="chip chip--warn">wants reset</em>}
                 </span>
-                <span style={styles.boardRecord}>{u.email}</span>
+                <span className="board-record">{u.email}</span>
               </span>
-              <span style={styles.rowActions}>
-                <button style={styles.miniBtn} disabled={busy === u.id} onClick={() => reset(u)}>
+              <span className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
                   {busy === u.id ? "Working…" : "Reset password"}
                 </button>
-                <button style={styles.miniBtn} disabled={busy === u.id} onClick={() => toggle(u)}>
+                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
                   {busy === u.id ? "Working…" : u.role === "admin" ? "Make participant" : "Make admin"}
                 </button>
               </span>
@@ -1139,15 +1144,15 @@ function UsersCard(props: { token: string }) {
         </div>
       )}
       {temp && (
-        <p style={styles.tempPw}>
+        <p className="temp-pw">
           Temporary password for <strong>{temp.username}</strong>:{" "}
-          <code style={styles.tempCode}>{temp.password}</code>
+          <code>{temp.password}</code>
           <br />
-          <span style={styles.muted}>Shown once — pass it on; they change it after signing in.</span>
+          <span className="muted">Shown once — pass it on; they change it after signing in.</span>
         </p>
       )}
-      {msg && <p style={styles.notice}>{msg}</p>}
-      {users !== null && err && <p style={styles.error}>{err}</p>}
+      {msg && <p className="alert alert--ok">{msg}</p>}
+      {users !== null && err && <p className="alert alert--err">{err}</p>}
     </section>
   );
 }
@@ -1176,14 +1181,14 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
   }
 
   return (
-    <form style={styles.adminCard} onSubmit={submit}>
-      <h3 style={styles.cardTitle}>New season</h3>
-      <p style={styles.muted}>Existing: {props.seasons.map((s) => s.name).join(", ") || "none"}</p>
-      <input style={styles.input} placeholder="Name e.g. 2026-1" value={name} onChange={(e) => setName(e.target.value)} required />
-      <label style={styles.label}>Start <input style={styles.input} type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
-      <label style={styles.label}>End <input style={styles.input} type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
-      {err && <p style={styles.error}>{err}</p>}
-      <button style={styles.primary} type="submit">Create season</button>
+    <form className="card" onSubmit={submit}>
+      <h3 className="card-title">New season</h3>
+      <p className="muted">Existing: {props.seasons.map((s) => s.name).join(", ") || "none"}</p>
+      <input className="input" placeholder="Name e.g. 2026-1" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">Start <input className="input" type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
+      <label className="field">End <input className="input" type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
+      {err && <p className="alert alert--err">{err}</p>}
+      <button className="btn btn--primary" type="submit">Create season</button>
     </form>
   );
 }
@@ -1225,41 +1230,41 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
   }
 
   return (
-    <form style={styles.adminCard} onSubmit={submit}>
-      <h3 style={styles.cardTitle}>New event</h3>
-      <select style={styles.input} value={seasonId} onChange={(e) => setSeasonId(e.target.value)} required>
+    <form className="card" onSubmit={submit}>
+      <h3 className="card-title">New event</h3>
+      <select className="input" value={seasonId} onChange={(e) => setSeasonId(e.target.value)} required>
         <option value="">Season…</option>
         {props.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
-      <input style={styles.input} placeholder="Event name" value={name} onChange={(e) => setName(e.target.value)} required />
-      <label style={styles.label}>Date &amp; time
-        <input style={styles.input} type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
+      <input className="input" placeholder="Event name" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">Date &amp; time
+        <input className="input" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
       </label>
-      <input style={styles.input} placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
-      <div style={styles.rowWrap}>
-        <label style={styles.label}>Price (IDR)
-          <input style={styles.input} type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+      <input className="input" placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
+      <div className="row">
+        <label className="field">Price (IDR)
+          <input className="input" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
         </label>
-        <label style={styles.label}>Format
-          <select style={styles.input} value={deck} onChange={(e) => setDeck(e.target.value)}>
+        <label className="field">Format
+          <select className="input" value={deck} onChange={(e) => setDeck(e.target.value)}>
             <option value="1">1G — 1 bey (3 parts)</option>
             <option value="3">3G — 3 beys (9 parts)</option>
             <option value="4">4G — 4 beys (12 parts)</option>
             <option value="5">5G — 5 beys (15 parts)</option>
           </select>
         </label>
-        <label style={styles.label}>Status
-          <select style={styles.input} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <label className="field">Status
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="draft">draft</option>
             <option value="open">open</option>
             <option value="closed">closed</option>
           </select>
         </label>
       </div>
-      <p style={styles.muted}>Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.</p>
-      <input style={styles.input} placeholder="Challonge link (optional)" value={link} onChange={(e) => setLink(e.target.value)} />
-      {err && <p style={styles.error}>{err}</p>}
-      <button style={styles.primary} type="submit">Create event</button>
+      <p className="muted">Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.</p>
+      <input className="input" placeholder="Challonge link (optional)" value={link} onChange={(e) => setLink(e.target.value)} />
+      {err && <p className="alert alert--err">{err}</p>}
+      <button className="btn btn--primary" type="submit">Create event</button>
     </form>
   );
 }
@@ -1268,214 +1273,16 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
 
 function TabBtn(props: { active: boolean; label: string; onClick: () => void }) {
   return (
-    <button style={props.active ? styles.tabActive : styles.tab} onClick={props.onClick}>{props.label}</button>
+    <button className={`tab${props.active ? " is-active" : ""}`} onClick={props.onClick}>{props.label}</button>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  app: { maxWidth: 960, margin: "0 auto", padding: "18px 16px 56px", fontFamily: "var(--font-geist-sans), system-ui, sans-serif" },
-  header: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0 10px", flexWrap: "wrap", gap: 10 },
-  brand: { display: "flex", alignItems: "center", gap: 11 },
-  brandLogo: {
-    width: 44, height: 44, display: "block", flexShrink: 0,
-    filter: "drop-shadow(0 0 12px rgba(189, 214, 49, 0.28))",
-  },
-  brandText: { display: "flex", flexDirection: "column", lineHeight: 1.15 },
-  brandName: { fontSize: 19, fontWeight: 800, letterSpacing: "0.2px" },
-  brandTag: { color: "var(--lime)", fontSize: 10.5, letterSpacing: "2px", textTransform: "uppercase", marginTop: 2, fontWeight: 700 },
-  userBox: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
-  userName: { fontSize: 14, display: "flex", alignItems: "center", gap: 6 },
-  roleChip: {
-    background: "var(--lime-soft)", color: "var(--brand-bright)",
-    border: "1px solid rgba(189,214,49,0.42)",
-    fontStyle: "normal", fontSize: 11, fontWeight: 700,
-    padding: "2px 8px", borderRadius: 999, textTransform: "capitalize",
-  },
-  resetChip: {
-    background: "rgba(255,176,32,0.14)", color: "var(--warn)",
-    border: "1px solid rgba(255,176,32,0.45)",
-    fontStyle: "normal", fontSize: 11, fontWeight: 700,
-    padding: "2px 8px", borderRadius: 999,
-  },
-  rowActions: { display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" },
-  tempPw: {
-    fontSize: 13, margin: "10px 0 0", background: "var(--lime-soft)",
-    border: "1px dashed var(--brand)", borderRadius: 10, padding: "10px 12px", lineHeight: 1.7,
-  },
-  tempCode: {
-    fontFamily: "var(--font-geist-mono), monospace", fontSize: 15, fontWeight: 700,
-    color: "var(--fg)", letterSpacing: 1,
-  },
-  linkBtn: { background: "none", border: "none", color: "var(--brand)", cursor: "pointer", fontSize: 14 },
-  tabs: { display: "flex", gap: 8, margin: "10px 0 20px", flexWrap: "wrap" },
-  tab: {
-    padding: "9px 18px", borderRadius: 999, border: "1px solid var(--border-strong)",
-    background: "transparent", color: "var(--muted)", cursor: "pointer",
-    fontSize: 14, fontWeight: 600,
-  },
-  tabActive: {
-    padding: "9px 18px", borderRadius: 999, border: "1px solid transparent",
-    background: "var(--brand-grad)", color: "var(--on-brand)", cursor: "pointer",
-    fontSize: 14, fontWeight: 700, boxShadow: "var(--glow-brand)",
-  },
-  card: {
-    maxWidth: 420, margin: "6vh auto", padding: 32, border: "1px solid var(--border)",
-    background: "var(--surface)", borderRadius: 18, boxShadow: "var(--shadow)",
-  },
-  h1: { margin: 0, fontSize: 26, letterSpacing: "-0.4px" },
-  h2: { fontSize: 19, margin: "6px 0", letterSpacing: "-0.2px" },
-  muted: { color: "var(--muted)", fontSize: 13, margin: "2px 0" },
-  seg: { display: "flex", gap: 8, margin: "18px 0" },
-  segBtn: {
-    flex: 1, padding: 9, borderRadius: 999, border: "1px solid var(--border-strong)",
-    background: "transparent", color: "var(--muted)", cursor: "pointer", fontWeight: 600,
-  },
-  segActive: {
-    flex: 1, padding: 9, borderRadius: 999, border: "1px solid transparent",
-    background: "var(--brand-grad)", color: "var(--on-brand)", cursor: "pointer", fontWeight: 700,
-  },
-  form: { display: "flex", flexDirection: "column", gap: 12 },
-  input: {
-    padding: 11, border: "1px solid var(--border-strong)", borderRadius: 10, fontSize: 14,
-    background: "var(--surface-soft)", color: "var(--fg)", width: "100%",
-  },
-  label: { fontSize: 13, color: "var(--muted)", display: "flex", flexDirection: "column", gap: 6, flex: 1, fontWeight: 600 },
-  check: { fontSize: 13, display: "flex", alignItems: "center", gap: 6, color: "var(--fg)" },
-  primary: {
-    padding: 11, borderRadius: 10, border: 0, background: "var(--brand-grad)",
-    color: "var(--on-brand)", fontSize: 14, fontWeight: 700, cursor: "pointer",
-  },
-  ghost: {
-    padding: "7px 14px", borderRadius: 9, border: "1px solid var(--border-strong)",
-    background: "transparent", color: "var(--fg)", cursor: "pointer", fontSize: 13,
-  },
-  miniBtn: {
-    padding: "4px 10px", borderRadius: 7, border: "1px solid var(--border-strong)",
-    background: "transparent", color: "var(--muted)", cursor: "pointer", fontSize: 12,
-  },
-  authBrand: { display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 4 },
-  authLogo: { width: 72, height: 72, display: "block", filter: "drop-shadow(0 0 16px rgba(189, 214, 49, 0.3))" },
-  error: { color: "var(--danger)", fontSize: 13, margin: 0, background: "var(--danger-soft)", padding: "8px 10px", borderRadius: 8 },
-  notice: { color: "var(--ok)", fontSize: 13, margin: "6px 0", background: "var(--ok-soft)", padding: "8px 10px", borderRadius: 8 },
-  opening: { color: "var(--brand)", fontSize: 13, margin: "6px 0", background: "var(--lime-soft)", padding: "8px 10px", borderRadius: 8, fontWeight: 600 },
-  panelHead: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 },
-  cardGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 },
-  eventCard: {
-    border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 14, padding: 16,
-    display: "flex", flexDirection: "column", gap: 8, boxShadow: "var(--shadow)",
-  },
-  adminCard: {
-    border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 14, padding: 16,
-    display: "flex", flexDirection: "column", gap: 8,
-  },
-  rowBetween: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 },
-  rowWrap: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" },
-  cardTitle: { fontSize: 16, margin: 0, fontWeight: 700 },
-  statusPill: {
-    color: "#fff", fontSize: 11, fontWeight: 700, padding: "2px 9px", borderRadius: 999,
-    whiteSpace: "nowrap",
-  },
-  price: { fontWeight: 800, fontSize: 15, margin: 0, color: "var(--brand-bright)" },
-  link: { color: "var(--brand)", fontSize: 13, fontWeight: 600 },
-  cardFoot: { marginTop: "auto", paddingTop: 6 },
-  empty: { color: "var(--muted)", fontSize: 14 },
-  matchesPanel: {
-    marginTop: 18, border: "1px solid var(--border)", background: "var(--surface)",
-    borderRadius: 14, padding: 16, boxShadow: "var(--shadow)",
-  },
-  matchLegend: {
-    display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap",
-    color: "var(--muted)", fontSize: 11, margin: "2px 0 10px",
-  },
-  matchList: {
-    display: "flex", flexDirection: "column", gap: 4,
-    background: "var(--surface-soft)", border: "1px solid var(--border)",
-    borderRadius: 10, padding: 8,
-  },
-  matchRow: {
-    display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8,
-    padding: "5px 8px", borderRadius: 8,
-  },
-  matchSide: {
-    display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0,
-  },
-  matchName: {
-    fontSize: 13, fontWeight: 600, color: "var(--fg)", minWidth: 0,
-    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-  },
-  matchDim: { color: "var(--muted)", fontWeight: 500 },
-  matchWinName: { color: "var(--fg)", fontWeight: 800 },
-  // The single mark: a lime ✓ for the winner.
-  winMark: { flexShrink: 0, color: "var(--lime)", fontWeight: 900, fontSize: 13 },
-  // The single highlight colour: the signed-in user's own name.
-  matchYou: {
-    background: "rgba(189,214,49,0.16)", color: "var(--lime)",
-    fontWeight: 800, padding: "1px 7px", borderRadius: 999,
-  },
-  matchYouLegend: {
-    background: "rgba(189,214,49,0.16)", color: "var(--lime)",
-    fontWeight: 800, padding: "1px 7px", borderRadius: 999, fontSize: 11,
-  },
-  matchScore: {
-    minWidth: 52, textAlign: "center", fontSize: 12, fontWeight: 700,
-    color: "var(--brand-bright)", background: "rgba(189,214,49,0.13)",
-    padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap",
-  },
-  matchState: {
-    color: "var(--muted)", fontWeight: 600, textTransform: "capitalize",
-    fontStyle: "normal", fontSize: 11,
-  },
-  userRow: {
-    display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
-    background: "var(--surface-soft)", border: "1px solid var(--border)",
-    borderRadius: 10, padding: "8px 10px",
-  },
-  userWho: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
-  proofBox: {
-    border: "1px dashed var(--ok)", background: "var(--ok-soft)", borderRadius: 12,
-    padding: 12, textAlign: "center", marginTop: 6,
-  },
-  proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 3, color: "var(--ok)", fontFamily: "var(--font-geist-mono), monospace" },
+// Staggered entrance: `--i` feeds the `.rise` animation delay.
+function stagger(i: number): React.CSSProperties {
+  return { "--i": i } as React.CSSProperties;
+}
 
-  // --- leaderboard ---
-  primarySm: {
-    padding: "8px 16px", borderRadius: 10, border: 0, background: "var(--brand-grad)",
-    color: "var(--on-brand)", fontSize: 13, fontWeight: 700, cursor: "pointer",
-  },
-  band: { marginBottom: 16 },
-  bandHead: { display: "flex", alignItems: "center", gap: 8, margin: "16px 0 6px" },
-  bandChip: {
-    fontSize: 11, fontWeight: 800, letterSpacing: "0.6px", textTransform: "uppercase",
-    padding: "3px 10px", borderRadius: 999, border: "1px solid var(--border-strong)",
-    background: "var(--surface-soft)", color: "var(--muted)",
-  },
-  bandChipAward: {
-    fontSize: 11, fontWeight: 800, letterSpacing: "0.6px", textTransform: "uppercase",
-    padding: "3px 10px", borderRadius: 999, border: "1px solid transparent",
-    background: "var(--brand-grad)", color: "var(--on-brand)",
-  },
-  bandCount: { color: "var(--muted)", fontSize: 12, fontWeight: 600 },
-  boardList: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 },
-  boardRow: {
-    display: "grid", gridTemplateColumns: "38px 1fr auto 64px", alignItems: "center", gap: 10,
-    padding: "7px 10px", borderRadius: 9, border: "1px solid transparent",
-  },
-  boardRowTop: { background: "rgba(189,214,49,0.07)", border: "1px solid rgba(189,214,49,0.22)" },
-  boardRowYou: { background: "rgba(189,214,49,0.16)", border: "1px solid rgba(189,214,49,0.45)" },
-  rank: { color: "var(--muted)", fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
-  rankTop: { color: "var(--lime)" },
-  boardName: { fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, minWidth: 0 },
-  boardRecord: { color: "var(--muted)", fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" },
-  boardRp: {
-    textAlign: "right", fontSize: 15, fontWeight: 800,
-    color: "var(--brand-bright)", fontVariantNumeric: "tabular-nums",
-  },
-  youChip: {
-    fontStyle: "normal", fontSize: 10, fontWeight: 800, letterSpacing: "0.5px", textTransform: "uppercase",
-    background: "var(--lime)", color: "#10160a", padding: "1px 6px", borderRadius: 999,
-  },
-  emptyState: {
-    border: "1px dashed var(--border-strong)", borderRadius: 14, padding: 22,
-    display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center",
-  },
-};
+// Status-pill colour arrives as the `--dot` custom property.
+function dot(color: string): React.CSSProperties {
+  return { "--dot": color } as React.CSSProperties;
+}
