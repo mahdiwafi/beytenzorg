@@ -338,5 +338,6 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 
 1. **[open]** WhatsApp forward (§9.2): recipient/number, template copy, consent — resolved when credentials exist.
 2. **[open]** CX products that combine ratchet and bit (`RatchetBit`, e.g. `PegasusBlast ATr`) — needs its own slot before that bey can be declared (D49).
+3. **[open]** The admin's "record a bey's parts myself" form (R5.2) still offers only Blade + Ratchet + Bit, so an admin cannot hand-enter a CX bey even though the API accepts one (D49). The participant form and the API are the source of truth until this is extended.
 
 *Closed:* the leaderboard pool — **RP-calibrated players** only, no separate window (D24/D25/R9.3); the QR lifetime — need not be single-use (D39); the proof code's visibility gate — **deck submission**, not acceptance (D47); where a scan lands — **its own `/scan` page**, not the app (D48); the `is_rated` gate (D36); match history visibility — **login-only** (D40); the deck lock — **dropped** (D41); the Beyblade X catalog seed list — **scraped from the wiki's Takara Tomy lists** (R7.2/D49).
