@@ -15,6 +15,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
@@ -50,10 +51,11 @@ func main() {
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
 	regSvc := registration.NewService(st)
-	checkSvc := checkin.NewService(st)       // WhatsApp adapter stays mock (D8) until credentials exist
-	bracketSvc := bracket.NewService(st)     // Challonge v2.1 via CHALLONGE_API_KEY (Authorization-Type: v1); unset -> clear retryable error (R6.3)
-	standingsSvc := standings.NewService(st) // R9 leaderboard: season Rank Points + percentile bands
-	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc)
+	checkSvc := checkin.NewService(st)                                // WhatsApp adapter stays mock (D8) until credentials exist
+	bracketSvc := bracket.NewService(st)                              // Challonge v2.1 via CHALLONGE_API_KEY (Authorization-Type: v1); unset -> clear retryable error (R6.3)
+	standingsSvc := standings.NewService(st)                          // R9 leaderboard: season Rank Points + percentile bands
+	ratingSync := ratingsync.NewService(st, bracketSvc, standingsSvc) // R10 Challonge results -> RP
+	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingSync)
 
 	addr := ":" + port
 	log.Printf("beytenzorg api listening on %s", addr)

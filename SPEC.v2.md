@@ -138,7 +138,31 @@ the HTTP surface is `GET /api/leaderboard`.
 
 ---
 
-## 10. Decision log
+## 10. Requirements — Challonge result sync (`internal/ratingsync`)
+
+Challonge stays the bracket tool and the source of match results (D4); the sync
+is **admin-triggered**. The service reads the event's already-resolved match list
+(R6.6), links each participant back to an account through the registration the QR
+add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
+`standings.ApplyResult`. HTTP surface: `POST /api/admin/events/{id}/sync-ratings`.
+
+| # | Requirement |
+|---|---|
+| R10.1 | Sync an event's **finished** matches into the season's RP: for each match in state `complete` with two known sides and a decided winner, score it through the standings service under `(source "challonge", the Challonge match id)`. |
+| R10.2 | A participant is linked to an account **only** by the Challonge participant id on one of the event's registrations. A participant with no such registration is a **guest** (D34) — anchored at base RP, never tracked — and is reported to the admin; the tracked opponent still moves. |
+| R10.3 | The sync is **idempotent**, so re-running it after a bracket changes never rates a match twice. Matches that cannot move RP — a bye, a finished match with no decided winner, a guest-vs-guest pairing — are **skipped** and counted, never recorded. |
+| R10.4 | A run reports the bracket link, total and completed matches, newly applied, already rated, skipped, the distinct players whose RP moved, and the guest names. An event with **no bracket** is an empty summary, not an error. |
+
+**Acceptance criteria**
+
+- **AC-R10.1** — one finished match between two linked first-time players moves them to 1220/1180 and is readable afterwards with source `challonge` and the Challonge match id; a match still `open` is not counted as completed and moves nothing.
+- **AC-R10.2** — an unlinked participant appears in `guests`, gets no rating row, and the linked opponent still moves (losing to the guest drops them to 1180). Only the Challonge participant id links an account, so a participant added to the bracket by hand is a guest rather than a guess.
+- **AC-R10.3** — a second run of the same bracket reports `already_rated` with `applied = 0` and leaves the ratings at a single game's worth; byes, undecided matches and guest-vs-guest matches count toward `skipped` and create no row.
+- **AC-R10.4** — the route is admin-only (401 anonymous, 403 non-admin) and an unknown event is 404; an event with no bracket returns an empty summary with no error.
+
+---
+
+## 11. Decision log
 
 **Carried forward (still in force):** D1 (Next.js frontend), D2 (Go + Postgres), D4 (Challonge stays the bracket tool), D5 (event creation), D6 (photo-first check-in), D7 (accept = paid + verified in one action — split into separate flags by D26/D28), D8 (WhatsApp — deferred), D11 (Beyblade X parts model, unique username), D19 (Challonge v2.1 via `CHALLONGE_API_KEY`).
 
@@ -164,23 +188,25 @@ the HTTP surface is `GET /api/leaderboard`.
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 | D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
 | D35 | The unawarded third band is labelled **Participant** and carries `awarded: false`, so the leaderboard always renders as three sections. |
+| D37 | **Results sync is admin-triggered and idempotent, keyed on the Challonge match id.** A bracket participant links to an account only through the `ChallongeParticipantID` the QR add writes — there is no name matching, so a hand-added participant is a guest (D34) rather than a guess that could double-count a registered account. |
 | D36 | **Every event managed in the app is rated.** `is_rated` defaults to **true** and is no longer an admin choice — an unrated event is played in plain Challonge, where its matches never reach us, so the rating pipeline only ever sees rated events. The field and column stay (an unrated event is not worth a destructive migration), and no code enforces the flag: a guard that can never fail is worse than none. Test events go in a throwaway season instead. |
 
 ---
 
-## 11. Roadmap
+## 12. Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
 | **RP engine** | Pure Elo engine — curve, progressive K, floor, calibration, guests (R8) | **done** (`internal/rating`) |
 | **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) |
 | **Homepage** | The public homepage *is* the leaderboard — bands, top 10, own row highlighted; signing in is opt-in (D20) | **done** |
-| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | in progress |
+| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add | in progress |
+| **Results sync** | Challonge's finished matches → RP, admin-triggered + idempotent (R10) | **done** (`internal/ratingsync`) |
 | **Backlog** | Caste/guard & challenge matches, tournament summary, QRIS, AI part recognition, WhatsApp forward | later |
 
 ---
 
-## 12. Open questions
+## 13. Open questions
 
 1. Is **match history** public or login-only?
 2. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)

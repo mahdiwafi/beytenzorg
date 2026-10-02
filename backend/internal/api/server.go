@@ -14,6 +14,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
@@ -26,11 +27,12 @@ type Server struct {
 	checkSvc     *checkin.Service
 	bracketSvc   *bracket.Service
 	standingsSvc *standings.Service
+	ratingSync   *ratingsync.Service
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service) *Server {
-	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc, standingsSvc: standingsSvc}
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service, ratingSync *ratingsync.Service) *Server {
+	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync}
 }
 
 // Handler returns the root HTTP handler.
@@ -82,6 +84,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/events/{id}/sync-to-bracket", s.requireAdmin(s.handleSyncToBracket))
 	// R6.6 view-all-matches: every match on the event's bracket (both stages).
 	mux.HandleFunc("GET /api/events/{id}/matches", s.requireAuth(s.handleEventMatches))
+
+	// R10 fold the bracket's finished matches into season RP (admin-triggered,
+	// idempotent). Distinct from the push-direction sync-to-bracket above.
+	mux.HandleFunc("POST /api/admin/events/{id}/sync-ratings", s.requireAdmin(s.handleSyncRatings))
 
 	// R9 leaderboard (public homepage — no token; D20)
 	mux.HandleFunc("GET /api/leaderboard", s.handleLeaderboard)

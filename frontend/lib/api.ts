@@ -366,6 +366,27 @@ export function adminSyncToBracket(token: string, eventId: string) {
   });
 }
 
+// R10 — fold the bracket's FINISHED matches into the season's Rank Points.
+// Admin-triggered and idempotent: pressing it again after the bracket changes
+// only applies what is new (a match already recorded is never counted twice).
+export type RatingSyncResult = {
+  bracket_url: string;
+  matches: number; // every match on the bracket
+  completed: number; // of those, finished
+  applied: number; // newly folded into RP
+  already_rated: number; // finished but recorded by an earlier sync
+  skipped: number; // finished but unratable: bye, no winner, or guest v guest
+  players: number; // distinct accounts whose RP moved
+  guests: string[]; // participants with no account — rated at the anchor (D34)
+  message: string;
+};
+
+export function adminSyncRatings(token: string, eventId: string) {
+  return request<RatingSyncResult>(`/api/admin/events/${eventId}/sync-ratings`, token, {
+    method: "POST",
+  });
+}
+
 // R6.6 — "view all matches" for an event's bracket. The backend pulls EVERY
 // match (both the group stage and the double-elimination top cut) from
 // Challonge, paging until the list is exhausted, and resolves each side to a

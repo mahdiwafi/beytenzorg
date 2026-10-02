@@ -292,6 +292,14 @@ func (s *Service) ensureTournament(ctx context.Context, ev domain.Event) (Tourna
 	return tour, nil
 }
 
+// The match state and winner labels as they appear on a MatchRow. Exported so a
+// consumer of the read-model (the RP sync, R10) does not retype the literals.
+const (
+	MatchComplete = "complete"
+	WinnerPlayer1 = "player1"
+	WinnerPlayer2 = "player2"
+)
+
 // MatchPlayer is one side of a listed match (R6.6).
 type MatchPlayer struct {
 	ID   string `json:"id"`
@@ -300,7 +308,8 @@ type MatchPlayer struct {
 
 // MatchRow is one match as shown by "view all matches". Stage is "group"
 // (round-robin group stage) or "bracket" (double-elimination top cut). Winner
-// is "player1", "player2", "draw", or "" when not decided.
+// is WinnerPlayer1 or WinnerPlayer2, or "" when the match has no decided winner
+// (still open, or a bye's missing side).
 type MatchRow struct {
 	ID         string       `json:"id"`
 	Stage      string       `json:"stage"`
@@ -422,14 +431,14 @@ func winnerLabel(m Match, p1, p2 *MatchPlayer) string {
 	}
 	w := *m.WinnerID
 	if p1 != nil && idStr(m.Player1ID) == idStr(&w) {
-		return "player1"
+		return WinnerPlayer1
 	}
 	if p2 != nil && idStr(m.Player2ID) == idStr(&w) {
-		return "player2"
+		return WinnerPlayer2
 	}
 	// Only one side known (e.g. a bye) — the sole player is the winner.
 	if p1 != nil && p2 == nil && idStr(m.Player1ID) == idStr(&w) {
-		return "player1"
+		return WinnerPlayer1
 	}
 	return ""
 }

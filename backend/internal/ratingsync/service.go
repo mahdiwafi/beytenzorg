@@ -1,0 +1,172 @@
+// Package ratingsync folds an event's finished Challonge matches into the
+// season's Rank Points (SPEC v2 R10). Challonge stays the bracket tool and the
+// source of match results; this is the one place those results cross into RP.
+//
+// The sync is admin-triggered and idempotent: each Challonge match is recorded
+// under (source "challonge", its match id), so re-running the sync after a
+// partial bracket never double-counts a game (R9.2).
+package ratingsync
+
+import (
+	"context"
+	"fmt"
+	"sort"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
+)
+
+// sourceChallonge tags every match this package records. Together with the
+// Challonge match id it is the idempotency key (R9.2).
+const sourceChallonge = "challonge"
+
+// BracketReader is the slice of the bracket service the sync consumes: the
+// event's matches already resolved to participant ids and names (R6.6).
+type BracketReader interface {
+	ListEventMatches(ctx context.Context, eventID string) (domain.Event, bracket.EventMatchesView, error)
+}
+
+// Rater is the slice of the standings service the sync consumes.
+type Rater interface {
+	ApplyResult(ctx context.Context, in standings.ApplyInput) (domain.MatchResult, bool, error)
+}
+
+// Service syncs bracket results into season RP.
+type Service struct {
+	st    store.Store
+	src   BracketReader
+	rater Rater
+	logf  func(string, ...any)
+}
+
+// NewService wires a sync Service.
+func NewService(st store.Store, src BracketReader, rater Rater) *Service {
+	return &Service{st: st, src: src, rater: rater, logf: func(string, ...any) {}}
+}
+
+// Stats is the admin-facing summary of one sync run.
+type Stats struct {
+	BracketURL string `json:"bracket_url"`
+	// Matches is every match on the bracket; Completed is how many are finished.
+	Matches   int `json:"matches"`
+	Completed int `json:"completed"`
+	// Applied counts matches newly folded into RP; AlreadyRated counts completed
+	// matches a previous run had already recorded (a re-run is a no-op).
+	Applied      int `json:"applied"`
+	AlreadyRated int `json:"already_rated"`
+	// Skipped counts completed matches that cannot move RP: a bye (one side
+	// empty), a match with no decided winner, or a guest-vs-guest pairing.
+	Skipped int `json:"skipped"`
+	// Players is the number of distinct accounts whose RP this bracket moved.
+	Players int `json:"players"`
+	// Guests are the Challonge participants resolved to no account (D34) — they
+	// are rated at the anchor and never tracked. Reported so the admin can see
+	// who was not counted.
+	Guests []string `json:"guests"`
+}
+
+// SyncEventResults reads the event's bracket and applies every finished match to
+// the season's Rank Points, returning a summary. An event with no bracket yet
+// yields an empty summary and no error. Challonge failures surface wrapped as
+// domain.ErrChallonge (502) by the bracket service.
+func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, error) {
+	var stats Stats
+	ev, view, err := s.src.ListEventMatches(ctx, eventID)
+	if err != nil {
+		return stats, err
+	}
+	stats.BracketURL = view.BracketURL
+
+	regs, err := s.st.ListRegistrationsByEvent(ctx, eventID)
+	if err != nil {
+		return stats, err
+	}
+	// A registration's Challonge participant id is the only authoritative link
+	// from a bracket entry to an account — it is written when the admin scans the
+	// player's QR (R6). Anyone else on the bracket (added by hand) is a guest
+	// (D34), so there is no name matching to get wrong.
+	account := map[string]string{}
+	for _, r := range regs {
+		if r.ChallongeParticipantID != "" && r.UserID != "" {
+			account[r.ChallongeParticipantID] = r.UserID
+		}
+	}
+
+	guests := map[string]struct{}{}
+	players := map[string]struct{}{}
+	stats.Matches = len(view.Matches)
+	for _, m := range view.Matches {
+		if m.State != bracket.MatchComplete {
+			continue
+		}
+		stats.Completed++
+		// A bye has a single side; a finished match with no winner is unusable.
+		if m.Player1 == nil || m.Player2 == nil {
+			stats.Skipped++
+			continue
+		}
+		if m.Winner != bracket.WinnerPlayer1 && m.Winner != bracket.WinnerPlayer2 {
+			stats.Skipped++
+			continue
+		}
+		a := resolve(m.Player1, account, guests)
+		b := resolve(m.Player2, account, guests)
+		if a.UserID == "" && b.UserID == "" {
+			stats.Skipped++ // two guests: nobody's RP could move
+			continue
+		}
+		scoreA := rating.ScoreLoss
+		if m.Winner == bracket.WinnerPlayer1 {
+			scoreA = rating.ScoreWin
+		}
+		_, applied, err := s.rater.ApplyResult(ctx, standings.ApplyInput{
+			SeasonID: ev.SeasonID, EventID: ev.ID,
+			Source: sourceChallonge, ExternalID: m.ID,
+			A: a, B: b, ScoreA: scoreA,
+		})
+		if err != nil {
+			return stats, fmt.Errorf("recording match %s: %w", m.ID, err)
+		}
+		// Count the accounts this bracket touched, on a re-run too.
+		for _, uid := range []string{a.UserID, b.UserID} {
+			if uid != "" {
+				players[uid] = struct{}{}
+			}
+		}
+		if applied {
+			stats.Applied++
+		} else {
+			stats.AlreadyRated++
+		}
+	}
+	stats.Players = len(players)
+	stats.Guests = sortedKeys(guests)
+	return stats, nil
+}
+
+// resolve maps a bracket side to an account, or marks it a guest (D34).
+func resolve(p *bracket.MatchPlayer, account map[string]string, guests map[string]struct{}) domain.MatchSide {
+	ms := domain.MatchSide{Name: p.Name}
+	uid, ok := account[p.ID]
+	if !ok {
+		guests[p.Name] = struct{}{}
+		return ms
+	}
+	ms.UserID = uid
+	return ms
+}
+
+func sortedKeys(m map[string]struct{}) []string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

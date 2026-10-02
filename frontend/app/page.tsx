@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { AdminReview, ParticipantBeyCard } from "@/components/bey";
 import {
+  adminSyncRatings,
   adminSyncToBracket,
   ApiAuthError,
   createEvent,
@@ -760,7 +761,23 @@ function AdminPanel(props: {
 }) {
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
+  const [ratingMsg, setRatingMsg] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [viewingMatchesId, setViewingMatchesId] = useState<string | null>(null);
+
+  // R10: fold the bracket's finished matches into the season's Rank Points.
+  // Idempotent, so the button doubles as the "did everything land?" repair.
+  async function syncRatings(evId: string) {
+    setSyncing(evId);
+    setRatingMsg(null);
+    try {
+      const res = await adminSyncRatings(props.token, evId);
+      setRatingMsg({ id: evId, text: res.message, ok: true });
+    } catch (ex) {
+      setRatingMsg({ id: evId, text: ex instanceof Error ? ex.message : "Rating sync failed", ok: false });
+    } finally {
+      setSyncing(null);
+    }
+  }
 
   // Event-card Challonge action: create the event's two-stage bracket (groups →
   // double elim) when it has none yet, then add every CONFIRMED participant to
@@ -829,9 +846,20 @@ function AdminPanel(props: {
                 onClick={() => syncBracket(ev.id)}>
                 {syncing === ev.id ? "Syncing…" : "Create bracket + add confirmed"}
               </button>
+              {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+                <button style={styles.miniBtn}
+                  title="Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again."
+                  disabled={syncing === ev.id}
+                  onClick={() => syncRatings(ev.id)}>
+                  {syncing === ev.id ? "Syncing…" : "Sync results → RP"}
+                </button>
+              )}
             </div>
             {syncMsg?.id === ev.id && (
               <p style={syncMsg.ok ? styles.notice : styles.error}>{syncMsg.text}</p>
+            )}
+            {ratingMsg?.id === ev.id && (
+              <p style={ratingMsg.ok ? styles.notice : styles.error}>{ratingMsg.text}</p>
             )}
           </article>
         ))}
