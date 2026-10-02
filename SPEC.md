@@ -59,13 +59,17 @@ considered and dropped (D38).
 1. **Admin opens registration** for the day's event.
 2. **Participant one-click registers** (account required).
 3. **Participant sets the deck** — exactly `deck_size` beys (parts) **and** uploads **one photo of the whole deck**. Submitting the deck is what puts the desk QR on their card.
-4. **The participant shows the QR**, the **admin scans it** → that registration opens in the review queue with its deck photo and declared parts (D39). Working the queue and typing the code still work; the scan just skips the search.
+4. **The participant shows the QR**, the **admin scans it** → the **desk page** opens on that registration with its deck photo and declared parts (D39/D48). Working the queue and typing the code still work; the scan just skips the search.
 5. **At the desk** the admin checks the physical beys against the photo and collects payment (cash or transfer — recorded by hand; there is no payment integration, D28).
 6. If both are fine, the admin **accepts** in the web — one action that records *paid* + *deck verified* — and **adds them to the Challonge bracket**.
 
 Rules:
 - The QR is available from **deck submission** (`submitted`), so the desk check uses
   it; it does not wait for the admin to accept (D47).
+- A scan opens a **page of its own** (`/scan?code=…`), not the app with the review
+  panel below the admin sections: at the desk the registration is the only thing
+  that matters, and on a phone nothing should sit between the admin and the player
+  (D48). On a narrow screen the registration renders *before* the queue.
 - No payment integration: *mark paid* is a manual admin button.
 - A deck stays editable until the bracket starts; the "deck lock" (D27) was
   dropped before it was built — see the decision log.
@@ -146,7 +150,7 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R5.2 Admin actions: **confirm** (paid + verified), **request retake** (→ `submitted` + note), **record/correct a bey's parts** and **capture the deck photo** themselves, then confirm.
 - R5.3 Confirmation requires the **full deck** (`deck_size` beys' parts declared/verified) **and a deck photo present** (D18) — a 3G event cannot be confirmed with 1–2 beys.
 - R5.4 On confirm, forward the single deck photo to the configured WhatsApp record (mock in dev/test; deferred in production — D31).
-- R5.5 The admin resolves a participant's **proof code** — scanned from their QR or typed — straight to that registration, instead of matching a username by eye in the queue (D39). This is how the desk check starts: the code is on the participant's card from deck submission (D47).
+- R5.5 The admin resolves a participant's **proof code** — scanned from their QR or typed — straight to that registration, instead of matching a username by eye in the queue (D39). This is how the desk check starts: the code is on the participant's card from deck submission (D47), and a scan opens the **desk page** (`/scan?code=…`) with the registration and nothing above it (D48).
 - **AC-R5.1** Given a registration in `submitted` with a full deck + deck photo, when admin confirms, then status → `confirmed` (its proof code is already visible from submission — D47).
 - **AC-R5.2** Given a registration with no deck photo — or no beys at all — when admin attempts confirm, then API returns `422` and status is unchanged.
 - **AC-R5.3** Given admin "request retake", then status reverts to `submitted` with the admin's note attached (asking for a clearer deck photo).
@@ -262,7 +266,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 ```
 
 - Go: REST + JWT (Google OAuth + email/password), domain services (auth, events, registration, check-in, Challonge client, rating engine, standings, ratingsync), Postgres (with an in-memory store for tests).
-- Next.js: auth, events, profile/proof, admin flows, leaderboards.
+- Next.js: auth, events, profile/proof, admin flows, leaderboards, and the desk-scan page (`/scan`).
 - Deploy: Vercel (frontend) + Northflank (Go API) + Neon (Postgres). Both auto-deploy on push to `main`.
 
 ---
@@ -295,7 +299,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 | D36 | **Every event managed in the app is rated.** `is_rated` defaults to **true** and is no longer an admin choice. The field and column stay; no code enforces the flag. Test events go in a throwaway season instead. |
 | D37 | **Results sync is admin-triggered and idempotent, keyed on the Challonge match id.** A bracket participant links to an account only through the `ChallongeParticipantID` the QR add writes — there is no name matching, so a hand-added participant is a guest (D34) rather than a guess that could double-count a registered account. |
 | D38 | **An existing admin grants the admin role in-app** (`GET /api/admin/users`, `PATCH /api/admin/users/{id}`), replacing the `ADMIN_EMAILS` allowlist this spec used to propose. Two guards: the **last admin cannot be demoted**, and the role is only re-read from the token, so a promoted user signs in again. |
-| D39 | **The desk QR is a link, not a scanner.** The participant's QR encodes `…/?scan=<proof code>`; the admin's own camera app opens it and the app resolves the code to that registration in the review queue (R5.5). No camera library, no permission prompt, no in-app scanner — and the proof code stays a readable identifier, because the admin can still type it or work the queue by hand. The code is not a secret for the same reason: the only action it leads to is admin-gated and already idempotent. |
+| D39 | **The desk QR is a link, not a scanner.** The participant's QR encodes `…/scan?code=<proof code>`; the admin's own camera app opens it and the desk page resolves the code to that registration (R5.5/D48). No camera library, no permission prompt, no in-app scanner — and the proof code stays a readable identifier, because the admin can still type it or work the queue by hand. The code is not a secret for the same reason: the only action it leads to is admin-gated and already idempotent. |
 | D40 | **Match history is login-only.** `GET /api/events/{id}/matches` requires an account (R6.6); the *results* are public, the endpoint is not. |
 | D41 | **The deck lock (D27) is dropped.** A deck stays editable until the bracket starts; no re-scan flag and no photo-only window is built. The complexity was never justified at this scale — the admin sees each deck at the desk anyway. |
 | D42 | **Brand = the club's own brand sheet.** Palette black `#000000`, lime `#bdd631`, green `#8ac541`, white `#ffffff`; the circular BTZ badge is the logo and app icon. Lives in `frontend/app/globals.css` tokens + `frontend/public/btz-badge*.png`. |
@@ -303,6 +307,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 | D45 | **The UI is a class-based design system, not inline styles.** Colour, shape, depth and motion live in `frontend/app/globals.css` as tokens + component classes; components carry layout inline only. Inline styles cannot express `:hover`, `:focus-visible`, transitions or keyframes — which is what made the first pass read as stiff — so every interactive state is now CSS. The two duplicated style maps (`styles` in `page.tsx`, `s` in `bey.tsx`) are gone, the dead `page.module.css` boilerplate is deleted, and the stale indigo focus/selection rings are re-themed to lime. |
 | D46 | **The desk scan is optimised for latency, not just correctness.** Opening a scanned registration used to cost up to **15 sequential Postgres round trips**: the proof lookup returned a row that `AdminDetail` then re-fetched, and part names cost one `GetPart` **per part** (nine for a 3G deck). Now the proof lookup hands its row straight to the detail builder, the four side loads (event, beys, deck photo, catalog) run **concurrently**, and names come from **one** catalog read indexed by id — two waves instead of fifteen. On the client the lookup is kicked off by an inline script in `app/layout.tsx` while the HTML is still parsing, so the request overlaps the bundle download and hydration instead of following them, and `components/bey.tsx` (which carries the QR renderer) is split out of the first-load bundle. The scan state is read via `useSyncExternalStore` so the hydration render matches the server instead of mismatching and forcing a client re-render. |
 | D47 | **The proof code is surfaced from deck submission, not from acceptance.** The desk flow needed the QR *before* the admin accepts — the scan is how the admin pulls up the deck photo and declared parts to check them and to take payment — but the code was gated on `confirmed`, so at the one moment it was needed there was nothing to scan and the admin had to hunt the username in the queue. The gate is now the deck, not the acceptance: `registered` and `cancelled` hide the code, `submitted`/`confirmed`/`added_to_bracket` show it. Nothing about D39 changes — the code is still not a secret, because the only action behind it is admin-gated and idempotent. |
+| D48 | **A scan opens a page of its own: `/scan?code=…`, not the app.** Opening the scanned registration inside the home page put it under the Admin tab's season/event panel, so the admin had to scroll to reach the person standing in front of them — and on a phone the review grid stacked the *queue* above the registration, so the scroll was still there even after opening it. The desk page carries only the review, and below 880px the registration renders **before** the queue (`order: -1`). Signed out, it hands off to the home page's sign-in screen and then forwards the code straight back, so the admin never rescans; the older `?scan=` form still works and is forwarded too. The layout's inline prefetch now keys off either form, so the lookup still overlaps the bundle download. |
 
 ---
 
@@ -324,4 +329,4 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 1. **[open]** WhatsApp forward (§9.2): recipient/number, template copy, consent — resolved when credentials exist.
 2. **[open]** Beyblade X catalog seed list — start from the current X legal/standard list and extend.
 
-*Closed:* the leaderboard pool — **RP-calibrated players** only, no separate window (D24/D25/R9.3); the QR lifetime — need not be single-use (D39); the proof code's visibility gate — **deck submission**, not acceptance (D47); the `is_rated` gate (D36); match history visibility — **login-only** (D40); the deck lock — **dropped** (D41).
+*Closed:* the leaderboard pool — **RP-calibrated players** only, no separate window (D24/D25/R9.3); the QR lifetime — need not be single-use (D39); the proof code's visibility gate — **deck submission**, not acceptance (D47); where a scan lands — **its own `/scan` page**, not the app (D48); the `is_rated` gate (D36); match history visibility — **login-only** (D40); the deck lock — **dropped** (D41).

@@ -273,7 +273,7 @@ export function ParticipantBeyCard({
           {origin && (
             <div className="qr-wrap">
               <div className="qr-box">
-                <QRCodeSVG value={`${origin}/?scan=${reg.proof_code}`} size={128} level="M" />
+                <QRCodeSVG value={`${origin}/scan?code=${reg.proof_code}`} size={128} level="M" />
               </div>
               <p className="muted">
                 {canEdit && !deckReady
@@ -395,6 +395,7 @@ export function AdminReview({
   eventId,
   initialRegistrationId,
   initialDetail,
+  closeLabel = "Close review",
   onClose,
 }: {
   token: string;
@@ -404,6 +405,7 @@ export function AdminReview({
   // The desk-lookup response, if there was one: rendered immediately so the
   // admin does not wait on the queue + detail fetches to see the player.
   initialDetail?: AdminRegDetail;
+  closeLabel?: string;
   onClose: () => void;
 }) {
   const [queue, setQueue] = useState<AdminQueue | null>(null);
@@ -539,7 +541,7 @@ export function AdminReview({
           {ev ? <span className="muted" style={{ fontWeight: 400 }}> ({gFormat(ev.deck_size)})</span> : null}
         </h2>
         <button className="btn btn--ghost btn--sm" onClick={() => { onClose(); }}>
-          Close review
+          {closeLabel}
         </button>
       </div>
       <button className="btn btn--ghost btn--sm" style={{ marginTop: 8 }} onClick={refreshQueue}>Refresh queue</button>
@@ -568,7 +570,7 @@ export function AdminReview({
         </div>
 
         {detail && (
-          <div className="card">
+          <div className="card review-detail">
             <div className="between">
               <div>
                 <h3 className="h3" style={{ margin: 0 }}>{detail.username}</h3>

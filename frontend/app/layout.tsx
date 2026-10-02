@@ -21,16 +21,19 @@ export const viewport: Viewport = {
   themeColor: "#000000",
 };
 
-// Desk-scan prefetch (R5.5). Scanning a participant's QR opens this app with
-// ?scan=<code>, and normally the lookup cannot start until the JS bundle has
-// downloaded AND React has hydrated — on a venue phone that gap is most of the
-// wait. This tiny script runs while the HTML is still parsing, so the request
-// is already in flight by the time the app mounts; app/page.tsx picks up
-// window.__btzScan instead of firing its own. It is defensive on purpose: any
-// failure here just means the app does the fetch itself, exactly as before.
+// Desk-scan prefetch (R5.5). Scanning a participant's QR opens the desk page
+// (/scan?code=…, D48), and normally the lookup cannot start until the JS bundle
+// has downloaded AND React has hydrated — on a venue phone that gap is most of
+// the wait. This tiny script runs while the HTML is still parsing, so the
+// request is already in flight by the time the page mounts; app/scan/page.tsx
+// picks up window.__btzScan instead of firing its own. The legacy `?scan=` form
+// (an older QR, or the signed-out hand-off from /scan) is prefetched too, so the
+// request survives the client-side redirect to /scan. It is defensive on
+// purpose: any failure here just means the page does the fetch itself.
 const SCAN_PREFETCH = `(function () {
   try {
-    var code = (new URLSearchParams(window.location.search).get("scan") || "").trim().toUpperCase();
+    var q = new URLSearchParams(window.location.search);
+    var code = (q.get("code") || q.get("scan") || "").trim().toUpperCase();
     if (!code) return;
     var tok = window.localStorage.getItem("beytenzorg_token") || "";
     if (!tok) return;
@@ -44,7 +47,7 @@ const SCAN_PREFETCH = `(function () {
     });
     window.__btzScan = { code: code, promise: promise };
   } catch (e) {
-    /* no prefetch — the app will do the lookup itself */
+    /* no prefetch — the page will do the lookup itself */
   }
 })();`;
 

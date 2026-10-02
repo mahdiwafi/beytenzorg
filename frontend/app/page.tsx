@@ -1,11 +1,10 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import {
-  AdminRegDetail,
   AdminUser,
-  adminRegistrationByProof,
   adminResetPassword,
   adminSyncRatings,
   adminSyncToBracket,
@@ -37,6 +36,7 @@ import {
   updateEvent,
   User,
 } from "@/lib/api";
+import { readStoredToken, scanCodeFromURL, useBrowserValue } from "@/lib/scan";
 
 type Mode = "register" | "login";
 // The leaderboard is the public homepage (D20); the rest need an account.
@@ -82,54 +82,12 @@ function fmtDateTime(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-// The code in ?scan=…, put there by scanning a participant's QR at the desk
-// (R5.5). Browser-only, so it is read through useBrowserValue below.
-function scanCodeFromURL(): string {
-  if (typeof window === "undefined") return "";
-  return (new URLSearchParams(window.location.search).get("scan") ?? "").trim().toUpperCase();
-}
-
-function readStoredToken(): string {
-  if (typeof window === "undefined") return "";
-  return localStorage.getItem("beytenzorg_token") ?? "";
-}
-
-// Read a browser-only value without breaking hydration: the server snapshot is
-// always "", and React swaps in the real value after hydrating. The subscribe
-// fn is a no-op — these values do not change during a session.
-function useBrowserValue(read: () => string): string {
-  return useSyncExternalStore(
-    () => () => {},
-    read,
-    () => "",
-  );
-}
-
-// How long the desk scan waits before giving up. The lookup itself is a couple
-// of hundred ms when warm, so anything near this is a dead venue connection:
-// better a clear message than an "Opening…" spinner that never ends.
-const SCAN_TIMEOUT_MS = 25000;
-
-// The prefetch app/layout.tsx started while the HTML was parsing (see
-// SCAN_PREFETCH there). Consumed once, and only for the code it was made for.
-type ScanPrefetch = { code: string; promise: Promise<{ registration: AdminRegDetail }> };
-
-function takeScanPrefetch(code: string): Promise<{ registration: AdminRegDetail }> | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as { __btzScan?: ScanPrefetch };
-  if (w.__btzScan && w.__btzScan.code === code) {
-    const promise = w.__btzScan.promise;
-    w.__btzScan = undefined;
-    return promise;
-  }
-  return null;
-}
-
 function fmtPrice(n: number) {
   return "Rp " + n.toLocaleString("id-ID");
 }
 
 export default function Home() {
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>("register");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -151,28 +109,24 @@ export default function Home() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [busy, setBusy] = useState(false);
   const [reviewEventId, setReviewEventId] = useState<string | null>(null);
-  // Browser-only values (the ?scan= code, the stored token), read through
+  // The QR points at /scan (D48), so this page only ever sees a scan from a
+  // legacy `?scan=` link or from /scan's signed-out hand-off. Either way the
+  // session is all that is missing, so sign in here and forward the code
+  // straight back — the admin never has to rescan.
+  //
+  // The code and the stored token are browser-only, read through
   // useSyncExternalStore so the hydration render uses the server snapshot ("")
-  // and matches the server HTML. useState(readFn) would instead mismatch and
-  // make React throw away and re-render the tree.
-  const scanCode = useBrowserValue(scanCodeFromURL);
+  // and matches the server HTML. That store never notifies, so `storedToken` is
+  // a snapshot from hydration and stays "" for a session started here — which is
+  // why `token`, set the moment a sign-in succeeds, is OR'd in.
+  const scanCode = useBrowserValue(() => scanCodeFromURL("scan"));
   const storedToken = useBrowserValue(readStoredToken);
-  const [scanRegId, setScanRegId] = useState<string | null>(null);
-  // The scanned registration, straight from the desk-lookup response, so the
-  // admin panel can render it without waiting for the queue + detail round trips.
-  const [scanDetail, setScanDetail] = useState<AdminRegDetail | null>(null);
-  const [scanDone, setScanDone] = useState(false);
-  const scanKey = useRef("");
-  // True from mount until real unmount. Ref-lifetime, not effect-lifetime: the
-  // scan effect re-runs when the token arrives, and that must not cancel a
-  // lookup that is already in flight (see the effect below).
-  const mounted = useRef(true);
+  const session = token || storedToken;
+
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+    if (!scanCode || !session) return;
+    router.replace(`/scan?code=${encodeURIComponent(scanCode)}`);
+  }, [scanCode, session, router]);
 
   useEffect(() => {
     const t = localStorage.getItem("beytenzorg_token");
@@ -208,58 +162,6 @@ export default function Home() {
       alive = false;
     };
   }, [token]);
-
-  // A scanned QR opens that participant's registration for the admin (R5.5):
-  // no scrolling the queue to match a username by eye.
-  useEffect(() => {
-    if (!scanCode) return;
-    // Read the token from storage rather than the `token` state so the lookup
-    // can start before /api/auth/me answers — that call used to gate it.
-    const tok = typeof window === "undefined" ? "" : (localStorage.getItem("beytenzorg_token") ?? "");
-    const key = tok + "|" + scanCode;
-    if (!tok || scanKey.current === key) return; // no session yet, or already started
-    scanKey.current = key;
-
-    // The layout's inline script may already have this request in flight
-    // (started while the bundle was still downloading); use it if so.
-    const prefetched = takeScanPrefetch(scanCode);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    // No per-run "alive" flag here. `token` is a dependency, so this effect
-    // re-runs when /api/auth/me lands; a per-run flag would then discard the
-    // in-flight result while scanKey.current blocks a retry, leaving the desk
-    // scan stuck on "Opening…" forever. Only a real unmount cancels now, and a
-    // timeout turns a dead connection into a message instead of a hang.
-    Promise.race([
-      prefetched ?? adminRegistrationByProof(tok, scanCode),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("timeout")), SCAN_TIMEOUT_MS);
-      }),
-    ])
-      .then((res) => {
-        if (!mounted.current) return;
-        setScanDetail(res.registration);
-        setScanRegId(res.registration.id);
-        setReviewEventId(res.registration.event_id);
-        setTab("admin");
-        setScanDone(true);
-        // Drop the code from the URL: a refresh should not re-open it.
-        window.history.replaceState(null, "", window.location.pathname);
-      })
-      .catch((err) => {
-        if (!mounted.current) return;
-        setScanDone(true);
-        const msg = err instanceof Error ? err.message : "";
-        setNotice(
-          msg === "not found"
-            ? `No registration matches code ${scanCode}.`
-            : msg === "timeout"
-              ? "The desk lookup timed out — check the connection and scan again."
-              : "Could not open the scanned code.",
-        );
-      })
-      .finally(() => clearTimeout(timer));
-  }, [scanCode, token]);
 
   // The leaderboard is public: it loads with no session at all, so a signed-out
   // visitor gets the standings rather than a login wall (D20).
@@ -421,15 +323,9 @@ export default function Home() {
         )}
 
         {notice && <p className="alert alert--ok">{notice}</p>}
-        {scanCode && !scanDone && (token || storedToken) && (
-          <p className="alert alert--info">Opening scanned registration…</p>
-        )}
-        {scanCode && !scanDone && !(token || storedToken) && (
-          <p className="alert alert--info">Scanned code {scanCode} — sign in as an admin to open it.</p>
-        )}
-        {scanCode && account && account.role !== "admin" && (
-          <p className="alert alert--err">
-            Code {scanCode} is a desk scan — it needs an admin account to open.
+        {scanCode && !storedToken && (
+          <p className="alert alert--info">
+            Scanned code {scanCode} — sign in as an admin and it opens straight away.
           </p>
         )}
 
@@ -474,8 +370,6 @@ export default function Home() {
               <AdminReview
                 token={token!}
                 eventId={reviewEventId}
-                initialRegistrationId={scanRegId ?? undefined}
-                initialDetail={scanDetail ?? undefined}
                 onClose={() => setReviewEventId(null)}
               />
             )}

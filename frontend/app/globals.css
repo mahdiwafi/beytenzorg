@@ -150,6 +150,11 @@ select {
   padding: 0 16px 72px;
 }
 
+/* The desk page has no topbar, so the panel needs its own breathing room. */
+.app--desk {
+  padding-top: 18px;
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -1054,6 +1059,15 @@ input[type="datetime-local"].input {
   .review-grid {
     grid-template-columns: 320px 1fr;
     align-items: start;
+  }
+}
+
+@media (max-width: 879px) {
+  /* One column on a phone, and the scanned/selected registration comes first:
+     the desk is a phone, and the admin must never scroll past the queue to see
+     the player standing in front of them (D48). */
+  .review-detail {
+    order: -1;
   }
 }
 
