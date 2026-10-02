@@ -39,11 +39,11 @@ export const REG_STATUS_LABEL: Record<string, string> = {
 };
 
 const REG_STATUS_COLOR: Record<string, string> = {
-  registered: "#64748b",
-  submitted: "#f59e0b",
-  confirmed: "#10b981",
-  added_to_bracket: "#5b6cff",
-  cancelled: "#f43f5e",
+  registered: "#6b7060",
+  submitted: "#ffb020",
+  confirmed: "#8ac541",
+  added_to_bracket: "#bdd631",
+  cancelled: "#ff4d5e",
 };
 
 function editable(s: string) {
@@ -59,7 +59,7 @@ export function StatusPill({ status }: { status: string }) {
         padding: "2px 8px",
         borderRadius: 999,
         whiteSpace: "nowrap",
-        background: REG_STATUS_COLOR[status] ?? "#64748b",
+        background: REG_STATUS_COLOR[status] ?? "#6b7060",
       }}
     >
       {REG_STATUS_LABEL[status] ?? status}
@@ -385,17 +385,23 @@ export function AdminReview({
   token,
   eventId,
   initialRegistrationId,
+  initialDetail,
   onClose,
 }: {
   token: string;
   eventId: string;
   // R5.5 — a scanned QR opens that registration straight away.
   initialRegistrationId?: string;
+  // The desk-lookup response, if there was one: rendered immediately so the
+  // admin does not wait on the queue + detail fetches to see the player.
+  initialDetail?: AdminRegDetail;
   onClose: () => void;
 }) {
   const [queue, setQueue] = useState<AdminQueue | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<AdminRegDetail | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialDetail?.id ?? initialRegistrationId ?? null,
+  );
+  const [detail, setDetail] = useState<AdminRegDetail | null>(initialDetail ?? null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
@@ -495,6 +501,9 @@ export function AdminReview({
         if (focus) {
           setSelectedId(focus);
           setNote("");
+          // The scan already handed us this registration's full detail, so only
+          // fetch it when we do not have it (e.g. opening the panel by hand).
+          if (initialDetail?.id === focus) return;
           return adminRegistration(token, focus).then((res) => {
             if (alive) setDetail(res.registration);
           });
@@ -507,7 +516,7 @@ export function AdminReview({
     return () => {
       alive = false;
     };
-  }, [eventId, token, initialRegistrationId]);
+  }, [eventId, token, initialRegistrationId, initialDetail]);
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
@@ -853,11 +862,11 @@ const s: Record<string, React.CSSProperties> = {
   empty: { color: "var(--muted)", fontSize: 14 },
   link: { color: "var(--brand)", fontSize: 13, fontWeight: 600 },
   bracketBox: {
-    border: "1px solid rgba(110,122,255,0.35)",
+    border: "1px solid rgba(189,214,49,0.32)",
     borderRadius: 10,
     padding: 10,
     marginTop: 8,
-    background: "rgba(110,122,255,0.09)",
+    background: "rgba(189,214,49,0.07)",
     display: "flex",
     flexDirection: "column",
     gap: 6,

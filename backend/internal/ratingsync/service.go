@@ -1,5 +1,5 @@
 // Package ratingsync folds an event's finished Challonge matches into the
-// season's Rank Points (SPEC v2 R10). Challonge stays the bracket tool and the
+// season's Rank Points (SPEC R10). Challonge stays the bracket tool and the
 // source of match results; this is the one place those results cross into RP.
 //
 // The sync is admin-triggered and idempotent: each Challonge match is recorded

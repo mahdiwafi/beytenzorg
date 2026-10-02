@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { AdminReview, ParticipantBeyCard } from "@/components/bey";
 import {
+  AdminRegDetail,
   AdminUser,
   adminRegistrationByProof,
   adminSyncRatings,
@@ -51,15 +52,15 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
-  draft: "#475569",
-  open: "#10b981",
-  closed: "#5b6cff",
-  completed: "#a78bfa",
-  registered: "#64748b",
-  submitted: "#f59e0b",
-  confirmed: "#10b981",
-  added_to_bracket: "#5b6cff",
-  cancelled: "#f43f5e",
+  draft: "#5c614c",
+  open: "#8ac541",
+  closed: "#bdd631",
+  completed: "#d8ea6e",
+  registered: "#6b7060",
+  submitted: "#ffb020",
+  confirmed: "#8ac541",
+  added_to_bracket: "#bdd631",
+  cancelled: "#ff4d5e",
 };
 
 function fmtDateTime(iso: string) {
@@ -102,6 +103,16 @@ export default function Home() {
   const [reviewEventId, setReviewEventId] = useState<string | null>(null);
   const [scanCode] = useState(scanCodeFromURL);
   const [scanRegId, setScanRegId] = useState<string | null>(null);
+  // The scanned registration, straight from the desk-lookup response, so the
+  // admin panel can render it without waiting for the queue + detail round trips.
+  const [scanDetail, setScanDetail] = useState<AdminRegDetail | null>(null);
+  const [scanDone, setScanDone] = useState(false);
+  // The token as it was on first paint. Read during render (browser-only) so the
+  // scan can fire before /api/auth/me answers — that call is what used to gate it.
+  const [storedToken] = useState(() =>
+    typeof window === "undefined" ? "" : (localStorage.getItem("beytenzorg_token") ?? ""),
+  );
+  const scanKey = useRef("");
 
   useEffect(() => {
     const t = localStorage.getItem("beytenzorg_token");
@@ -139,23 +150,31 @@ export default function Home() {
   }, [token]);
 
   // A scanned QR opens that participant's registration for the admin (R5.5):
-  // no scrolling the queue to match a username by eye. It waits for an admin
-  // session, so a scan on a cold browser resolves itself after signing in.
+  // no scrolling the queue to match a username by eye. It reads the token from
+  // storage rather than the `token` state, so the lookup starts at once instead
+  // of waiting for /api/auth/me — on a desk phone that round trip is the bulk of
+  // the delay. The dependency on `token` still re-runs it after a fresh sign-in.
   useEffect(() => {
     if (!scanCode) return;
     let alive = true;
     async function openScanned() {
-      if (!token || account?.role !== "admin") return;
+      const tok = localStorage.getItem("beytenzorg_token") ?? "";
+      const key = tok + "|" + scanCode;
+      if (!tok || scanKey.current === key) return; // no session yet, or already tried
+      scanKey.current = key;
       try {
-        const res = await adminRegistrationByProof(token, scanCode);
+        const res = await adminRegistrationByProof(tok, scanCode);
         if (!alive) return;
-        setTab("admin");
-        setReviewEventId(res.registration.event_id);
+        setScanDetail(res.registration);
         setScanRegId(res.registration.id);
+        setReviewEventId(res.registration.event_id);
+        setTab("admin");
+        setScanDone(true);
         // Drop the code from the URL: a refresh should not re-open it.
         window.history.replaceState(null, "", window.location.pathname);
       } catch (err) {
         if (!alive) return;
+        setScanDone(true);
         const msg = err instanceof Error ? err.message : "";
         setNotice(
           msg === "not found" ? `No registration matches code ${scanCode}.` : "Could not open the scanned code.",
@@ -166,7 +185,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [scanCode, token, account]);
+  }, [scanCode, token]);
 
   // The leaderboard is public: it loads with no session at all, so a signed-out
   // visitor gets the standings rather than a login wall (D20).
@@ -290,7 +309,8 @@ export default function Home() {
     <main style={styles.app}>
       <header style={styles.header}>
         <div style={styles.brand}>
-          <span style={styles.brandMark}>X</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/btz-badge.png" alt="Beytenzorg" width={44} height={44} style={styles.brandLogo} />
           <span style={styles.brandText}>
             <span style={styles.brandName}>Beytenzorg</span>
             <span style={styles.brandTag}>Beyblade X · battle hub</span>
@@ -319,6 +339,12 @@ export default function Home() {
       </nav>
 
       {notice && <p style={styles.notice}>{notice}</p>}
+      {scanCode && !scanDone && (token || storedToken) && (
+        <p style={styles.opening}>Opening scanned registration…</p>
+      )}
+      {scanCode && !scanDone && !(token || storedToken) && (
+        <p style={styles.notice}>Scanned code {scanCode} — sign in as an admin to open it.</p>
+      )}
       {scanCode && account && account.role !== "admin" && (
         <p style={styles.error}>
           Code {scanCode} is a desk scan — it needs an admin account to open.
@@ -367,6 +393,7 @@ export default function Home() {
               token={token!}
               eventId={reviewEventId}
               initialRegistrationId={scanRegId ?? undefined}
+              initialDetail={scanDetail ?? undefined}
               onClose={() => setReviewEventId(null)}
             />
           )}
@@ -423,7 +450,8 @@ function AuthScreen(props: {
     <main style={styles.card}>
       {s.onBack && <button style={styles.linkBtn} onClick={s.onBack}>← Leaderboard</button>}
       <div style={styles.authBrand}>
-        <span style={styles.brandMark}>X</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/btz-badge.png" alt="Beytenzorg" width={72} height={72} style={styles.authLogo} />
         <h1 style={styles.h1}>Beytenzorg</h1>
       </div>
       <p style={{ ...styles.muted, textAlign: "center" }}>Beyblade X registration &amp; check-in</p>
@@ -1113,12 +1141,9 @@ const styles: Record<string, React.CSSProperties> = {
   app: { maxWidth: 960, margin: "0 auto", padding: "18px 16px 56px", fontFamily: "var(--font-geist-sans), system-ui, sans-serif" },
   header: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0 10px", flexWrap: "wrap", gap: 10 },
   brand: { display: "flex", alignItems: "center", gap: 11 },
-  brandMark: {
-    width: 34, height: 34, borderRadius: 10,
-    background: "var(--brand-grad)", color: "var(--on-brand)",
-    display: "inline-flex", alignItems: "center", justifyContent: "center",
-    fontSize: 19, fontWeight: 900, fontStyle: "italic",
-    boxShadow: "var(--glow-brand)", flexShrink: 0,
+  brandLogo: {
+    width: 44, height: 44, display: "block", flexShrink: 0,
+    filter: "drop-shadow(0 0 12px rgba(189, 214, 49, 0.28))",
   },
   brandText: { display: "flex", flexDirection: "column", lineHeight: 1.15 },
   brandName: { fontSize: 19, fontWeight: 800, letterSpacing: "0.2px" },
@@ -1126,8 +1151,8 @@ const styles: Record<string, React.CSSProperties> = {
   userBox: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   userName: { fontSize: 14, display: "flex", alignItems: "center", gap: 6 },
   roleChip: {
-    background: "rgba(110,122,255,0.14)", color: "var(--brand-bright)",
-    border: "1px solid rgba(110,122,255,0.45)",
+    background: "var(--lime-soft)", color: "var(--brand-bright)",
+    border: "1px solid rgba(189,214,49,0.42)",
     fontStyle: "normal", fontSize: 11, fontWeight: 700,
     padding: "2px 8px", borderRadius: 999, textTransform: "capitalize",
   },
@@ -1178,9 +1203,11 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "4px 10px", borderRadius: 7, border: "1px solid var(--border-strong)",
     background: "transparent", color: "var(--muted)", cursor: "pointer", fontSize: 12,
   },
-  authBrand: { display: "flex", alignItems: "center", justifyContent: "center", gap: 11, marginBottom: 4 },
+  authBrand: { display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 4 },
+  authLogo: { width: 72, height: 72, display: "block", filter: "drop-shadow(0 0 16px rgba(189, 214, 49, 0.3))" },
   error: { color: "var(--danger)", fontSize: 13, margin: 0, background: "var(--danger-soft)", padding: "8px 10px", borderRadius: 8 },
   notice: { color: "var(--ok)", fontSize: 13, margin: "6px 0", background: "var(--ok-soft)", padding: "8px 10px", borderRadius: 8 },
+  opening: { color: "var(--brand)", fontSize: 13, margin: "6px 0", background: "var(--lime-soft)", padding: "8px 10px", borderRadius: 8, fontWeight: 600 },
   panelHead: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 },
   cardGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 },
   eventCard: {
@@ -1232,16 +1259,16 @@ const styles: Record<string, React.CSSProperties> = {
   winMark: { flexShrink: 0, color: "var(--lime)", fontWeight: 900, fontSize: 13 },
   // The single highlight colour: the signed-in user's own name.
   matchYou: {
-    background: "rgba(198,222,69,0.16)", color: "var(--lime)",
+    background: "rgba(189,214,49,0.16)", color: "var(--lime)",
     fontWeight: 800, padding: "1px 7px", borderRadius: 999,
   },
   matchYouLegend: {
-    background: "rgba(198,222,69,0.16)", color: "var(--lime)",
+    background: "rgba(189,214,49,0.16)", color: "var(--lime)",
     fontWeight: 800, padding: "1px 7px", borderRadius: 999, fontSize: 11,
   },
   matchScore: {
     minWidth: 52, textAlign: "center", fontSize: 12, fontWeight: 700,
-    color: "var(--brand-bright)", background: "rgba(110,122,255,0.14)",
+    color: "var(--brand-bright)", background: "rgba(189,214,49,0.13)",
     padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap",
   },
   matchState: {
@@ -1283,8 +1310,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid", gridTemplateColumns: "38px 1fr auto 64px", alignItems: "center", gap: 10,
     padding: "7px 10px", borderRadius: 9, border: "1px solid transparent",
   },
-  boardRowTop: { background: "rgba(110,122,255,0.08)", border: "1px solid rgba(110,122,255,0.25)" },
-  boardRowYou: { background: "rgba(198,222,69,0.16)", border: "1px solid rgba(198,222,69,0.45)" },
+  boardRowTop: { background: "rgba(189,214,49,0.07)", border: "1px solid rgba(189,214,49,0.22)" },
+  boardRowYou: { background: "rgba(189,214,49,0.16)", border: "1px solid rgba(189,214,49,0.45)" },
   rank: { color: "var(--muted)", fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
   rankTop: { color: "var(--lime)" },
   boardName: { fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, minWidth: 0 },

@@ -6,7 +6,7 @@ import (
 )
 
 // RegistrationStatus tracks a participant through the check-in flow
-// (see SPEC §6).
+// (see SPEC R3/R5).
 type RegistrationStatus string
 
 const (
@@ -19,7 +19,7 @@ const (
 
 // Registration is a participant's sign-up for one event. The proof code is
 // generated at registration time but only surfaced to the participant once the
-// registration is confirmed (SPEC R3.2, §6).
+// registration is confirmed (SPEC R3.2).
 type Registration struct {
 	ID                     string
 	EventID                string

@@ -1,4 +1,4 @@
-// Package standings implements the season leaderboard (SPEC v2 §5, §7; R9):
+// Package standings implements the season leaderboard (SPEC §5, R9):
 // folding rated match results into per-season Rank Points, assigning percentile
 // bands, and serving the public standings.
 //

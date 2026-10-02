@@ -1,6 +1,6 @@
 # Beytenzorg — Registration, Bey Check-in & Rating System
 
-Community platform for **Beyblade X** at Beytenzorg: event registration + bey check-in, Challonge bracket integration, and a season-based compressed Elo leaderboard.
+Community platform for **Beyblade X** at Beytenzorg: a public season leaderboard, event registration + deck check-in, and Challonge bracket integration.
 
 ## How to use it
 
@@ -8,7 +8,7 @@ Community platform for **Beyblade X** at Beytenzorg: event registration + bey ch
 
 ## Spec
 
-The current specification is [`SPEC.v2.md`](SPEC.v2.md); [`SPEC.md`](SPEC.md) is the archived Phase 0 sketch (still the home of requirements R1–R7 until they are restated in v2). Development follows **Spec-Driven Development**: each requirement (R*) has acceptance criteria (AC-*) that are turned into tests before implementation.
+[`SPEC.md`](SPEC.md) — the single specification (purpose, the tournament-day flow, requirements R1–R10 with acceptance criteria, and the decision log D1–D42). Development follows **Spec-Driven Development**: each requirement (R*) has acceptance criteria (AC-*) that are turned into tests before implementation.
 
 ## Stack
 
@@ -22,11 +22,25 @@ The current specification is [`SPEC.v2.md`](SPEC.v2.md); [`SPEC.md`](SPEC.md) is
 
 ```
 SPEC.md                  # the spec (source of truth)
+HOWTO.md                 # player/admin guide
 backend/                 # Go API
-frontend/                # Next.js app
+frontend/                # Next.js app + brand assets (public/btz-badge*.png)
 .github/workflows/       # CI/CD
 ```
 
 ## Development
 
-(Backend/frontend run instructions added as scaffolds land.)
+Backend (Go 1.22+):
+
+```
+cd backend && go test ./... && go run ./cmd/api    # needs DATABASE_URL, or run with the in-memory store
+```
+
+Frontend (Node 20+):
+
+```
+cd frontend && npm install && npm run dev          # http://localhost:3000
+```
+
+Copy [`.env.example`](.env.example) to `infra/.env` and fill in the values; it is
+gitignored and never committed.

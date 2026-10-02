@@ -1,4 +1,4 @@
-// Package rating implements the Rank Points engine (SPEC v2 §6–§7).
+// Package rating implements the Rank Points engine (SPEC §6–§7).
 //
 // Rank Points are season-only Elo on the standard curve (divisor 400), with a
 // progressive K ramp across a player's first games of the season and a floor.

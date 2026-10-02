@@ -14,11 +14,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Beytenzorg",
-  description: "Beytenzorg registration & check-in",
+  description: "Beytenzorg — Beyblade X community: registration, deck check-in and the season leaderboard",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#05070b",
+  themeColor: "#000000",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

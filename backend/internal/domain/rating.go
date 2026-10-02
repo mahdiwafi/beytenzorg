@@ -7,7 +7,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 )
 
-// PlayerRating is one player's Rank Points within one season (SPEC v2 §6). It
+// PlayerRating is one player's Rank Points within one season (SPEC §6). It
 // resets to the base rating at the start of every season (D22).
 type PlayerRating struct {
 	SeasonID string
@@ -35,7 +35,7 @@ type MatchSide struct {
 	Name   string
 }
 
-// MatchResult is one completed rated match inside a season (SPEC v2 §6): the
+// MatchResult is one completed rated match inside a season (SPEC §6): the
 // unit the RP engine scores. One Challonge match is one rated game.
 type MatchResult struct {
 	ID         string

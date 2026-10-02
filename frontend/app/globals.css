@@ -1,48 +1,50 @@
 /* Beytenzorg — Beyblade X brand theme (dark, token-driven).
+   Palette taken from the club's own brand sheet (`logo btz 2-07`):
+   black #000000 · lime #bdd631 · green #8ac541 · white #ffffff.
    All components reference these variables, so a brand re-tune is a few
    line edits here. */
 
 :root {
   color-scheme: dark;
 
-  /* surfaces */
-  --bg: #05070b;
-  --surface: #0d1322;
-  --surface-2: #141c2e;
-  --surface-soft: #0a0f1a;
-  --border: #1d2739;
-  --border-strong: #2e3d57;
+  /* surfaces — neutral near-blacks (the brand's black, stepped) */
+  --bg: #000000;
+  --surface: #0d0e0a;
+  --surface-2: #15170f;
+  --surface-soft: #080906;
+  --border: #23241b;
+  --border-strong: #34362a;
 
   /* text */
-  --fg: #eaf0f9;
-  --muted: #8b96aa;
-  --faint: #5a6579;
+  --fg: #f3f5ec;
+  --muted: #9fa48f;
+  --faint: #666b56;
 
-  /* brand — from @beytenzorg feed: electric indigo + acid lime on black */
-  --brand: #5b6cff;
-  --brand-bright: #9aa6ff;
-  --brand-deep: #2b3ce0;
-  --brand-grad: linear-gradient(100deg, #5b6cff 0%, #2b3ce0 100%);
-  --lime: #c6de45;
-  --lime-soft: rgba(198, 222, 69, 0.12);
-  --ember: #ff2d55;
-  --ember-grad: linear-gradient(100deg, #ff2d55 0%, #ff7a1a 100%);
-  --violet: #a78bfa;
-  --on-brand: #ffffff;
+  /* brand — lime + green on black, from the club logo */
+  --brand: #bdd631;
+  --brand-bright: #d8ea6e;
+  --brand-deep: #8ac541;
+  --brand-grad: linear-gradient(100deg, #bdd631 0%, #8ac541 100%);
+  --lime: #bdd631;
+  --lime-soft: rgba(189, 214, 49, 0.14);
+  --ember: #ff3b30;
+  --ember-grad: linear-gradient(100deg, #ff3b30 0%, #ff8a00 100%);
+  --violet: #8ac541;
+  --on-brand: #0c0f04;
 
   /* semantic */
-  --ok: #2fd47a;
-  --ok-soft: rgba(47, 212, 122, 0.13);
+  --ok: #8ac541;
+  --ok-soft: rgba(138, 197, 65, 0.15);
   --danger: #ff4d5e;
   --danger-soft: rgba(255, 77, 94, 0.12);
   --warn: #ffb020;
-  --info: #3ec9ff;
+  --info: #4fd1c5;
 
   /* effects & shape */
-  --shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
-  --glow-brand: 0 0 0 1px rgba(91, 108, 255, 0.45), 0 0 22px rgba(91, 108, 255, 0.22);
-  --bg-glow: radial-gradient(1000px 520px at 12% -8%, rgba(91, 108, 255, 0.16), transparent 60%),
-    radial-gradient(760px 420px at 108% 4%, rgba(198, 222, 69, 0.05), transparent 55%);
+  --shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+  --glow-brand: 0 0 0 1px rgba(189, 214, 49, 0.5), 0 0 24px rgba(189, 214, 49, 0.22);
+  --bg-glow: radial-gradient(1100px 560px at 10% -10%, rgba(189, 214, 49, 0.10), transparent 60%),
+    radial-gradient(820px 460px at 110% 0%, rgba(138, 197, 65, 0.06), transparent 55%);
 }
 
 html {
