@@ -1,6 +1,8 @@
 // Package registration implements SPEC R3 — registering for an event and the
-// proof code lifecycle. Confirmation (R5) is modelled here so the proof code
-// can be kept hidden until the registration is confirmed.
+// proof code lifecycle. The code is generated at registration but stays hidden
+// until the deck is submitted (D47): that QR is what the admin scans at the desk
+// to open the registration for the deck check and payment, so it has to exist
+// before the admin confirms, not after.
 package registration
 
 import (
@@ -25,7 +27,7 @@ func NewService(st store.Store) *Service {
 }
 
 // View is a registration joined with its event, plus whether the proof code is
-// visible to the participant yet (SPEC R3.2: only after confirmation).
+// visible to the participant yet (SPEC R3.2: from deck submission onward — D47).
 type View struct {
 	Registration domain.Registration
 	Event        domain.Event
@@ -132,11 +134,23 @@ func (s *Service) ListOwn(ctx context.Context, userID string) ([]View, error) {
 	return out, nil
 }
 
+// showProof reports whether the participant may see their desk QR yet. The gate
+// is the deck, not the acceptance (D47): the admin scans this code to run the
+// desk check and take payment, so it must be on the card from the moment there
+// is a deck to check. A cancelled registration has nothing to show.
+func showProof(s domain.RegistrationStatus) bool {
+	switch s {
+	case domain.RegStatusSubmitted, domain.RegStatusConfirmed, domain.RegStatusAddedToBracket:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Service) view(ctx context.Context, r domain.Registration) (View, error) {
 	ev, err := s.st.GetEvent(ctx, r.EventID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return View{}, err
 	}
-	show := r.Status == domain.RegStatusConfirmed || r.Status == domain.RegStatusAddedToBracket
-	return View{Registration: r, Event: ev, ShowProof: show}, nil
+	return View{Registration: r, Event: ev, ShowProof: showProof(r.Status)}, nil
 }

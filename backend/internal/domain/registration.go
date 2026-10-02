@@ -19,7 +19,7 @@ const (
 
 // Registration is a participant's sign-up for one event. The proof code is
 // generated at registration time but only surfaced to the participant once the
-// registration is confirmed (SPEC R3.2).
+// deck is submitted (SPEC R3.2, D47).
 type Registration struct {
 	ID                     string
 	EventID                string
@@ -35,7 +35,7 @@ type Registration struct {
 // Sentinel errors for registrations.
 var (
 	ErrAlreadyRegistered = errors.New("already registered for this event")
-	ErrProofHidden       = errors.New("proof code is only visible after confirmation")
+	ErrProofHidden       = errors.New("proof code is only visible once the deck is submitted")
 	ErrProofCodeTaken    = errors.New("generated proof code collided")
 
 	// R6 — Challonge bracket add.

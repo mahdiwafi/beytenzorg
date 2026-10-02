@@ -8,17 +8,17 @@ import (
 
 // R5.5 (HTTP): the admin scans the participant's QR and lands on the same
 // registration view the review queue serves — no scrolling to find a username.
+// The code exists as soon as the deck is submitted (D47): the scan is how the
+// desk check and the payment happen, so it cannot wait for the confirm.
 func TestRegistrationByProofHTTP(t *testing.T) {
 	h, _, admin, player, _, regID := setupFlow(t, true)
 
-	// Confirm, then read the code the participant now holds on their phone.
-	if rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin); rec.Code != http.StatusOK {
-		t.Fatalf("confirm: got %d; body=%v", rec.Code, body)
-	}
+	// The participant holds the code already — setupFlow submitted the deck but
+	// did not confirm.
 	_, single := doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
 	code, _ := single["registration"].(map[string]any)["proof_code"].(string)
 	if code == "" {
-		t.Fatalf("no proof code to scan: %v", single)
+		t.Fatalf("no proof code to scan before the confirm: %v", single)
 	}
 
 	// Admin-only: the code identifies a person, it does not authorise the add.

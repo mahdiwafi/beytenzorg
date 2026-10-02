@@ -99,8 +99,11 @@ func TestAC_R3_2_Service_DuplicateRefused(t *testing.T) {
 	}
 }
 
-// AC-R3.3 / AC-R3.4 (service): proof code hidden until confirmed, visible after.
-func TestAC_R3_3_And_R3_4_ProofHiddenUntilConfirmed(t *testing.T) {
+// AC-R3.3 / AC-R3.4 (service): the proof code is hidden while the registration
+// is only `registered`, and shown from `submitted` onward (D47) — the desk QR is
+// what the admin scans to run the deck check and take payment, so it cannot wait
+// for the admin's acceptance.
+func TestAC_R3_3_And_R3_4_ProofFromDeckSubmission(t *testing.T) {
 	st, svc := newTestService(t)
 	_, ev := seedSeasonAndEvent(t, st, domain.EventStatusOpen)
 	reg, err := svc.Register(context.Background(), "user-1", ev.ID)
@@ -108,29 +111,54 @@ func TestAC_R3_3_And_R3_4_ProofHiddenUntilConfirmed(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	// Before confirmation the code is not shown (AC-R3.3).
+	// Nothing to show at the desk yet: no deck (AC-R3.3).
 	view, err := svc.OwnRegistration(context.Background(), "user-1", reg.ID)
 	if err != nil {
 		t.Fatalf("own registration: %v", err)
 	}
 	if view.ShowProof {
-		t.Fatal("expected proof hidden before confirmation")
+		t.Fatal("expected proof hidden before the deck is submitted")
 	}
 
-	// Simulate the admin confirmation step (R5 wires the HTTP path later).
+	// Submitting the deck — not the admin's acceptance — is the gate (AC-R3.4).
+	reg.Status = domain.RegStatusSubmitted
+	if err := st.UpdateRegistration(context.Background(), reg); err != nil {
+		t.Fatalf("submit deck: %v", err)
+	}
+	view, err = svc.OwnRegistration(context.Background(), "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("own registration after submit: %v", err)
+	}
+	if !view.ShowProof {
+		t.Fatal("expected proof visible once the deck is submitted")
+	}
+
+	// Confirmation keeps it visible.
 	now := time.Now().UTC()
 	reg.Status = domain.RegStatusConfirmed
 	reg.ConfirmedAt = &now
 	if err := st.UpdateRegistration(context.Background(), reg); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-
 	view, err = svc.OwnRegistration(context.Background(), "user-1", reg.ID)
 	if err != nil {
 		t.Fatalf("own registration after confirm: %v", err)
 	}
 	if !view.ShowProof {
 		t.Fatal("expected proof visible after confirmation")
+	}
+
+	// A cancelled registration hides it again.
+	reg.Status = domain.RegStatusCancelled
+	if err := st.UpdateRegistration(context.Background(), reg); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	view, err = svc.OwnRegistration(context.Background(), "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("own registration after cancel: %v", err)
+	}
+	if view.ShowProof {
+		t.Fatal("expected proof hidden once cancelled")
 	}
 }
 

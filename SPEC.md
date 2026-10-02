@@ -16,9 +16,10 @@ A **leaderboard-first** web app for the Beytenzorg Beyblade X community.
    bands, top 10 highlighted. No login required.
 2. Everything else (registration, deck check-in, match history, admin) needs an account.
 3. On tournament day the app replaces the paper flow: register on your phone, set
-   your deck and upload one deck photo, get verified and paid at the desk, then
-   show your QR — the admin scans it to open your registration and add you to the
-   Challonge bracket.
+   your deck and upload one deck photo, then show your QR at the desk — the admin
+   scans it and that registration opens with the deck photo and declared parts, so
+   they can check the beys against the photo, take payment, and add the player to
+   the Challonge bracket without hunting the queue.
 
 ---
 
@@ -26,7 +27,7 @@ A **leaderboard-first** web app for the Beytenzorg Beyblade X community.
 
 | Role | Can do |
 |---|---|
-| **Participant** | Register/login (unique username); register for an open event; set the deck (parts) and upload one deck photo; see the check-in QR once accepted; view the leaderboard, own RP and match history. |
+| **Participant** | Register/login (unique username); register for an open event; set the deck (parts) and upload one deck photo; see the desk QR once the deck is submitted; view the leaderboard, own RP and match history. |
 | **Admin** | Everything a participant can, plus: create/manage seasons and events; open/close registration; accept a registration (deck verified + paid); run the Challonge add by scanning a QR; manage the parts catalog; trigger Challonge sync; **grant the admin role to another account** (R1.6). |
 
 **Bootstrap:** the first account to register becomes admin while no admin exists.
@@ -49,7 +50,7 @@ considered and dropped (D38).
 - **Calibration** — a player's RP is hidden until they have played **≥8 rated matches** (one tournament). There is **no separate leaderboard window**: bands render from the first calibrated player (D24).
 - **Band** — the percentile group a calibrated player sits in: **Top 20%**, **Top 60%**, then **Participant** (the remainder, with no award).
 - **Guest** — a Challonge participant with **no account linked to it**, i.e. no registration carrying its Challonge participant id (D34/D37 — never matched by name). Anchored at base RP, never tracked, never calibrated, never on the leaderboard — but their opponent still moves.
-- **Proof code** — the unique showable code on a confirmed registration; the QR encodes a link carrying it (D39).
+- **Proof code** — the unique showable code on a registration whose deck is submitted; the QR encodes a link carrying it (D39). It is surfaced from **deck submission**, not from acceptance (D47).
 
 ---
 
@@ -57,13 +58,14 @@ considered and dropped (D38).
 
 1. **Admin opens registration** for the day's event.
 2. **Participant one-click registers** (account required).
-3. **Participant sets the deck** — exactly `deck_size` beys (parts) **and** uploads **one photo of the whole deck**.
-4. **At the desk** the admin performs the physical bey check and collects payment (cash or transfer — recorded by hand; there is no payment integration, D28).
-5. If both are fine, the admin **accepts** in the web — one action that records *paid* + *deck verified*.
-6. The **participant shows a QR** (a link carrying their proof code), the **admin scans it** → that registration opens in the review queue, and the admin **adds them to the Challonge bracket**. Working the queue and typing the code still work; the scan just skips the search (D39).
+3. **Participant sets the deck** — exactly `deck_size` beys (parts) **and** uploads **one photo of the whole deck**. Submitting the deck is what puts the desk QR on their card.
+4. **The participant shows the QR**, the **admin scans it** → that registration opens in the review queue with its deck photo and declared parts (D39). Working the queue and typing the code still work; the scan just skips the search.
+5. **At the desk** the admin checks the physical beys against the photo and collects payment (cash or transfer — recorded by hand; there is no payment integration, D28).
+6. If both are fine, the admin **accepts** in the web — one action that records *paid* + *deck verified* — and **adds them to the Challonge bracket**.
 
 Rules:
-- The QR is unavailable until the admin **accepts** the registration (paid + deck verified).
+- The QR is available from **deck submission** (`submitted`), so the desk check uses
+  it; it does not wait for the admin to accept (D47).
 - No payment integration: *mark paid* is a manual admin button.
 - A deck stays editable until the bracket starts; the "deck lock" (D27) was
   dropped before it was built — see the decision log.
@@ -126,11 +128,11 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 
 ### R3 Registration + proof code
 - R3.1 Logged-in participant registers for an `open` event once.
-- R3.2 A unique **proof code** is generated at registration; **visible only after `confirmed`**.
+- R3.2 A unique **proof code** is generated at registration; **surfaced from deck submission** (`submitted`) so it is available at the desk before the admin accepts (D47).
 - **AC-R3.1** Given an open event, when a participant registers, then a `registered` registration with a unique code is created.
 - **AC-R3.2** Given a second registration for the same event+user, then API returns `409`.
-- **AC-R3.3** Given a registration still `registered`/`submitted`, when the participant fetches their proof code, then it is not returned.
-- **AC-R3.4** Given a `confirmed` registration, when the participant fetches their profile, then the proof code/QR is returned.
+- **AC-R3.3** Given a registration still `registered` (no deck submitted yet) or `cancelled`, when the participant fetches their proof code, then it is not returned.
+- **AC-R3.4** Given a `submitted`, `confirmed` or `added_to_bracket` registration, when the participant fetches their profile, then the proof code/QR is returned.
 
 ### R4 Deck submission (participant)
 - R4.1 Participant declares, per registration, exactly the event's **`deck_size` beys**; each bey = **parts only** (Blade + Ratchet + Bit from catalog). The whole deck is **photographed once** as a single image uploaded separately (D18). Status → `submitted` on the first bey or the deck photo.
@@ -144,8 +146,8 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R5.2 Admin actions: **confirm** (paid + verified), **request retake** (→ `submitted` + note), **record/correct a bey's parts** and **capture the deck photo** themselves, then confirm.
 - R5.3 Confirmation requires the **full deck** (`deck_size` beys' parts declared/verified) **and a deck photo present** (D18) — a 3G event cannot be confirmed with 1–2 beys.
 - R5.4 On confirm, forward the single deck photo to the configured WhatsApp record (mock in dev/test; deferred in production — D31).
-- R5.5 The admin resolves a participant's **proof code** — scanned from their QR or typed — straight to that registration, instead of matching a username by eye in the queue (D39).
-- **AC-R5.1** Given a registration in `submitted` with a full deck + deck photo, when admin confirms, then status → `confirmed` and proof code becomes visible.
+- R5.5 The admin resolves a participant's **proof code** — scanned from their QR or typed — straight to that registration, instead of matching a username by eye in the queue (D39). This is how the desk check starts: the code is on the participant's card from deck submission (D47).
+- **AC-R5.1** Given a registration in `submitted` with a full deck + deck photo, when admin confirms, then status → `confirmed` (its proof code is already visible from submission — D47).
 - **AC-R5.2** Given a registration with no deck photo — or no beys at all — when admin attempts confirm, then API returns `422` and status is unchanged.
 - **AC-R5.3** Given admin "request retake", then status reverts to `submitted` with the admin's note attached (asking for a clearer deck photo).
 - **AC-R5.4** Given a successful confirm, when the WhatsApp adapter is enabled, then a send is recorded (deck photo, username, event, parts); failures log and do not block confirmation.
@@ -300,6 +302,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 | D44 | **Email-based self-service reset is deferred, not rejected.** D43's admin-mediated flow stands. The blocker is not code but a **domain we own**: providers only deliver to arbitrary inboxes from a domain with SPF/DKIM/DMARC, and the app lives on `*.vercel.app`. When a domain exists, the change is a `Mailer` adapter behind the existing non-enumerating request endpoint (a hashed, expiring, single-use token in the link), with the admin hand-off kept as the fallback. |
 | D45 | **The UI is a class-based design system, not inline styles.** Colour, shape, depth and motion live in `frontend/app/globals.css` as tokens + component classes; components carry layout inline only. Inline styles cannot express `:hover`, `:focus-visible`, transitions or keyframes — which is what made the first pass read as stiff — so every interactive state is now CSS. The two duplicated style maps (`styles` in `page.tsx`, `s` in `bey.tsx`) are gone, the dead `page.module.css` boilerplate is deleted, and the stale indigo focus/selection rings are re-themed to lime. |
 | D46 | **The desk scan is optimised for latency, not just correctness.** Opening a scanned registration used to cost up to **15 sequential Postgres round trips**: the proof lookup returned a row that `AdminDetail` then re-fetched, and part names cost one `GetPart` **per part** (nine for a 3G deck). Now the proof lookup hands its row straight to the detail builder, the four side loads (event, beys, deck photo, catalog) run **concurrently**, and names come from **one** catalog read indexed by id — two waves instead of fifteen. On the client the lookup is kicked off by an inline script in `app/layout.tsx` while the HTML is still parsing, so the request overlaps the bundle download and hydration instead of following them, and `components/bey.tsx` (which carries the QR renderer) is split out of the first-load bundle. The scan state is read via `useSyncExternalStore` so the hydration render matches the server instead of mismatching and forcing a client re-render. |
+| D47 | **The proof code is surfaced from deck submission, not from acceptance.** The desk flow needed the QR *before* the admin accepts — the scan is how the admin pulls up the deck photo and declared parts to check them and to take payment — but the code was gated on `confirmed`, so at the one moment it was needed there was nothing to scan and the admin had to hunt the username in the queue. The gate is now the deck, not the acceptance: `registered` and `cancelled` hide the code, `submitted`/`confirmed`/`added_to_bracket` show it. Nothing about D39 changes — the code is still not a secret, because the only action behind it is admin-gated and idempotent. |
 
 ---
 
@@ -321,4 +324,4 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 1. **[open]** WhatsApp forward (§9.2): recipient/number, template copy, consent — resolved when credentials exist.
 2. **[open]** Beyblade X catalog seed list — start from the current X legal/standard list and extend.
 
-*Closed:* the leaderboard pool — **RP-calibrated players** only, no separate window (D24/D25/R9.3); the QR lifetime — need not be single-use (D39); the `is_rated` gate (D36); match history visibility — **login-only** (D40); the deck lock — **dropped** (D41).
+*Closed:* the leaderboard pool — **RP-calibrated players** only, no separate window (D24/D25/R9.3); the QR lifetime — need not be single-use (D39); the proof code's visibility gate — **deck submission**, not acceptance (D47); the `is_rated` gate (D36); match history visibility — **login-only** (D40); the deck lock — **dropped** (D41).

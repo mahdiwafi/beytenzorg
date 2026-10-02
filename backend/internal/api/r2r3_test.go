@@ -195,8 +195,9 @@ func TestAC_R2_3_And_R3_DraftRefused_OpenAccepted_Duplicate409(t *testing.T) {
 	}
 }
 
-// AC-R3.3 + AC-R3.4 (HTTP): proof code hidden until confirmed; once the
-// registration is confirmed the participant's proof code is returned.
+// AC-R3.3 + AC-R3.4 (HTTP): the proof code is hidden while the registration is
+// only `registered`, and the participant's own fetch returns it from deck
+// submission onward (D47) — the desk QR must exist before the admin accepts.
 func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 	h, st := newApp(t)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
@@ -213,7 +214,7 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 	regMap := regBody["registration"].(map[string]any)
 	regID := regMap["id"].(string)
 
-	// List + single fetch hide the code before confirmation (AC-R3.3).
+	// List + single fetch hide the code before the deck exists (AC-R3.3).
 	rec, list := doJSON(t, h, http.MethodGet, "/api/me/registrations", "", player)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list: got %d", rec.Code)
@@ -221,7 +222,7 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 	regs := list["registrations"].([]any)
 	first := regs[0].(map[string]any)
 	if _, present := first["proof_code"]; present {
-		t.Fatal("list must hide proof_code before confirmation")
+		t.Fatal("list must hide proof_code before the deck is submitted")
 	}
 
 	rec, single := doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
@@ -230,31 +231,44 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 	}
 	singleReg := single["registration"].(map[string]any)
 	if _, present := singleReg["proof_code"]; present {
-		t.Fatal("single must hide proof_code before confirmation")
+		t.Fatal("single must hide proof_code before the deck is submitted")
 	}
 
-	// Admin confirms (R5 wires the real HTTP action; here we seed the state).
+	// Submitting the deck (R4 sets this) surfaces the code — before any
+	// confirmation — so the admin can scan it at the desk (AC-R3.4, D47).
 	ctx := context.Background()
 	reg, err := st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		t.Fatalf("get reg: %v", err)
 	}
+	reg.Status = domain.RegStatusSubmitted
+	if err := st.UpdateRegistration(ctx, reg); err != nil {
+		t.Fatalf("submit deck: %v", err)
+	}
+
+	rec, single = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("single after submit: got %d", rec.Code)
+	}
+	singleReg = single["registration"].(map[string]any)
+	code, present := singleReg["proof_code"].(string)
+	if !present || code == "" {
+		t.Fatal("expected proof_code once the deck is submitted")
+	}
+
+	// The admin confirms; the code is unchanged and still visible.
 	now := time.Now().UTC()
 	reg.Status = domain.RegStatusConfirmed
 	reg.ConfirmedAt = &now
 	if err := st.UpdateRegistration(ctx, reg); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-
-	// Now the code is visible (AC-R3.4).
 	rec, single = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("single after confirm: got %d", rec.Code)
 	}
-	singleReg = single["registration"].(map[string]any)
-	code, present := singleReg["proof_code"].(string)
-	if !present || code == "" {
-		t.Fatal("expected proof_code after confirmation")
+	if got, _ := single["registration"].(map[string]any)["proof_code"].(string); got != code {
+		t.Fatalf("proof_code after confirm = %q, want %q", got, code)
 	}
 }
 

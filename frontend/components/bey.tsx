@@ -247,38 +247,48 @@ export function ParticipantBeyCard({
         )}
       </p>
 
+      {/* What is still missing, while the deck can change (R4). */}
+      {canEdit && beys !== null && !deckReady && (
+        <p className="muted">
+          {count === 0 && !hasDeckPhoto ? (
+            <>
+              Declare your bey parts below, then take <strong>one photo of your whole deck</strong>{" "}
+              {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`} so the admin can check it at the desk.
+            </>
+          ) : (
+            hint
+          )}
+        </p>
+      )}
+
       {reg.proof_code ? (
         <div className="proof">
-          <div className="kicker">Your proof code</div>
+          {/* The desk QR is here from <em>deck submission</em>, not from
+              acceptance (D47): the admin scans it to pull up this exact
+              registration and run the deck check and the payment, so waiting for
+              the confirm would leave them nothing to scan. Encoded as a link so
+              the phone's own camera app reads it — no scanner, no permission. */}
+          <div className="kicker">Your desk QR</div>
           <div className="proof-code">{reg.proof_code}</div>
-          {/* A scan opens this exact registration for the admin, who otherwise
-              has to find the username in the event queue (R5.5). Encoded as a
-              link so the phone's own camera app can read it — no scanner to
-              build or permission to grant. */}
           {origin && (
             <div className="qr-wrap">
               <div className="qr-box">
                 <QRCodeSVG value={`${origin}/?scan=${reg.proof_code}`} size={128} level="M" />
               </div>
               <p className="muted">
-                Show this at the desk — the admin scans it and your registration opens.
+                {canEdit && !deckReady
+                  ? "Finish your deck above, then show this at the desk — the admin scans it and your deck photo and payment come up for checking."
+                  : "Show this at the desk — the admin scans it and your deck photo and payment come up for checking, with no queue searching."}
               </p>
             </div>
           )}
         </div>
-      ) : canEdit && deckReady ? (
-        <p className="alert alert--ok">
-          Deck ready ({count}/{deck} beys + photo) ✓ — the admin will verify it on site.
-        </p>
-      ) : canEdit && count === 0 && !hasDeckPhoto ? (
-        <p className="muted">
-          Declare your bey parts below, then take <strong>one photo of your whole deck</strong>{" "}
-          {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`} so the admin can verify it on site.
-        </p>
-      ) : canEdit && hint ? (
-        <p className="muted">{hint}</p>
+      ) : reg.status === "cancelled" ? (
+        <p className="muted">This registration was cancelled.</p>
+      ) : canEdit ? (
+        <p className="muted">Your desk QR appears here as soon as your deck is submitted.</p>
       ) : (
-        <p className="muted">Proof code appears after the admin confirms your payment &amp; deck.</p>
+        <p className="muted">Your desk QR appears once the admin confirms your payment &amp; deck.</p>
       )}
 
       {beys && beys.length > 0 && (
