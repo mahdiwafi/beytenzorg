@@ -6,7 +6,7 @@
 // authenticated: <img> cannot send the bearer token, so PhotoImg fetches the
 // bytes and shows an object URL.
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   AdminQueue,
@@ -124,13 +124,18 @@ export function ParticipantBeyCard({
   const [beys, setBeys] = useState<BeyView[] | null>(null);
   const [hasDeckPhoto, setHasDeckPhoto] = useState(false);
   const [deckPhotoUrl, setDeckPhotoUrl] = useState("");
-  const [blade, setBlade] = useState("");
-  const [ratchet, setRatchet] = useState("");
-  const [bit, setBit] = useState("");
+  // One row per bey still to declare, so a 3G (or 5G) deck shows every slot at
+  // once instead of one form at a time (R4.4). Row text is held by index and
+  // resolved to ids on submit; the row COUNT is derived from the deck below, so
+  // there is no state to keep in sync (and no effect).
+  const [slots, setSlots] = useState<Record<number, Slot>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const count = beys?.length ?? 0;
   const deckFull = beys !== null && count >= deck;
+  // One row for each bey still missing, never fewer than one.
+  const remaining = Math.max(1, deck - count);
+  const rows = Array.from({ length: remaining }, (_, i) => slots[i] ?? emptySlot());
 
   async function load() {
     const res = await myBeys(token, reg.id);
@@ -160,19 +165,45 @@ export function ParticipantBeyCard({
     };
   }, [canEdit, reg.id, token]);
 
-  async function addBey(e: FormEvent) {
+  async function addBeys(e: FormEvent) {
     e.preventDefault();
-    if (!blade || !ratchet || !bit) {
-      setErr("Pick a Blade, Ratchet and Bit for this bey.");
+    if (!catalog) return;
+    // Every visible row is either complete or empty; a half-filled row is a
+    // mistake worth naming, not something to silently drop.
+    const ready: { blade_id: string; ratchet_id: string; bit_id: string }[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const s = rows[i];
+      const n = count + i + 1;
+      const filled = [s.blade, s.ratchet, s.bit].filter((v) => v.trim()).length;
+      if (filled === 0) continue;
+      if (filled < 3) {
+        setErr(`Bey ${n} is half filled in — pick all three parts, or clear the row.`);
+        return;
+      }
+      const blade = resolvePart(catalog, "blade", s.blade);
+      const ratchet = resolvePart(catalog, "ratchet", s.ratchet);
+      const bit = resolvePart(catalog, "bit", s.bit);
+      const bad =
+        (!blade && `blade "${s.blade.trim()}"`) ||
+        (!ratchet && `ratchet "${s.ratchet.trim()}"`) ||
+        (!bit && `bit "${s.bit.trim()}"`);
+      if (bad) {
+        setErr(`Bey ${n}: ${bad} is not in the list — pick one from the suggestions.`);
+        return;
+      }
+      ready.push({ blade_id: blade!.id, ratchet_id: ratchet!.id, bit_id: bit!.id });
+    }
+    if (ready.length === 0) {
+      setErr("Fill in at least one bey before submitting.");
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      await submitBey(token, reg.id, { blade_id: blade, ratchet_id: ratchet, bit_id: bit });
-      setBlade("");
-      setRatchet("");
-      setBit("");
+      // The API records one bey at a time, so a multi-slot submit is a short
+      // sequence of requests; each one re-checks the deck size server-side.
+      for (const b of ready) await submitBey(token, reg.id, b);
+      setSlots({});
       await load();
       await onChanged();
     } catch (ex) {
@@ -215,17 +246,21 @@ export function ParticipantBeyCard({
   const byType = (t: string) => (catalog ?? []).filter((p) => p.type === t);
   const deckReady = deckFull && hasDeckPhoto;
   // Short guidance when the deck is not ready yet.
+  const left = Math.max(0, deck - count);
   let hint = "";
   if (canEdit && beys !== null && !deckReady) {
-    if (!hasDeckPhoto) {
-      hint =
-        count >= deck
-          ? "Deck parts full — add ONE photo of your whole deck to finish."
-          : `Declare bey ${count + 1} of ${deck}, then add one photo of your whole deck.`;
-    } else if (count < deck) {
-      hint = `Declare bey ${count + 1} of ${deck} below.`;
+    if (count >= deck) {
+      hint = "Deck parts full — add ONE photo of your whole deck to finish.";
+    } else if (!hasDeckPhoto) {
+      hint = `${count}/${deck} beys declared — fill the rest below, then add one photo of your whole deck.`;
+    } else {
+      hint = `${count}/${deck} beys declared — ${left === 1 ? "declare your last bey" : `declare the other ${left} beys`} below.`;
     }
   }
+
+  const setSlot = (i: number, key: keyof Slot, v: string) =>
+    setSlots((prev) => ({ ...prev, [i]: { ...(prev[i] ?? emptySlot()), [key]: v } }));
+  const filledRows = rows.filter((s) => s.blade.trim() && s.ratchet.trim() && s.bit.trim()).length;
 
   return (
     <article className="card card--hover rise" style={style}>
@@ -338,20 +373,40 @@ export function ParticipantBeyCard({
       )}
 
       {canEdit && !deckFull && (
-        <form onSubmit={addBey} className="form">
-          <div className="row">
-            <PartSelect label="Blade" value={blade} parts={byType("blade")} onChange={setBlade} />
-            <PartSelect label="Ratchet" value={ratchet} parts={byType("ratchet")} onChange={setRatchet} />
-            <PartSelect label="Bit" value={bit} parts={byType("bit")} onChange={setBit} />
-          </div>
-          <button className="btn btn--primary" type="submit" disabled={busy || !catalog}>
+        <form onSubmit={addBeys} className="form">
+          {rows.map((s, i) => (
+            <div key={i} className="bey-slot">
+              <div className="kicker">Bey {count + i + 1}</div>
+              <div className="row">
+                <PartPicker
+                  label="Blade"
+                  value={s.blade}
+                  parts={byType("blade")}
+                  onChange={(v) => setSlot(i, "blade", v)}
+                />
+                <PartPicker
+                  label="Ratchet"
+                  value={s.ratchet}
+                  parts={byType("ratchet")}
+                  onChange={(v) => setSlot(i, "ratchet", v)}
+                />
+                <PartPicker
+                  label="Bit"
+                  value={s.bit}
+                  parts={byType("bit")}
+                  onChange={(v) => setSlot(i, "bit", v)}
+                />
+              </div>
+            </div>
+          ))}
+          <button className="btn btn--primary" type="submit" disabled={busy || !catalog || filledRows === 0}>
             {busy
               ? "Working…"
-              : reg.status === "registered" && count === 0
-                ? "Declare bey 1 & submit deck"
-                : deck > 1
-                  ? `Add bey ${count + 1} of ${deck}`
-                  : "Add another bey"}
+              : filledRows > 0
+                ? `Add ${filledRows} ${filledRows === 1 ? "bey" : "beys"}${count === 0 ? " & submit deck" : ""}`
+                : count === 0
+                  ? `Declare ${deck === 1 ? "your bey" : `all ${deck} beys`}`
+                  : "Add the next bey"}
           </button>
         </form>
       )}
@@ -360,30 +415,65 @@ export function ParticipantBeyCard({
   );
 }
 
-function PartSelect({
+// One row of the deck form: the three parts of a single bey, held as the names
+// typed into the pickers (resolved to ids on submit).
+type Slot = { blade: string; ratchet: string; bit: string };
+const emptySlot = (): Slot => ({ blade: "", ratchet: "", bit: "" });
+
+// A searchable part picker (R4.4). The catalog is ~250 Beyblade X parts, which is
+// miserable to scan in a native <select>, so this is a plain <input list> backed
+// by a <datalist>: typing filters, and the phone shows its own filtered picker.
+// Options are sorted A→Z. The field holds the part NAME (that is what a datalist
+// filters on) — the forms map it back to an id with resolvePart before POSTing.
+function PartPicker({
   label,
   value,
   parts,
   onChange,
+  placeholder,
 }: {
   label: string;
   value: string;
   parts: CatalogPart[];
   onChange: (v: string) => void;
+  placeholder?: string;
 }) {
+  // React's useId can contain characters that are awkward in an id, so keep only
+  // the safe ones — the datalist lookup is a plain string match on this value.
+  const listId = "parts-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const sorted = useMemo(
+    () => [...parts].sort((a, b) => a.name.localeCompare(b.name)),
+    [parts],
+  );
   return (
     <label className="field">
       {label}
-      <select className="input" value={value} onChange={(e) => onChange(e.target.value)} required>
-        <option value="">Choose…</option>
-        {parts.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
+      <input
+        className="input"
+        list={listId}
+        value={value}
+        placeholder={placeholder ?? "Search…"}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <datalist id={listId}>
+        {sorted.map((p) => (
+          <option key={p.id} value={p.name} />
         ))}
-      </select>
+      </datalist>
     </label>
   );
+}
+
+// Map what was typed in a PartPicker back to a catalog part, case-insensitively.
+// Returns null when the text is not an exact part name, so the form can say so
+// instead of silently posting a bogus id.
+function resolvePart(parts: CatalogPart[], type: string, typed: string): CatalogPart | null {
+  const t = typed.trim().toLowerCase();
+  if (!t) return null;
+  return parts.find((p) => p.type === type && p.name.toLowerCase() === t) ?? null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -715,14 +805,18 @@ function AdminAddBeyForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!blade || !ratchet || !bit) {
-      setErr("Pick a Blade, Ratchet and Bit.");
+    if (!catalog) return;
+    const b = resolvePart(catalog, "blade", blade);
+    const r = resolvePart(catalog, "ratchet", ratchet);
+    const t = resolvePart(catalog, "bit", bit);
+    if (!b || !r || !t) {
+      setErr("Pick a Blade, Ratchet and Bit from the suggestions.");
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      await adminRecordBey(token, regId, { blade_id: blade, ratchet_id: ratchet, bit_id: bit });
+      await adminRecordBey(token, regId, { blade_id: b.id, ratchet_id: r.id, bit_id: t.id });
       setBlade("");
       setRatchet("");
       setBit("");
@@ -739,9 +833,9 @@ function AdminAddBeyForm({
     <form onSubmit={submit} className="form" style={{ marginTop: 8 }}>
       <p className="card-title">Record a bey&apos;s parts myself</p>
       <div className="row">
-        <PartSelect label="Blade" value={blade} parts={byType("blade")} onChange={setBlade} />
-        <PartSelect label="Ratchet" value={ratchet} parts={byType("ratchet")} onChange={setRatchet} />
-        <PartSelect label="Bit" value={bit} parts={byType("bit")} onChange={setBit} />
+        <PartPicker label="Blade" value={blade} parts={byType("blade")} onChange={setBlade} />
+        <PartPicker label="Ratchet" value={ratchet} parts={byType("ratchet")} onChange={setRatchet} />
+        <PartPicker label="Bit" value={bit} parts={byType("bit")} onChange={setBit} />
       </div>
       {err && <p className="alert alert--err">{err}</p>}
       <button className="btn btn--primary" type="submit" disabled={busy || !catalog}>

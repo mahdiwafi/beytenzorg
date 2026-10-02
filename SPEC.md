@@ -141,9 +141,13 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 ### R4 Deck submission (participant)
 - R4.1 Participant declares, per registration, exactly the event's **`deck_size` beys**; each bey = **parts only** (Blade + Ratchet + Bit from catalog). The whole deck is **photographed once** as a single image uploaded separately (D18). Status → `submitted` on the first bey or the deck photo.
 - R4.2 Deck-photo upload validated (image type/size); every bey's parts validated against the catalog.
+- R4.3 The deck form is **all-at-once, not one bey at a time**: a registration missing *k* beys renders *k* bey rows together, so a 3G deck shows all three slots in one pass. Each row is Blade + Ratchet + Bit; a row that is partly filled blocks submission with a named error rather than being silently dropped, and one submit posts every complete row.
+- R4.4 Part inputs are **searchable and sorted A→Z**. The catalog is large enough that a native `<select>` is unusable on a phone, so each part field is a filtered text input backed by the catalog names (R7.1).
 - **AC-R4.1** Given a `registered` registration, when the participant declares valid parts for ≥1 bey and uploads a valid deck photo, then status becomes `submitted` and beys + photo are stored.
 - **AC-R4.2** Given an unknown catalog part id, or a non-image/oversized deck-photo upload, then API returns `422` and status is unchanged.
 - **AC-R4.3** Given a `deck_size` > 1 (e.g. 3G) registration, when the participant tries to declare more than `deck_size` beys, then API returns `422` (`ErrDeckFull`) and no extra bey is stored.
+- **AC-R4.4** Given a 3G registration with 0 beys declared, when the participant opens the deck card, then three bey rows are shown at once; given 1 bey already declared, then two rows are shown.
+- **AC-R4.5** Given a row with only some of its three parts chosen, when the participant submits, then the form reports which bey is half filled in and posts nothing.
 
 ### R5 Admin confirmation (paid + verify), incl. WhatsApp
 - R5.1 Admin views a registration's submitted bey parts and its single deck photo on their device.

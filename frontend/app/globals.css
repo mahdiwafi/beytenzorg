@@ -1117,6 +1117,17 @@ input[type="datetime-local"].input {
   flex-direction: column;
   gap: 12px;
 }
+/* One bey in the deck form (R4.4): a 2G/3G/5G deck shows every slot at once, so
+   each row carries its own label and a hairline when rows stack. */
+.bey-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bey-slot + .bey-slot {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
 .price {
   font-size: 16px;
   font-weight: 800;
