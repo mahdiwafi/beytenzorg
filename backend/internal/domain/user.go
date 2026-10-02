@@ -23,6 +23,10 @@ type User struct {
 	GoogleSub    *string // set when the account was created via / linked to Google
 	Role         Role
 	CreatedAt    time.Time
+	// PasswordResetRequestedAt is set when the account asks for a reset (R1.7)
+	// and cleared once an admin issues one. There is no email service, so this
+	// is the only notification channel: the request shows up in the admin list.
+	PasswordResetRequestedAt *time.Time
 }
 
 // Domain-level sentinel errors. The API layer maps these to HTTP status codes.

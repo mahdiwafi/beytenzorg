@@ -6,9 +6,11 @@ import {
   AdminRegDetail,
   AdminUser,
   adminRegistrationByProof,
+  adminResetPassword,
   adminSyncRatings,
   adminSyncToBracket,
   ApiAuthError,
+  changePassword,
   createEvent,
   createSeason,
   EventMatchesResult,
@@ -30,6 +32,7 @@ import {
   register,
   registerForEvent,
   RegistrationView,
+  requestPasswordReset,
   Season,
   updateEvent,
   User,
@@ -95,6 +98,7 @@ export default function Home() {
   const [boardErr, setBoardErr] = useState("");
   const [boardNonce, setBoardNonce] = useState(0);
   const [showAuth, setShowAuth] = useState(false);
+  const [showPw, setShowPw] = useState(false);
   const [events, setEvents] = useState<EventView[]>([]);
   const [publicSeason, setPublicSeason] = useState<Season | null>(null);
   const [mine, setMine] = useState<RegistrationView[]>([]);
@@ -321,6 +325,7 @@ export default function Home() {
             <span style={styles.userName}>
               {account.username} <em style={styles.roleChip}>{account.role}</em>
             </span>
+            <button style={styles.linkBtn} onClick={() => setShowPw((v) => !v)}>Change password</button>
             <button style={styles.linkBtn} onClick={logout}>Log out</button>
           </div>
         ) : (
@@ -330,6 +335,10 @@ export default function Home() {
           </div>
         )}
       </header>
+
+      {account && showPw && token && (
+        <PasswordCard token={token} onClose={() => setShowPw(false)} />
+      )}
 
       <nav style={styles.tabs}>
         <TabBtn active={tab === "leaderboard"} label="Leaderboard" onClick={() => setTab("leaderboard")} />
@@ -446,6 +455,28 @@ function AuthScreen(props: {
   onBack?: () => void;
 }) {
   const s = props;
+  // R1.7 — there is no email service, so "forgot password" records a request
+  // that an admin answers with a temporary password.
+  const [forgot, setForgot] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState("");
+  const [forgotErr, setForgotErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function askReset(e: FormEvent) {
+    e.preventDefault();
+    setForgotErr("");
+    setForgotMsg("");
+    setBusy(true);
+    try {
+      const res = await requestPasswordReset(s.email);
+      setForgotMsg(res.message);
+    } catch (ex) {
+      setForgotErr(ex instanceof Error ? ex.message : "Could not send the request");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main style={styles.card}>
       {s.onBack && <button style={styles.linkBtn} onClick={s.onBack}>← Leaderboard</button>}
@@ -456,30 +487,100 @@ function AuthScreen(props: {
       </div>
       <p style={{ ...styles.muted, textAlign: "center" }}>Beyblade X registration &amp; check-in</p>
 
-      <div style={styles.seg}>
-        <button style={s.mode === "register" ? styles.segActive : styles.segBtn}
-          onClick={() => s.setMode("register")}>Register</button>
-        <button style={s.mode === "login" ? styles.segActive : styles.segBtn}
-          onClick={() => s.setMode("login")}>Log in</button>
-      </div>
+      {forgot ? (
+        <form onSubmit={askReset} style={styles.form}>
+          <p style={{ ...styles.muted, textAlign: "center" }}>
+            Enter your email and an admin will issue you a temporary password.
+          </p>
+          <input style={styles.input} type="email" placeholder="Email" value={s.email}
+            onChange={(e) => s.setEmail(e.target.value)} required />
+          {forgotErr && <p style={styles.error}>{forgotErr}</p>}
+          {forgotMsg && <p style={styles.notice}>{forgotMsg}</p>}
+          <button style={styles.primary} type="submit" disabled={busy}>
+            {busy ? "Sending…" : "Send reset request"}
+          </button>
+          <button type="button" style={styles.ghost}
+            onClick={() => { setForgot(false); setForgotMsg(""); setForgotErr(""); }}>
+            ← Back to sign in
+          </button>
+        </form>
+      ) : (
+        <>
+          <div style={styles.seg}>
+            <button style={s.mode === "register" ? styles.segActive : styles.segBtn}
+              onClick={() => s.setMode("register")}>Register</button>
+            <button style={s.mode === "login" ? styles.segActive : styles.segBtn}
+              onClick={() => s.setMode("login")}>Log in</button>
+          </div>
 
-      <form onSubmit={s.onSubmit} style={styles.form}>
-        {s.mode === "register" && (
-          <input style={styles.input} placeholder="Username (unique)" value={s.username}
-            onChange={(e) => s.setUsername(e.target.value)} required />
-        )}
-        <input style={styles.input} type="email" placeholder="Email" value={s.email}
-          onChange={(e) => s.setEmail(e.target.value)} required />
-        <input style={styles.input} type="password" placeholder="Password (8+ chars)" value={s.password}
-          onChange={(e) => s.setPassword(e.target.value)} required />
-        {s.error && <p style={styles.error}>{s.error}</p>}
-        {s.notice && <p style={styles.notice}>{s.notice}</p>}
-        <button style={styles.primary} type="submit">
-          {s.mode === "register" ? "Create account" : "Sign in"}
+          <form onSubmit={s.onSubmit} style={styles.form}>
+            {s.mode === "register" && (
+              <input style={styles.input} placeholder="Username (unique)" value={s.username}
+                onChange={(e) => s.setUsername(e.target.value)} required />
+            )}
+            <input style={styles.input} type="email" placeholder="Email" value={s.email}
+              onChange={(e) => s.setEmail(e.target.value)} required />
+            <input style={styles.input} type="password" placeholder="Password (8+ chars)" value={s.password}
+              onChange={(e) => s.setPassword(e.target.value)} required />
+            {s.error && <p style={styles.error}>{s.error}</p>}
+            {s.notice && <p style={styles.notice}>{s.notice}</p>}
+            <button style={styles.primary} type="submit">
+              {s.mode === "register" ? "Create account" : "Sign in"}
+            </button>
+          </form>
+          <button type="button" style={styles.linkBtn} onClick={() => setForgot(true)}>
+            Forgot password?
+          </button>
+        </>
+      )}
+    </main>
+  );
+}
+
+// R1.7 — a signed-in player replaces their own password. This is how someone
+// who was handed a temporary password by an admin sets one of their own.
+function PasswordCard(props: { token: string; onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    setBusy(true);
+    try {
+      const res = await changePassword(props.token, current, next);
+      setMsg(res.message);
+      setCurrent("");
+      setNext("");
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not change the password");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section style={styles.adminCard}>
+      <div style={styles.rowBetween}>
+        <h3 style={styles.cardTitle}>Change password</h3>
+        <button style={styles.linkBtn} onClick={props.onClose}>Close</button>
+      </div>
+      <form onSubmit={submit} style={styles.form}>
+        <input style={styles.input} type="password" placeholder="Current password" value={current}
+          onChange={(e) => setCurrent(e.target.value)} required />
+        <input style={styles.input} type="password" placeholder="New password (8+ chars)" value={next}
+          onChange={(e) => setNext(e.target.value)} required />
+        {err && <p style={styles.error}>{err}</p>}
+        {msg && <p style={styles.notice}>{msg}</p>}
+        <button style={styles.primarySm} type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Update password"}
         </button>
       </form>
-      <p style={styles.muted}>Tip: the very first account automatically becomes an admin.</p>
-    </main>
+    </section>
   );
 }
 
@@ -960,6 +1061,8 @@ function UsersCard(props: { token: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  // R1.7 — the temporary password, shown once for the admin to hand over.
+  const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -985,11 +1088,29 @@ function UsersCard(props: { token: string }) {
     }
   }
 
+  async function reset(u: AdminUser) {
+    setBusy(u.id);
+    setErr("");
+    setMsg("");
+    setTemp(null);
+    try {
+      const res = await adminResetPassword(props.token, u.id);
+      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      setMsg(res.message);
+      setTemp({ username: res.user.username, password: res.password });
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not reset the password");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section style={styles.adminCard}>
       <h3 style={styles.cardTitle}>Admins</h3>
       <p style={styles.muted}>
         Promote a participant here. They sign in again and see the admin tab.
+        If someone is locked out, issue them a temporary password.
       </p>
       {users === null ? (
         err ? <p style={styles.error}>{err}</p> : <p style={styles.muted}>Loading users…</p>
@@ -1001,15 +1122,29 @@ function UsersCard(props: { token: string }) {
                 <span style={styles.boardName}>
                   {u.username}
                   <em style={styles.roleChip}>{u.role}</em>
+                  {u.password_reset_requested && <em style={styles.resetChip}>wants reset</em>}
                 </span>
                 <span style={styles.boardRecord}>{u.email}</span>
               </span>
-              <button style={styles.miniBtn} disabled={busy === u.id} onClick={() => toggle(u)}>
-                {busy === u.id ? "Saving…" : u.role === "admin" ? "Make participant" : "Make admin"}
-              </button>
+              <span style={styles.rowActions}>
+                <button style={styles.miniBtn} disabled={busy === u.id} onClick={() => reset(u)}>
+                  {busy === u.id ? "Working…" : "Reset password"}
+                </button>
+                <button style={styles.miniBtn} disabled={busy === u.id} onClick={() => toggle(u)}>
+                  {busy === u.id ? "Working…" : u.role === "admin" ? "Make participant" : "Make admin"}
+                </button>
+              </span>
             </div>
           ))}
         </div>
+      )}
+      {temp && (
+        <p style={styles.tempPw}>
+          Temporary password for <strong>{temp.username}</strong>:{" "}
+          <code style={styles.tempCode}>{temp.password}</code>
+          <br />
+          <span style={styles.muted}>Shown once — pass it on; they change it after signing in.</span>
+        </p>
       )}
       {msg && <p style={styles.notice}>{msg}</p>}
       {users !== null && err && <p style={styles.error}>{err}</p>}
@@ -1155,6 +1290,21 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid rgba(189,214,49,0.42)",
     fontStyle: "normal", fontSize: 11, fontWeight: 700,
     padding: "2px 8px", borderRadius: 999, textTransform: "capitalize",
+  },
+  resetChip: {
+    background: "rgba(255,176,32,0.14)", color: "var(--warn)",
+    border: "1px solid rgba(255,176,32,0.45)",
+    fontStyle: "normal", fontSize: 11, fontWeight: 700,
+    padding: "2px 8px", borderRadius: 999,
+  },
+  rowActions: { display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" },
+  tempPw: {
+    fontSize: 13, margin: "10px 0 0", background: "var(--lime-soft)",
+    border: "1px dashed var(--brand)", borderRadius: 10, padding: "10px 12px", lineHeight: 1.7,
+  },
+  tempCode: {
+    fontFamily: "var(--font-geist-mono), monospace", fontSize: 15, fontWeight: 700,
+    color: "var(--fg)", letterSpacing: 1,
   },
   linkBtn: { background: "none", border: "none", color: "var(--brand)", cursor: "pointer", fontSize: 14 },
   tabs: { display: "flex", gap: 8, margin: "10px 0 20px", flexWrap: "wrap" },

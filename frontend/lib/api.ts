@@ -222,10 +222,39 @@ export type AdminUser = {
   username: string;
   role: "participant" | "admin";
   created_at: string;
+  // R1.7 — the account asked for a password reset.
+  password_reset_requested: boolean;
 };
 
 export function listUsers(token: string) {
   return request<{ users: AdminUser[] }>("/api/admin/users", token);
+}
+
+// R1.7 — password recovery. No email service, so: the account asks, an admin
+// issues a one-time temporary password, the player signs in and changes it.
+
+// Public, and deliberately the same answer whether or not the email exists.
+export function requestPasswordReset(email: string) {
+  return request<{ message: string }>("/api/auth/password-reset/request", null, {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+// Admin: issue a temp password for an account and get it back once.
+export function adminResetPassword(token: string, userId: string) {
+  return request<{ user: AdminUser; password: string; message: string }>(
+    `/api/admin/users/${userId}/reset-password`,
+    token,
+    { method: "POST" },
+  );
+}
+
+export function changePassword(token: string, currentPassword: string, newPassword: string) {
+  return request<{ message: string }>("/api/me/password", token, {
+    method: "POST",
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
 }
 
 // Grant or revoke the admin role. The role rides in the token, so a promoted

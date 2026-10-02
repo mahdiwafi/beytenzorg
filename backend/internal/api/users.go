@@ -54,5 +54,7 @@ func adminUserView(u domain.User) map[string]any {
 		"username":   u.Username,
 		"role":       u.Role,
 		"created_at": u.CreatedAt,
+		// R1.7 — set when the account asked for a password reset.
+		"password_reset_requested": u.PasswordResetRequestedAt != nil,
 	}
 }

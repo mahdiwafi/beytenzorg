@@ -51,6 +51,9 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    role          TEXT NOT NULL,
 		    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
+		// R1.7 — the account asked for a password reset (no email: the admin
+		// list is where it surfaces).
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_requested_at TIMESTAMPTZ;`,
 		`CREATE TABLE IF NOT EXISTS seasons (
 		    id         TEXT PRIMARY KEY,
 		    name       TEXT NOT NULL UNIQUE,
@@ -194,7 +197,7 @@ func (p *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 // ListUsers returns every account, oldest first (the bootstrap admin leads).
 func (p *PostgresStore) ListUsers(ctx context.Context) ([]domain.User, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, email, username, password_hash, google_sub, role, created_at
+SELECT id, email, username, password_hash, google_sub, role, created_at, password_reset_requested_at
 FROM users ORDER BY created_at, username`)
 	if err != nil {
 		return nil, err
@@ -204,7 +207,7 @@ FROM users ORDER BY created_at, username`)
 	for rows.Next() {
 		var u domain.User
 		var googleSub *string
-		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt, &u.PasswordResetRequestedAt); err != nil {
 			return nil, err
 		}
 		u.GoogleSub = googleSub
@@ -221,8 +224,8 @@ func (p *PostgresStore) CountAdmins(ctx context.Context) (int, error) {
 
 func (p *PostgresStore) UpdateUser(ctx context.Context, u domain.User) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE users SET google_sub = $2, role = $3, password_hash = $4 WHERE id = $1`,
-		u.ID, u.GoogleSub, string(u.Role), u.PasswordHash)
+UPDATE users SET google_sub = $2, role = $3, password_hash = $4, password_reset_requested_at = $5 WHERE id = $1`,
+		u.ID, u.GoogleSub, string(u.Role), u.PasswordHash, u.PasswordResetRequestedAt)
 	if err != nil {
 		return err
 	}
@@ -234,7 +237,7 @@ UPDATE users SET google_sub = $2, role = $3, password_hash = $4 WHERE id = $1`,
 
 func (p *PostgresStore) get(ctx context.Context, where string, arg any) (domain.User, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, email, username, password_hash, google_sub, role, created_at
+SELECT id, email, username, password_hash, google_sub, role, created_at, password_reset_requested_at
 FROM users WHERE `+where, arg)
 	return scanUser(row)
 }
@@ -242,7 +245,7 @@ FROM users WHERE `+where, arg)
 func scanUser(row pgx.Row) (domain.User, error) {
 	var u domain.User
 	var googleSub *string
-	if err := row.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt, &u.PasswordResetRequestedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.User{}, domain.ErrNotFound
 		}

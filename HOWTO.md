@@ -17,6 +17,11 @@ your account — this page is the whole manual.
 5. **Leaderboard tab** — your Rank Points show up once you've played **8 rated
    matches** (about one tournament). Until then you're "calibrating".
 
+**Forgot your password?** On the sign-in screen, **Forgot password?** → enter your
+email. There's no email service here, so that sends a request to the admins:
+an admin gives you a temporary password, you sign in with it, then use
+**Change password** (top right) to set your own.
+
 ## If you're an admin
 
 **Before the event**
@@ -44,6 +49,11 @@ your account — this page is the whole manual.
 **Adding another admin**
 - **Admin tab → Users → Make admin.** They'll see the Admin tab after they
   **sign in again** (the role travels in their session).
+
+**A player is locked out**
+- **Admin tab → Users.** Anyone who asked for a reset is marked **wants reset**.
+- **Reset password** gives you a temporary password (shown once) — read it to
+  them; they sign in and change it.
 
 ---
 

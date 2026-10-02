@@ -107,12 +107,14 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R1.2 Signup collects a **unique username**.
 - R1.3 First-account-as-admin bootstrap (while no admin exists).
 - R1.6 An existing **admin grants or revokes the admin role in-app**; the **last remaining admin cannot be demoted** (D38).
+- R1.7 **Password recovery without email** (D43): a signed-out user **requests** a reset (the answer never reveals whether the email is registered); an **admin issues a one-time temporary password** (shown once, and clearing the request); a signed-in user **changes their own password**, which is how a temp password is replaced.
 - **AC-R1.1** Given no session, when a user registers with email+password and username, then an account + valid session are returned and the username is reserved.
 - **AC-R1.2** Given an unauthenticated user, when they log in via Google, then an account is created or linked and a session is returned.
 - **AC-R1.3** Given a protected endpoint, when no/invalid token is sent, then API returns `401`.
 - **AC-R1.4** Given two users, when the second tries to register an already-taken username, then API returns `409`.
 - **AC-R1.5** Given a fresh deployment with zero admins, when the first user registers, then that user has role `admin`.
 - **AC-R1.6** Given an admin, when they promote a participant, then the role is persisted, the account list shows it, and the promoted user is an admin on their next sign-in (the role rides in the token); given a participant, when they call the user-admin endpoints, then API returns `403`; given the last admin, when they demote themselves, then API returns `409`.
+- **AC-R1.7** Given a signed-out user, when they request a reset, then the response is identical whether or not the email exists, and an existing account is flagged in the admin user list; given an admin, when they issue a reset, then a temporary password is returned exactly once, the flag clears, and that password signs in; given a signed-in user, when they change their password, then a wrong current password is `403`, a too-short new one is `422`, and afterwards only the new password works.
 
 ### R2 Seasons & events
 - R2.1 Admin creates a **season** (name, start/end). Events belong to exactly one season.
@@ -294,6 +296,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 | D40 | **Match history is login-only.** `GET /api/events/{id}/matches` requires an account (R6.6); the *results* are public, the endpoint is not. |
 | D41 | **The deck lock (D27) is dropped.** A deck stays editable until the bracket starts; no re-scan flag and no photo-only window is built. The complexity was never justified at this scale — the admin sees each deck at the desk anyway. |
 | D42 | **Brand = the club's own brand sheet.** Palette black `#000000`, lime `#bdd631`, green `#8ac541`, white `#ffffff`; the circular BTZ badge is the logo and app icon. Lives in `frontend/app/globals.css` tokens + `frontend/public/btz-badge*.png`. |
+| D43 | **Password recovery is admin-mediated, not email-based.** The stack has no email service, so a self-service reset link is not possible. Instead: the account **requests** a reset (recorded on the user row, shown in the admin list, and answered identically for unknown emails so accounts cannot be enumerated) → an **admin issues** a one-time temporary password, returned once for handing over → the player **changes** it to their own. A temp password is generated from an unambiguous alphabet so it can be read aloud. |
 
 ---
 

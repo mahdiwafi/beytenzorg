@@ -45,9 +45,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/google", s.handleGoogleLogin)
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
+	// R1.7 password recovery (no email service: ask → admin issues → change).
+	mux.HandleFunc("POST /api/auth/password-reset/request", s.handlePasswordResetRequest)
+	mux.HandleFunc("POST /api/me/password", s.requireAuth(s.handleChangePassword))
 	// R1.6 user administration — an existing admin grants the role in-app.
 	mux.HandleFunc("GET /api/admin/users", s.requireAdmin(s.handleListUsers))
 	mux.HandleFunc("PATCH /api/admin/users/{id}", s.requireAdmin(s.handleSetUserRole))
+	mux.HandleFunc("POST /api/admin/users/{id}/reset-password", s.requireAdmin(s.handleIssuePasswordReset))
 
 	// R2 seasons & events
 	mux.HandleFunc("POST /api/seasons", s.requireAdmin(s.handleCreateSeason))
