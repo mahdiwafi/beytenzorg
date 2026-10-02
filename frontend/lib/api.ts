@@ -49,8 +49,9 @@ export type RegistrationView = {
 // --- bey check-in (R4/R5) ---
 // A bey slot (D49). "blade" is the Basic/Unique Blade; "main_blade" and
 // "metal_blade" are the CX blades (metal = Expand, the only kind that takes an
-// Over Blade); "ratchet_blade" is a ratchet-integrated blade, which needs no
-// ratchet of its own.
+// Over Blade). "ratchet_blade" and "ratchet_bit" are the two-slot parts: a
+// ratchet-integrated blade needs no ratchet, and a ratchet-integrated bit needs
+// no ratchet either — it fills both.
 export type PartType =
   | "blade"
   | "ratchet"
@@ -60,7 +61,8 @@ export type PartType =
   | "metal_blade"
   | "over_blade"
   | "assist_blade"
-  | "ratchet_blade";
+  | "ratchet_blade"
+  | "ratchet_bit";
 export type CatalogPart = { id: string; type: PartType; name: string };
 
 // A bey is a parts-only combination. Basic/Unique beys use blade+ratchet+bit;

@@ -172,75 +172,16 @@ export function ParticipantBeyCard({
     if (!catalog) return;
     // Every visible row must be either complete or empty; a half-filled row is a
     // mistake worth naming, not something to silently drop. What "complete"
-    // means depends on the blade's line (D49), so the shape is worked out first.
+    // means depends on the bey's line (D49), so buildBeyParts works it out.
     const ready: BeyParts[] = [];
     for (let i = 0; i < rows.length; i++) {
       const s = rows[i];
-      const n = count + i + 1;
-      const { blade, cx, ratchetIntegrated, expand } = shapeOf(s, catalog);
       const any = [s.blade, s.chip, s.over, s.assist, s.ratchet, s.bit].some((v) => v.trim() !== "");
       if (!any) continue;
-      // Which parts this row must have, once the blade's line is known (D49).
-      const required: (keyof Slot)[] = blade
-        ? [
-            "blade",
-            "bit",
-            ...(cx ? (["chip", "assist"] as (keyof Slot)[]) : []),
-            ...(ratchetIntegrated ? [] : (["ratchet"] as (keyof Slot)[])),
-          ]
-        : ["blade", "bit", "ratchet"];
-      if (required.some((k) => s[k].trim() === "")) {
-        setErr(`Bey ${n} is half filled in — pick every part for it, or clear the row.`);
+      const { parts, error } = buildBeyParts(s, catalog, count + i + 1);
+      if (error || !parts) {
+        setErr(error ?? `Bey ${count + i + 1} is not ready to submit.`);
         return;
-      }
-      if (!blade) {
-        setErr(`Bey ${n}: "${s.blade.trim()}" is not in the blade list — pick one from the suggestions.`);
-        return;
-      }
-      const bit = resolvePart(catalog, ["bit"], s.bit);
-      if (!bit) {
-        setErr(`Bey ${n}: "${s.bit.trim()}" is not in the bit list — pick one from the suggestions.`);
-        return;
-      }
-      const parts: BeyParts = { blade_id: blade.id, bit_id: bit.id };
-      if (cx) {
-        const chip = resolvePart(catalog, ["chip"], s.chip);
-        const assist = resolvePart(catalog, ["assist_blade"], s.assist);
-        if (!chip) {
-          setErr(`Bey ${n}: "${s.chip.trim()}" is not in the chip list — pick one from the suggestions.`);
-          return;
-        }
-        if (!assist) {
-          setErr(`Bey ${n}: "${s.assist.trim()}" is not in the assist blade list — pick one from the suggestions.`);
-          return;
-        }
-        parts.chip_id = chip.id;
-        parts.assist_blade_id = assist.id;
-        // An Over Blade only fits an Expand blade. The field is disabled
-        // otherwise, so anything typed there is stale and stays unsent; when the
-        // blade IS an Expand one, a filled field has to be a real part.
-        if (expand && s.over.trim()) {
-          const over = resolvePart(catalog, ["over_blade"], s.over);
-          if (!over) {
-            setErr(`Bey ${n}: "${s.over.trim()}" is not in the over blade list — pick one from the suggestions.`);
-            return;
-          }
-          parts.over_blade_id = over.id;
-        }
-      }
-      if (!ratchetIntegrated) {
-        const ratchet = resolvePart(catalog, ["ratchet"], s.ratchet);
-        if (!ratchet) {
-          setErr(`Bey ${n}: "${s.ratchet.trim()}" is not in the ratchet list — pick one from the suggestions.`);
-          return;
-        }
-        // ClockMirage takes only the taller "…5" ratchets (D49) — checked here
-        // so the message is instant, and again on the server.
-        if (blade.name === "ClockMirage" && !ratchet.name.endsWith("5")) {
-          setErr(`Bey ${n}: ClockMirage only takes the "…5" ratchets (like 3-85 or 9-65), not ${ratchet.name}.`);
-          return;
-        }
-        parts.ratchet_id = ratchet.id;
       }
       ready.push(parts);
     }
@@ -294,7 +235,6 @@ export function ParticipantBeyCard({
     }
   }
 
-  const byType = (...types: PartType[]) => (catalog ?? []).filter((p) => types.includes(p.type));
   const deckReady = deckFull && hasDeckPhoto;
   // Short guidance when the deck is not ready yet.
   const left = Math.max(0, deck - count);
@@ -309,22 +249,12 @@ export function ParticipantBeyCard({
     }
   }
 
+  // Edits go through editSlot so the ratchet and bit fields stay paired when a
+  // ratchet-integrated bit is involved (D49).
   const setSlot = (i: number, key: keyof Slot, v: string) =>
-    setSlots((prev) => ({ ...prev, [i]: { ...(prev[i] ?? emptySlot()), [key]: v } }));
-  // A row counts as ready when it has every part its blade asks for (D49) — but
-  // before a blade is picked, "ready" stays the basic Blade + Ratchet + Bit.
-  const filledRows = rows.filter((s) => {
-    const { blade, cx, ratchetIntegrated } = shapeOf(s, catalog);
-    const required: (keyof Slot)[] = blade
-      ? [
-          "blade",
-          "bit",
-          ...(cx ? (["chip", "assist"] as (keyof Slot)[]) : []),
-          ...(ratchetIntegrated ? [] : (["ratchet"] as (keyof Slot)[])),
-        ]
-      : ["blade", "bit", "ratchet"];
-    return required.every((k) => s[k].trim() !== "");
-  }).length;
+    setSlots((prev) => ({ ...prev, [i]: editSlot(prev[i] ?? emptySlot(), catalog, key, v) }));
+  // A row counts as ready when it has every part its line asks for (D49).
+  const filledRows = rows.filter((s) => requiredFields(s, catalog).every((k) => s[k].trim() !== "")).length;
 
   return (
     <article className="card card--hover rise" style={style}>
@@ -436,7 +366,7 @@ export function ParticipantBeyCard({
       {canEdit && !deckFull && (
         <form onSubmit={addBeys} className="form">
           {rows.map((s, i) => {
-            const { cx, ratchetIntegrated, expand } = shapeOf(s, catalog);
+            const { cx, expand, ratchetIntegrated, combinedBit } = shapeOf(s, catalog);
             return (
               <div key={i} className="bey-slot">
                 <div className="kicker">
@@ -446,60 +376,12 @@ export function ParticipantBeyCard({
                       ? expand
                         ? " · CX Expand (takes an Over Blade)"
                         : " · CX"
-                      : ratchetIntegrated
+                      : ratchetIntegrated || combinedBit
                         ? " · no ratchet needed"
                         : ""}
                   </span>
                 </div>
-                <div className="row">
-                  <PartPicker
-                    label="Blade / main blade"
-                    value={s.blade}
-                    parts={byType(...BLADE_TYPES)}
-                    onChange={(v) => setSlot(i, "blade", v)}
-                    placeholder="Search, e.g. DranSword or Blitz"
-                  />
-                  {cx && (
-                    <>
-                      <PartPicker
-                        label="Chip"
-                        value={s.chip}
-                        parts={byType("chip")}
-                        onChange={(v) => setSlot(i, "chip", v)}
-                      />
-                      {/* An Over Blade only fits a CX Expand (Metal) main blade,
-                          so a plain CX blade locks this slot (D49). */}
-                      <PartPicker
-                        label="Over blade"
-                        value={s.over}
-                        parts={byType("over_blade")}
-                        onChange={(v) => setSlot(i, "over", v)}
-                        disabled={!expand}
-                        placeholder={expand ? "Search (optional)" : "Expand blades only"}
-                      />
-                      <PartPicker
-                        label="Assist blade"
-                        value={s.assist}
-                        parts={byType("assist_blade")}
-                        onChange={(v) => setSlot(i, "assist", v)}
-                      />
-                    </>
-                  )}
-                  {!ratchetIntegrated && (
-                    <PartPicker
-                      label={s.blade.trim().toLowerCase() === "clockmirage" ? "Ratchet (…5 only)" : "Ratchet"}
-                      value={s.ratchet}
-                      parts={byType("ratchet")}
-                      onChange={(v) => setSlot(i, "ratchet", v)}
-                    />
-                  )}
-                  <PartPicker
-                    label="Bit"
-                    value={s.bit}
-                    parts={byType("bit")}
-                    onChange={(v) => setSlot(i, "bit", v)}
-                  />
-                </div>
+                <BeyFields row={s} catalog={catalog} onEdit={(key, v) => setSlot(i, key, v)} />
               </div>
             );
           })}
@@ -534,29 +416,126 @@ const emptySlot = (): Slot => ({ blade: "", chip: "", over: "", assist: "", ratc
 
 // The blade slot is filled by four different part types, so the picker mixes
 // them and each option carries a suffix saying which line it belongs to (D49).
+// A ratchet-integrated bit shows up in BOTH the ratchet and the bit list, so it
+// says what it is wherever it is seen.
 const BLADE_TYPES: PartType[] = ["blade", "main_blade", "metal_blade", "ratchet_blade"];
-const BLADE_SUFFIX: Partial<Record<PartType, string>> = {
+const PART_SUFFIX: Partial<Record<PartType, string>> = {
   main_blade: " · CX",
   metal_blade: " · CX Expand",
   ratchet_blade: " · no ratchet",
+  ratchet_bit: " · ratchet+bit",
 };
-const partLabel = (p: CatalogPart) => p.name + (BLADE_SUFFIX[p.type] ?? "");
+const partLabel = (p: CatalogPart) => p.name + (PART_SUFFIX[p.type] ?? "");
 const isCXBlade = (t: PartType) => t === "main_blade" || t === "metal_blade";
+const BIT_TYPES: PartType[] = ["bit", "ratchet_bit"];
 
-// What the blade typed so far makes of this row. An unrecognised or empty blade
+// What the parts typed so far make of this row. An unrecognised or empty blade
 // falls back to the basic shape, so the required fields stay stable while the
 // user is still typing.
 function shapeOf(row: Slot, catalog: CatalogPart[] | null) {
-  const blade = resolvePart(catalog ?? [], BLADE_TYPES, row.blade);
+  const c = catalog ?? [];
+  const blade = resolvePart(c, BLADE_TYPES, row.blade);
+  const bit = resolvePart(c, BIT_TYPES, row.bit);
   const cx = blade ? isCXBlade(blade.type) : false;
   return {
     blade,
+    bit,
     cx,
-    // A ratchet-integrated blade brings its own; an Over Blade only fits the
-    // Expand (Metal) main blades — the other CX blades lock that slot.
-    ratchetIntegrated: blade?.type === "ratchet_blade",
+    // An Over Blade only fits the Expand (Metal) main blades — the other CX
+    // blades lock that slot.
     expand: blade?.type === "metal_blade",
+    // Two-slot parts. A ratchet-integrated blade brings its own ratchet, and so
+    // does a ratchet-integrated bit: needsRatchet is what the form asks for.
+    ratchetIntegrated: blade?.type === "ratchet_blade",
+    combinedBit: bit?.type === "ratchet_bit",
+    needsRatchet: blade?.type !== "ratchet_blade" && bit?.type !== "ratchet_bit",
   };
+}
+
+// The slots a row must fill, once its shape is known.
+function requiredFields(row: Slot, catalog: CatalogPart[] | null): (keyof Slot)[] {
+  const { cx, needsRatchet } = shapeOf(row, catalog);
+  return [
+    "blade",
+    "bit",
+    ...(cx ? (["chip", "assist"] as (keyof Slot)[]) : []),
+    ...(needsRatchet ? (["ratchet"] as (keyof Slot)[]) : []),
+  ];
+}
+
+// Apply one field edit. A ratchet-integrated bit is a single part that fills
+// both the ratchet and the bit, so picking it in either field fills the other,
+// and changing either one back clears the pair (D49).
+function editSlot(row: Slot, catalog: CatalogPart[] | null, key: keyof Slot, v: string): Slot {
+  const next = { ...row, [key]: v };
+  if (key === "ratchet" || key === "bit") {
+    const other = key === "ratchet" ? "bit" : "ratchet";
+    const combined = resolvePart(catalog ?? [], ["ratchet_bit"], v);
+    if (combined) next[other] = partLabel(combined);
+    else if (resolvePart(catalog ?? [], ["ratchet_bit"], next[other])) next[other] = "";
+  }
+  return next;
+}
+
+// Turn one row into the parts the API accepts, or the reason it cannot be sent
+// yet. Shared by the participant deck form and the admin's record form, so both
+// accept the same shapes — Basic, CX and ratchet-integrated beys (D49).
+function buildBeyParts(
+  row: Slot,
+  catalog: CatalogPart[] | null,
+  n: number,
+): { parts?: BeyParts; error?: string } {
+  const c = catalog ?? [];
+  const missing = requiredFields(row, c).filter((k) => row[k].trim() === "");
+  if (missing.length > 0) {
+    return { error: `Bey ${n} is half filled in — pick every part for it, or clear the row.` };
+  }
+  const { blade, cx, expand, needsRatchet, combinedBit } = shapeOf(row, c);
+  if (!blade) {
+    return { error: `Bey ${n}: "${row.blade.trim()}" is not in the blade list — pick one from the suggestions.` };
+  }
+  const bit = resolvePart(c, BIT_TYPES, row.bit);
+  if (!bit) {
+    return { error: `Bey ${n}: "${row.bit.trim()}" is not in the bit list — pick one from the suggestions.` };
+  }
+  const parts: BeyParts = { blade_id: blade.id, bit_id: bit.id };
+  if (cx) {
+    const chip = resolvePart(c, ["chip"], row.chip);
+    if (!chip) {
+      return { error: `Bey ${n}: "${row.chip.trim()}" is not in the chip list — pick one from the suggestions.` };
+    }
+    const assist = resolvePart(c, ["assist_blade"], row.assist);
+    if (!assist) {
+      return { error: `Bey ${n}: "${row.assist.trim()}" is not in the assist blade list — pick one from the suggestions.` };
+    }
+    parts.chip_id = chip.id;
+    parts.assist_blade_id = assist.id;
+    // An Over Blade only fits an Expand blade. The field is disabled otherwise,
+    // so anything typed there is stale and stays unsent; when the blade IS an
+    // Expand one, a filled field has to be a real part.
+    if (expand && row.over.trim()) {
+      const over = resolvePart(c, ["over_blade"], row.over);
+      if (!over) {
+        return { error: `Bey ${n}: "${row.over.trim()}" is not in the over blade list — pick one from the suggestions.` };
+      }
+      parts.over_blade_id = over.id;
+    }
+  }
+  // A ratchet-integrated bit brings its own ratchet, so the bit alone fills both
+  // slots and no RatchetID is sent — the server accepts exactly that (D49).
+  if (needsRatchet && !combinedBit) {
+    const ratchet = resolvePart(c, ["ratchet", "ratchet_bit"], row.ratchet);
+    if (!ratchet) {
+      return { error: `Bey ${n}: "${row.ratchet.trim()}" is not in the ratchet list — pick one from the suggestions.` };
+    }
+    // ClockMirage takes only the taller "…5" ratchets (D49) — checked here so
+    // the message is instant, and again on the server.
+    if (blade.name === "ClockMirage" && !ratchet.name.endsWith("5")) {
+      return { error: `Bey ${n}: ClockMirage only takes the "…5" ratchets (like 3-85 or 9-65), not ${ratchet.name}.` };
+    }
+    parts.ratchet_id = ratchet.id;
+  }
+  return { parts };
 }
 
 // A declared bey read the way a player says it: chip + main blade, then the
@@ -635,6 +614,68 @@ function resolvePart(parts: CatalogPart[], types: PartType[], typed: string): Ca
   const t = typed.trim().toLowerCase();
   if (!t) return null;
   return parts.find((p) => types.includes(p.type) && partLabel(p).toLowerCase() === t) ?? null;
+}
+
+// The pickers for one bey. Shared by the participant deck form and the admin's
+// record form so both can enter every line (D49). A ratchet-integrated bit
+// appears in BOTH the Ratchet and Bit lists; the two fields are paired by
+// editSlot, so choosing it in either fills the other and changing either one
+// clears the pair.
+function BeyFields({
+  row,
+  catalog,
+  onEdit,
+}: {
+  row: Slot;
+  catalog: CatalogPart[] | null;
+  onEdit: (key: keyof Slot, v: string) => void;
+}) {
+  const { cx, expand, ratchetIntegrated } = shapeOf(row, catalog);
+  const byType = (...types: PartType[]) => (catalog ?? []).filter((p) => types.includes(p.type));
+  return (
+    <div className="row">
+      <PartPicker
+        label="Blade / main blade"
+        value={row.blade}
+        parts={byType(...BLADE_TYPES)}
+        onChange={(v) => onEdit("blade", v)}
+        placeholder="Search, e.g. DranSword or Blitz"
+      />
+      {cx && (
+        <>
+          <PartPicker label="Chip" value={row.chip} parts={byType("chip")} onChange={(v) => onEdit("chip", v)} />
+          {/* An Over Blade only fits a CX Expand (Metal) main blade, so a plain
+              CX blade locks this slot (D49). */}
+          <PartPicker
+            label="Over blade"
+            value={row.over}
+            parts={byType("over_blade")}
+            onChange={(v) => onEdit("over", v)}
+            disabled={!expand}
+            placeholder={expand ? "Search (optional)" : "Expand blades only"}
+          />
+          <PartPicker
+            label="Assist blade"
+            value={row.assist}
+            parts={byType("assist_blade")}
+            onChange={(v) => onEdit("assist", v)}
+          />
+        </>
+      )}
+      {/* A ratchet-integrated blade has no ratchet at all, so the field goes
+          away; otherwise it stays visible even when a ratchet-integrated bit
+          filled it, so the auto-filled pair is on screen. */}
+      {!ratchetIntegrated && (
+        <PartPicker
+          label={row.blade.trim().toLowerCase() === "clockmirage" ? "Ratchet (…5 only)" : "Ratchet"}
+          value={row.ratchet}
+          parts={byType("ratchet", "ratchet_bit")}
+          onChange={(v) => onEdit("ratchet", v)}
+        />
+      )}
+      <PartPicker label="Bit" value={row.bit} parts={byType("bit", "ratchet_bit")} onChange={(v) => onEdit("bit", v)} />
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -954,9 +995,8 @@ function AdminAddBeyForm({
   onDone: () => Promise<void>;
 }) {
   const [catalog, setCatalog] = useState<CatalogPart[] | null>(null);
-  const [blade, setBlade] = useState("");
-  const [ratchet, setRatchet] = useState("");
-  const [bit, setBit] = useState("");
+  // The admin gets the same row as a participant: any line, any shape (D49).
+  const [row, setRow] = useState<Slot>(emptySlot());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -966,23 +1006,22 @@ function AdminAddBeyForm({
       .catch(() => undefined);
   }, []);
 
+  const edit = (key: keyof Slot, v: string) => setRow((prev) => editSlot(prev, catalog, key, v));
+  const blank = !Object.values(row).some((v) => v.trim() !== "");
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!catalog) return;
-    const b = resolvePart(catalog, BLADE_TYPES, blade);
-    const r = resolvePart(catalog, ["ratchet"], ratchet);
-    const t = resolvePart(catalog, ["bit"], bit);
-    if (!b || !r || !t) {
-      setErr("Pick a Blade, Ratchet and Bit from the suggestions.");
+    const { parts, error } = buildBeyParts(row, catalog, 1);
+    if (error || !parts) {
+      setErr(error ?? "Pick the bey's parts from the suggestions.");
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      await adminRecordBey(token, regId, { blade_id: b.id, ratchet_id: r.id, bit_id: t.id });
-      setBlade("");
-      setRatchet("");
-      setBit("");
+      await adminRecordBey(token, regId, parts);
+      setRow(emptySlot());
       await onDone();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Record failed");
@@ -991,17 +1030,12 @@ function AdminAddBeyForm({
     }
   }
 
-  const byType = (...types: PartType[]) => (catalog ?? []).filter((p) => types.includes(p.type));
   return (
     <form onSubmit={submit} className="form" style={{ marginTop: 8 }}>
       <p className="card-title">Record a bey&apos;s parts myself</p>
-      <div className="row">
-        <PartPicker label="Blade / main blade" value={blade} parts={byType(...BLADE_TYPES)} onChange={setBlade} />
-        <PartPicker label="Ratchet" value={ratchet} parts={byType("ratchet")} onChange={setRatchet} />
-        <PartPicker label="Bit" value={bit} parts={byType("bit")} onChange={setBit} />
-      </div>
+      <BeyFields row={row} catalog={catalog} onEdit={edit} />
       {err && <p className="alert alert--err">{err}</p>}
-      <button className="btn btn--primary" type="submit" disabled={busy || !catalog}>
+      <button className="btn btn--primary" type="submit" disabled={busy || !catalog || blank}>
         {busy ? "Saving…" : "Record bey parts (this device)"}
       </button>
     </form>

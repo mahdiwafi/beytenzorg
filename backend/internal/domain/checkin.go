@@ -19,13 +19,23 @@ const (
 	PartTypeBit     PartType = "bit"
 
 	// Custom Line (CX) slots (D49).
-	PartTypeChip         PartType = "chip"          // Lock Chip — the CX bey's "face"
-	PartTypeMainBlade    PartType = "main_blade"    // CX Main Blade (non-Expand)
-	PartTypeMetalBlade   PartType = "metal_blade"   // CX Metal Blade — the Expand Blade that takes an Over Blade
-	PartTypeOverBlade    PartType = "over_blade"    // CX Over Blade — only on an Expand (metal) main blade
-	PartTypeAssistBlade  PartType = "assist_blade"  // CX Assist Blade — every CX bey has one
+	PartTypeChip        PartType = "chip"         // Lock Chip — the CX bey's "face"
+	PartTypeMainBlade   PartType = "main_blade"   // CX Main Blade (non-Expand)
+	PartTypeMetalBlade  PartType = "metal_blade"  // CX Metal Blade — the Expand Blade that takes an Over Blade
+	PartTypeOverBlade   PartType = "over_blade"   // CX Over Blade — only on an Expand (metal) main blade
+	PartTypeAssistBlade PartType = "assist_blade" // CX Assist Blade — every CX bey has one
+	// Parts that fill two slots at once (D49), the mirror of a
+	// Ratchet-Integrated Blade: a Ratchet-Integrated Bit (Turbo, Operate) is a
+	// bit that brings its own ratchet, so it fills the bit slot and leaves
+	// RatchetID empty.
 	PartTypeRatchetBlade PartType = "ratchet_blade" // ratchet-integrated blade: replaces Blade + Ratchet
+	PartTypeRatchetBit   PartType = "ratchet_bit"   // ratchet-integrated bit: replaces Ratchet + Bit
 )
+
+// IsBitLike reports whether a part can fill a bey's bit slot (D49).
+func IsBitLike(t PartType) bool {
+	return t == PartTypeBit || t == PartTypeRatchetBit
+}
 
 // BeyPart is one catalog entry for a Blade, Ratchet or Bit (SPEC R7).
 type BeyPart struct {

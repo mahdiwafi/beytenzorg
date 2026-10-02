@@ -641,7 +641,7 @@ func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
 	if err != nil {
 		return err
 	}
-	if bit.Type != domain.PartTypeBit {
+	if !domain.IsBitLike(bit.Type) {
 		return domain.ErrPartUnavailable
 	}
 	chip, err := lookup(in.ChipID)
@@ -669,7 +669,10 @@ func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
 	if err != nil {
 		return err
 	}
-	if ratchet.ID != "" && ratchet.Type != domain.PartTypeRatchet {
+	// Turbo and Operate appear in the ratchet list too, because a player may
+	// pick them from either side — but they are stored as the bit (D49).
+	if ratchet.ID != "" && ratchet.Type != domain.PartTypeRatchet &&
+		ratchet.Type != domain.PartTypeRatchetBit {
 		return domain.ErrPartUnavailable
 	}
 
@@ -688,6 +691,14 @@ func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
 	}
 	if cx && over.ID != "" && blade.Type != domain.PartTypeMetalBlade {
 		return domain.ErrOverBladeNeedsExpand
+	}
+	// A ratchet-integrated bit brings its own ratchet, so the slot stays empty
+	// and a separately chosen ratchet would be an extra part (D49).
+	if bit.Type == domain.PartTypeRatchetBit {
+		if ratchet.ID != "" && ratchet.ID != bit.ID {
+			return domain.ErrBeyComposition
+		}
+		return nil
 	}
 	if ratchet.ID == "" {
 		return domain.ErrBeyComposition

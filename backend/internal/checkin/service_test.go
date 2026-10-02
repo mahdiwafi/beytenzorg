@@ -547,6 +547,44 @@ func TestCXComposition(t *testing.T) {
 		}
 	})
 
+	t.Run("a ratchet-integrated bit fills both slots by itself", func(t *testing.T) {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		turbo := partNamed(t, st, domain.PartTypeRatchetBit, "Turbo")
+		// PegasusBlast ATr: Pegasus + Blast + Assault + Turbo.
+		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+			ChipID:        partNamed(t, st, domain.PartTypeChip, "Pegasus"),
+			BladeID:       partNamed(t, st, domain.PartTypeMainBlade, "Blast"),
+			AssistBladeID: partNamed(t, st, domain.PartTypeAssistBlade, "Assault"),
+			BitID:         turbo,
+		}); err != nil {
+			t.Fatalf("PegasusBlast ATr rejected: %v", err)
+		}
+		got, err := svc.ListOwnBeys(ctx, "user-1", reg.ID)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("stored beys = %d (err %v), want 1", len(got), err)
+		}
+		if got[0].RatchetID != "" {
+			t.Errorf("ratchet_id = %q, want empty — Turbo brings its own", got[0].RatchetID)
+		}
+		// The form fills both fields with the same part; sending it in the
+		// ratchet slot as well is the same part, so it is accepted.
+		if err := cx(t, BeyInput{
+			BladeID:   partNamed(t, st, domain.PartTypeBlade, "DranSword"),
+			RatchetID: turbo, BitID: turbo,
+		}); err != nil {
+			t.Fatalf("DranSword with Turbo in both slots rejected: %v", err)
+		}
+		// A different ratchet alongside it is an extra part.
+		if err := cx(t, BeyInput{
+			BladeID:   partNamed(t, st, domain.PartTypeBlade, "DranSword"),
+			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "3-60"),
+			BitID:     turbo,
+		}); !errors.Is(err, domain.ErrBeyComposition) {
+			t.Fatalf("err = %v, want ErrBeyComposition", err)
+		}
+	})
+
 	t.Run("a plain blade may not carry CX parts", func(t *testing.T) {
 		st, _, reg := seedCheckin(t)
 		svc := newSvc(st)

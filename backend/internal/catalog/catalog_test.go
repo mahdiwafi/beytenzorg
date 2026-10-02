@@ -24,6 +24,7 @@ func TestPartsCoverEverySlot(t *testing.T) {
 		domain.PartTypeOverBlade:    6,
 		domain.PartTypeAssistBlade:  19,
 		domain.PartTypeRatchetBlade: 6,
+		domain.PartTypeRatchetBit:   2,
 	}
 	for typ, n := range want {
 		if got[typ] != n {
@@ -87,6 +88,12 @@ func TestCXExamplesAreFullyStocked(t *testing.T) {
 	}
 	if !have[domain.PartTypeRatchetBlade]["GloryValkyrie"] {
 		t.Error("GloryValkyrie ratchet-integrated blade is missing")
+	}
+	// The other two-slot parts: a bit that brings its own ratchet.
+	for _, n := range []string{"Operate", "Turbo"} {
+		if !have[domain.PartTypeRatchetBit][n] {
+			t.Errorf("ratchet-integrated bit %q is missing", n)
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
-// Code generated from the Beyblade X wiki's Takara Tomy release lists (SPEC R7.2, D49).
+// Code generated from the Beyblade X wiki's Takara Tomy release lists, plus
+// Category:Ratchet-Integrated Bits (SPEC R7.2, D49).
 // DO NOT EDIT: re-generate rather than hand-patching names.
 
 package catalog
@@ -65,6 +66,9 @@ var beybladeXCatalog = []struct {
 		"Assault", "Bumper", "Charge", "Dual", "Erase", "Free", "Gravity", "Heavy", "Jaggy", "Knuckle",
 		"Massive", "Odd", "Quell", "Round", "Slash", "Turn", "Vertical", "Wheel", "Zillion",
 	}},
+	{domain.PartTypeRatchetBit, []string{
+		"Operate", "Turbo",
+	}},
 	{domain.PartTypeRatchetBlade, []string{
 		"BulletGriffon", "Cutter Shinobi", "GloryValkyrie", "HellsNether", "Rampart Aegis",
 		"Valor Bison",
@@ -102,6 +106,8 @@ var bitAbbr = map[string]string{
 	"Low Cyclone":  "LC",
 	"Low Flat":     "LF",
 	"Low Orb":      "LO",
+	"Operate":      "Op",
+	"Turbo":        "Tr",
 	"Low Point":    "LP",
 	"Low Rush":     "LR",
 	"Merge":        "M",
