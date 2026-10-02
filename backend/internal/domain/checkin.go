@@ -6,12 +6,25 @@ import (
 )
 
 // PartType is a slot in a Beyblade X combination.
+//
+// A Basic/Unique Line bey is Blade + Ratchet + Bit. A Custom Line (CX) bey
+// replaces the Blade with a Chip + a Main Blade, then adds an Assist Blade and
+// optionally an Over Blade (D49); a Ratchet-Integrated Blade takes no Ratchet at
+// all.
 type PartType string
 
 const (
 	PartTypeBlade   PartType = "blade"
 	PartTypeRatchet PartType = "ratchet"
 	PartTypeBit     PartType = "bit"
+
+	// Custom Line (CX) slots (D49).
+	PartTypeChip         PartType = "chip"          // Lock Chip — the CX bey's "face"
+	PartTypeMainBlade    PartType = "main_blade"    // CX Main Blade (non-Expand)
+	PartTypeMetalBlade   PartType = "metal_blade"   // CX Metal Blade — the Expand Blade that takes an Over Blade
+	PartTypeOverBlade    PartType = "over_blade"    // CX Over Blade — only on an Expand (metal) main blade
+	PartTypeAssistBlade  PartType = "assist_blade"  // CX Assist Blade — every CX bey has one
+	PartTypeRatchetBlade PartType = "ratchet_blade" // ratchet-integrated blade: replaces Blade + Ratchet
 )
 
 // BeyPart is one catalog entry for a Blade, Ratchet or Bit (SPEC R7).

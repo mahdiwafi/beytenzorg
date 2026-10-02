@@ -15,28 +15,25 @@ func Part(typ domain.PartType, name string) domain.BeyPart {
 	return domain.BeyPart{ID: slug(string(typ)) + "-" + slug(name), Type: typ, Name: name, Enabled: true}
 }
 
-// Parts returns the initial Beyblade X catalog.
+// Parts returns the initial Beyblade X catalog (parts.go, generated from the
+// wiki's Takara Tomy release lists).
 func Parts() []domain.BeyPart {
-	names := func(typ domain.PartType, ns ...string) []domain.BeyPart {
-		out := make([]domain.BeyPart, 0, len(ns))
-		for _, n := range ns {
-			out = append(out, Part(typ, n))
-		}
-		return out
+	total := 0
+	for _, g := range beybladeXCatalog {
+		total += len(g.Names)
 	}
-	blades := names(domain.PartTypeBlade,
-		"Wizard Arrow", "Dagger Dran", "Hells Scythe", "Phoenix Wing",
-		"Knight Mail", "Shark Edge", "Cobalt Dragoon", "Viper Tail")
-	ratchets := names(domain.PartTypeRatchet,
-		"3-60", "4-60", "5-60", "9-60", "1-60", "4-70", "5-70", "3-80")
-	bits := names(domain.PartTypeBit,
-		"Flat", "Point", "Ball", "Needle", "Taper", "Orb", "Unite", "Hexa")
-	out := make([]domain.BeyPart, 0, len(blades)+len(ratchets)+len(bits))
-	out = append(out, blades...)
-	out = append(out, ratchets...)
-	out = append(out, bits...)
+	out := make([]domain.BeyPart, 0, total)
+	for _, g := range beybladeXCatalog {
+		for _, n := range g.Names {
+			out = append(out, Part(g.Type, n))
+		}
+	}
 	return out
 }
+
+// Abbr returns the abbreviation a part is written as in product codes ("F" for
+// Flat). Only Bits have one; anything else returns "".
+func Abbr(name string) string { return bitAbbr[name] }
 
 // Seed inserts the initial catalog. Already-present entries are left untouched.
 func Seed(ctx context.Context, st store.Store) error {
