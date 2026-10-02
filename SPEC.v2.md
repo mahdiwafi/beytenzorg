@@ -40,7 +40,7 @@ registers first.
 - **Deck** — the bey(s) a participant brings; each **bey = 1 Blade + 1 Ratchet + 1 Bit** (parts from the catalog).
 - **Format (G)** — the event rule for how many beys each player registers (`1G`/`3G`/`4G`/`5G`).
 - **Calibration** — two independent windows: *player* (RP hidden until ≥8 rated matches) and *leaderboard* (bands seeded after 2–3 events).
-- **Band** — the percentile group a calibrated player sits in: **top 20%**, **top 60%**, then the remainder with **no award**.
+- **Band** — the percentile group a calibrated player sits in: **Top 20%**, **Top 60%**, then **Participant** (the remainder, with no award).
 - **Guest** — a Challonge participant whose name matches no account (D34): anchored at base RP, never tracked, never calibrated, never on the leaderboard — but their opponent still moves.
 
 ---
@@ -64,7 +64,7 @@ Rules:
 ## 5. Leaderboard (public homepage)
 
 - Lists **RP-calibrated players only**, sorted by RP descending.
-- **Two awarded bands** by RP percentile — **Top 20%** and **Top 60%** — then the remaining players in a **Top 100%** band that carries **no award**. The top-3 band was removed.
+- **Two awarded bands** by RP percentile — **Top 20%** and **Top 60%** — then everyone else in the **Participant** band, which carries **no award**. The top-3 band was removed.
 - **The top 10 ranks are highlighted** (podium/emphasis styling) regardless of band.
 - Each row: rank, username, RP, W–L. Bands appear as section headers.
 - Band sizing: top band = `ceil(20% × N)`, next up to `ceil(60% × N)`, remainder last. **No minimum pool** — a band appears from a single calibrated player, and every band holds at least one player once `N ≥ 3`.
@@ -126,7 +126,7 @@ the HTTP surface is `GET /api/leaderboard`.
 |---|---|
 | R9.1 | Record one completed rated match: score both tracked sides through the engine and persist the resulting ratings together with the match. A side with no account is a **guest** (D34) — anchored at base RP and never given a rating row. |
 | R9.2 | Applying the same `(source, external id)` twice changes nothing, and the match plus both ratings land together or not at all — an admin-triggered sync is safe to re-run. |
-| R9.3 | Serve a season's leaderboard: **RP-calibrated players only**, RP descending, in three bands — Top 20%, Top 60%, and the unawarded remainder — with the **top 10** ranks flagged. |
+| R9.3 | Serve a season's leaderboard: **RP-calibrated players only**, RP descending, in three bands — Top 20%, Top 60%, and **Participant** (unawarded) — with the **top 10** ranks flagged. |
 | R9.4 | The leaderboard endpoint is **public** (no token) and defaults to the current season when `season_id` is omitted. |
 
 **Acceptance criteria**
@@ -163,7 +163,7 @@ the HTTP surface is `GET /api/leaderboard`.
 | D32 | **Progressive K:** K ramps **40 → 24** across the 8-game calibration window, then holds at 24 — replacing the 40-then-24 step. Calibration never exceeds 10 games. |
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 | D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
-| D35 | The unawarded third band is labelled **Top 100%** (the user's own framing) and carries `awarded: false`, so the leaderboard always renders as three sections. |
+| D35 | The unawarded third band is labelled **Participant** and carries `awarded: false`, so the leaderboard always renders as three sections. |
 
 ---
 

@@ -66,8 +66,8 @@ func TestLeaderboardIsPublic(t *testing.T) {
 		t.Errorf("band 0 = %v, want an awarded Top 20%%", firstBand)
 	}
 	lastBand, _ := bands[2].(map[string]any)
-	if lastBand["label"] != "Top 100%" || lastBand["awarded"] != false {
-		t.Errorf("band 2 = %v, want an unawarded Top 100%%", lastBand)
+	if lastBand["label"] != "Participant" || lastBand["awarded"] != false {
+		t.Errorf("band 2 = %v, want an unawarded Participant band", lastBand)
 	}
 	players, _ := firstBand["players"].([]any)
 	if len(players) != 1 {

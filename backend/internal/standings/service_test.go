@@ -76,7 +76,7 @@ func TestLeaderboardBandsAndHighlights(t *testing.T) {
 		t.Fatalf("players = %d, want 12", board.NumPlayers)
 	}
 	wantSizes := []int{3, 5, 4} // ceil(20%·12)=3, ceil(60%·12)=8, remainder 4
-	wantLabels := []string{BandLabelTop20, BandLabelTop60, BandLabelTop100}
+	wantLabels := []string{BandLabelTop20, BandLabelTop60, BandLabelParticipant}
 	if len(board.Bands) != len(wantSizes) {
 		t.Fatalf("bands = %d, want %d", len(board.Bands), len(wantSizes))
 	}

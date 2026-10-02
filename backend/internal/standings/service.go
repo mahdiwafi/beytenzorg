@@ -21,12 +21,13 @@ import (
 // TopHighlight is how many leading ranks the leaderboard emphasises (D24).
 const TopHighlight = 10
 
-// Band labels (D24). The third band carries no award but keeps a label so the
-// leaderboard still renders as three headed sections.
+// Band labels (D24/D35). The third band is the pool everyone lands in; it
+// carries no award but is labelled so the leaderboard always renders as three
+// headed sections.
 const (
-	BandLabelTop20  = "Top 20%"
-	BandLabelTop60  = "Top 60%"
-	BandLabelTop100 = "Top 100%"
+	BandLabelTop20       = "Top 20%"
+	BandLabelTop60       = "Top 60%"
+	BandLabelParticipant = "Participant"
 )
 
 // Cumulative band boundaries in percent (D24).
@@ -110,7 +111,7 @@ func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard
 		Bands: []Band{
 			{Label: BandLabelTop20, Awarded: true, Players: rows[:top20]},
 			{Label: BandLabelTop60, Awarded: true, Players: rows[top20:top60]},
-			{Label: BandLabelTop100, Awarded: false, Players: rows[top60:]},
+			{Label: BandLabelParticipant, Awarded: false, Players: rows[top60:]},
 		},
 	}, nil
 }
