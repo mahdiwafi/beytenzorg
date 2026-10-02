@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { AdminReview, ParticipantBeyCard } from "@/components/bey";
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import {
   AdminRegDetail,
   AdminUser,
@@ -42,6 +42,18 @@ type Mode = "register" | "login";
 // The leaderboard is the public homepage (D20); the rest need an account.
 type Tab = "leaderboard" | "events" | "mine" | "admin";
 
+// The deck/review screens pull in the QR renderer and are only ever shown to a
+// signed-in player or an admin, so they are split out of the first-load bundle:
+// an anonymous visitor (and the desk-scan shell) hydrates without them.
+const ParticipantBeyCard = dynamic(
+  () => import("@/components/bey").then((m) => m.ParticipantBeyCard),
+  { ssr: false },
+);
+const AdminReview = dynamic(
+  () => import("@/components/bey").then((m) => m.AdminReview),
+  { ssr: false },
+);
+
 const STATUS_LABEL: Record<string, string> = {
   draft: "Draft",
   open: "Open",
@@ -71,12 +83,41 @@ function fmtDateTime(iso: string) {
 }
 
 // The code in ?scan=…, put there by scanning a participant's QR at the desk
-// (R5.5). Read during render: the query string only exists in the browser, and
-// nothing derived from it is drawn before mount, so the server and first client
-// render still agree.
+// (R5.5). Browser-only, so it is read through useBrowserValue below.
 function scanCodeFromURL(): string {
   if (typeof window === "undefined") return "";
   return (new URLSearchParams(window.location.search).get("scan") ?? "").trim().toUpperCase();
+}
+
+function readStoredToken(): string {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem("beytenzorg_token") ?? "";
+}
+
+// Read a browser-only value without breaking hydration: the server snapshot is
+// always "", and React swaps in the real value after hydrating. The subscribe
+// fn is a no-op — these values do not change during a session.
+function useBrowserValue(read: () => string): string {
+  return useSyncExternalStore(
+    () => () => {},
+    read,
+    () => "",
+  );
+}
+
+// The prefetch app/layout.tsx started while the HTML was parsing (see
+// SCAN_PREFETCH there). Consumed once, and only for the code it was made for.
+type ScanPrefetch = { code: string; promise: Promise<{ registration: AdminRegDetail }> };
+
+function takeScanPrefetch(code: string): Promise<{ registration: AdminRegDetail }> | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { __btzScan?: ScanPrefetch };
+  if (w.__btzScan && w.__btzScan.code === code) {
+    const promise = w.__btzScan.promise;
+    w.__btzScan = undefined;
+    return promise;
+  }
+  return null;
 }
 
 function fmtPrice(n: number) {
@@ -105,17 +146,17 @@ export default function Home() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [busy, setBusy] = useState(false);
   const [reviewEventId, setReviewEventId] = useState<string | null>(null);
-  const [scanCode] = useState(scanCodeFromURL);
+  // Browser-only values (the ?scan= code, the stored token), read through
+  // useSyncExternalStore so the hydration render uses the server snapshot ("")
+  // and matches the server HTML. useState(readFn) would instead mismatch and
+  // make React throw away and re-render the tree.
+  const scanCode = useBrowserValue(scanCodeFromURL);
+  const storedToken = useBrowserValue(readStoredToken);
   const [scanRegId, setScanRegId] = useState<string | null>(null);
   // The scanned registration, straight from the desk-lookup response, so the
   // admin panel can render it without waiting for the queue + detail round trips.
   const [scanDetail, setScanDetail] = useState<AdminRegDetail | null>(null);
   const [scanDone, setScanDone] = useState(false);
-  // The token as it was on first paint. Read during render (browser-only) so the
-  // scan can fire before /api/auth/me answers — that call is what used to gate it.
-  const [storedToken] = useState(() =>
-    typeof window === "undefined" ? "" : (localStorage.getItem("beytenzorg_token") ?? ""),
-  );
   const scanKey = useRef("");
 
   useEffect(() => {
@@ -167,7 +208,10 @@ export default function Home() {
       if (!tok || scanKey.current === key) return; // no session yet, or already tried
       scanKey.current = key;
       try {
-        const res = await adminRegistrationByProof(tok, scanCode);
+        // The layout's inline script may already have this request in flight
+        // (started while the bundle was still downloading); use it if so.
+        const prefetched = takeScanPrefetch(scanCode);
+        const res = await (prefetched ?? adminRegistrationByProof(tok, scanCode));
         if (!alive) return;
         setScanDetail(res.registration);
         setScanRegId(res.registration.id);

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -471,7 +472,10 @@ func (s *Service) AdminDetailByProof(ctx context.Context, code string) (AdminDet
 	if err != nil {
 		return AdminDetailView{}, err
 	}
-	return s.AdminDetail(ctx, reg.ID)
+	// The lookup already returned the row, so go straight to the detail — asking
+	// GetRegistrationByID again here would be a second round trip for a row we
+	// are holding (and this is the desk-scan path, where latency is the point).
+	return s.adminDetailFor(ctx, reg)
 }
 
 // AdminDetail returns one registration plus its beys (metadata + part names).
@@ -480,31 +484,101 @@ func (s *Service) AdminDetail(ctx context.Context, regID string) (AdminDetailVie
 	if err != nil {
 		return AdminDetailView{}, err
 	}
-	ev, err := s.st.GetEvent(ctx, reg.EventID)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		return AdminDetailView{}, err
+	return s.adminDetailFor(ctx, reg)
+}
+
+// adminDetailFor assembles the admin detail view from a registration the caller
+// already has. The four side loads are independent, so they run concurrently:
+// on the hosted stack each store call is a cross-region round trip to Postgres,
+// and doing them one after another is what made a desk scan feel slow.
+//
+// Part names come from ONE catalog read indexed by id, rather than a GetPart per
+// part — a 3G deck has nine parts, which used to be nine extra round trips.
+func (s *Service) adminDetailFor(ctx context.Context, reg domain.Registration) (AdminDetailView, error) {
+	var (
+		ev       domain.Event
+		beys     []domain.Bey
+		names    map[string]string
+		user     domain.User
+		hasUser  bool
+		hasPhoto bool
+		evErr    error
+		beysErr  error
+		photoErr error
+		namesErr error
+	)
+	var wg sync.WaitGroup
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		ev, evErr = s.st.GetEvent(ctx, reg.EventID)
+	}()
+	go func() {
+		defer wg.Done()
+		beys, beysErr = s.st.ListBeysByRegistration(ctx, reg.ID)
+	}()
+	go func() {
+		defer wg.Done()
+		hasPhoto, photoErr = s.st.RegistrationHasPhoto(ctx, reg.ID)
+	}()
+	go func() {
+		defer wg.Done()
+		names, namesErr = s.catalogNames(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		// The account may be missing; that is not fatal (the detail view just
+		// shows the registration without a username), matching the old flow.
+		if u, err := s.st.GetUserByID(ctx, reg.UserID); err == nil {
+			user, hasUser = u, true
+		}
+	}()
+	wg.Wait()
+
+	if evErr != nil && !errors.Is(evErr, domain.ErrNotFound) {
+		return AdminDetailView{}, evErr
 	}
-	beys, err := s.st.ListBeysByRegistration(ctx, reg.ID)
-	if err != nil {
-		return AdminDetailView{}, err
+	if beysErr != nil {
+		return AdminDetailView{}, beysErr
 	}
-	hasDeckPhoto, err := s.st.RegistrationHasPhoto(ctx, reg.ID)
-	if err != nil {
-		return AdminDetailView{}, err
+	if photoErr != nil {
+		return AdminDetailView{}, photoErr
 	}
-	out := AdminDetailView{Registration: reg, Event: ev, HasDeckPhoto: hasDeckPhoto}
-	if u, err := s.st.GetUserByID(ctx, reg.UserID); err == nil {
-		out.Username = u.Username
-		out.UserEmail = u.Email
+	if namesErr != nil {
+		return AdminDetailView{}, namesErr
+	}
+	out := AdminDetailView{Registration: reg, Event: ev, HasDeckPhoto: hasPhoto}
+	if hasUser {
+		out.Username = user.Username
+		out.UserEmail = user.Email
 	}
 	for _, b := range beys {
-		meta, err := s.toMeta(ctx, b)
-		if err != nil {
-			return AdminDetailView{}, err
-		}
-		out.Beys = append(out.Beys, meta)
+		out.Beys = append(out.Beys, metaFrom(names, b))
 	}
 	return out, nil
+}
+
+// catalogNames reads the parts catalog once and indexes name by id, so a deck's
+// parts resolve without a query per part.
+func (s *Service) catalogNames(ctx context.Context) (map[string]string, error) {
+	parts, err := s.st.ListParts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(parts))
+	for _, p := range parts {
+		names[p.ID] = p.Name
+	}
+	return names, nil
+}
+
+// metaFrom builds one bey's view from an already-loaded catalog index.
+func metaFrom(names map[string]string, b domain.Bey) BeyMeta {
+	return BeyMeta{
+		ID: b.ID, BladeID: b.BladeID, RatchetID: b.RatchetID, BitID: b.BitID,
+		BladeName: names[b.BladeID], RatchetName: names[b.RatchetID], BitName: names[b.BitID],
+		Source: b.Source, CreatedAt: b.CreatedAt,
+	}
 }
 
 // deckSize returns the number of beys the registration's event format requires.
@@ -559,38 +633,15 @@ func (s *Service) forward(ctx context.Context, reg domain.Registration, beys []d
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		s.logf("deck photo read failed for registration %s: %v", reg.ID, err)
 	}
-	for _, b := range beys {
-		if meta, err := s.toMeta(ctx, b); err == nil {
-			m.Setups = append(m.Setups, SetupLine{Blade: meta.BladeName, Ratchet: meta.RatchetName, Bit: meta.BitName})
+	// One catalog read for the whole deck, not a GetPart per part.
+	if names, err := s.catalogNames(ctx); err == nil {
+		for _, b := range beys {
+			m.Setups = append(m.Setups, SetupLine{Blade: names[b.BladeID], Ratchet: names[b.RatchetID], Bit: names[b.BitID]})
 		}
 	}
 	if err := s.wa.Send(ctx, m); err != nil {
 		s.logf("whatsapp forward failed for registration %s: %v", reg.ID, err)
 	}
-}
-
-func (s *Service) toMeta(ctx context.Context, b domain.Bey) (BeyMeta, error) {
-	names, err := s.partNames(ctx, b.BladeID, b.RatchetID, b.BitID)
-	if err != nil {
-		return BeyMeta{}, err
-	}
-	return BeyMeta{
-		ID: b.ID, BladeID: b.BladeID, RatchetID: b.RatchetID, BitID: b.BitID,
-		BladeName: names[0], RatchetName: names[1], BitName: names[2],
-		Source: b.Source, CreatedAt: b.CreatedAt,
-	}, nil
-}
-
-func (s *Service) partNames(ctx context.Context, ids ...string) ([]string, error) {
-	out := make([]string, 0, len(ids))
-	for _, idStr := range ids {
-		p, err := s.st.GetPart(ctx, idStr)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p.Name)
-	}
-	return out, nil
 }
 
 // normalizeImage sniffs the magic bytes and caps the size (AC-R4.2). The
