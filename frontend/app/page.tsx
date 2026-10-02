@@ -105,6 +105,11 @@ function useBrowserValue(read: () => string): string {
   );
 }
 
+// How long the desk scan waits before giving up. The lookup itself is a couple
+// of hundred ms when warm, so anything near this is a dead venue connection:
+// better a clear message than an "Opening…" spinner that never ends.
+const SCAN_TIMEOUT_MS = 25000;
+
 // The prefetch app/layout.tsx started while the HTML was parsing (see
 // SCAN_PREFETCH there). Consumed once, and only for the code it was made for.
 type ScanPrefetch = { code: string; promise: Promise<{ registration: AdminRegDetail }> };
@@ -158,6 +163,16 @@ export default function Home() {
   const [scanDetail, setScanDetail] = useState<AdminRegDetail | null>(null);
   const [scanDone, setScanDone] = useState(false);
   const scanKey = useRef("");
+  // True from mount until real unmount. Ref-lifetime, not effect-lifetime: the
+  // scan effect re-runs when the token arrives, and that must not cancel a
+  // lookup that is already in flight (see the effect below).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const t = localStorage.getItem("beytenzorg_token");
@@ -195,24 +210,34 @@ export default function Home() {
   }, [token]);
 
   // A scanned QR opens that participant's registration for the admin (R5.5):
-  // no scrolling the queue to match a username by eye. It reads the token from
-  // storage rather than the `token` state, so the lookup starts at once instead
-  // of waiting for /api/auth/me — on a desk phone that round trip is the bulk of
-  // the delay. The dependency on `token` still re-runs it after a fresh sign-in.
+  // no scrolling the queue to match a username by eye.
   useEffect(() => {
     if (!scanCode) return;
-    let alive = true;
-    async function openScanned() {
-      const tok = localStorage.getItem("beytenzorg_token") ?? "";
-      const key = tok + "|" + scanCode;
-      if (!tok || scanKey.current === key) return; // no session yet, or already tried
-      scanKey.current = key;
-      try {
-        // The layout's inline script may already have this request in flight
-        // (started while the bundle was still downloading); use it if so.
-        const prefetched = takeScanPrefetch(scanCode);
-        const res = await (prefetched ?? adminRegistrationByProof(tok, scanCode));
-        if (!alive) return;
+    // Read the token from storage rather than the `token` state so the lookup
+    // can start before /api/auth/me answers — that call used to gate it.
+    const tok = typeof window === "undefined" ? "" : (localStorage.getItem("beytenzorg_token") ?? "");
+    const key = tok + "|" + scanCode;
+    if (!tok || scanKey.current === key) return; // no session yet, or already started
+    scanKey.current = key;
+
+    // The layout's inline script may already have this request in flight
+    // (started while the bundle was still downloading); use it if so.
+    const prefetched = takeScanPrefetch(scanCode);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    // No per-run "alive" flag here. `token` is a dependency, so this effect
+    // re-runs when /api/auth/me lands; a per-run flag would then discard the
+    // in-flight result while scanKey.current blocks a retry, leaving the desk
+    // scan stuck on "Opening…" forever. Only a real unmount cancels now, and a
+    // timeout turns a dead connection into a message instead of a hang.
+    Promise.race([
+      prefetched ?? adminRegistrationByProof(tok, scanCode),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), SCAN_TIMEOUT_MS);
+      }),
+    ])
+      .then((res) => {
+        if (!mounted.current) return;
         setScanDetail(res.registration);
         setScanRegId(res.registration.id);
         setReviewEventId(res.registration.event_id);
@@ -220,19 +245,20 @@ export default function Home() {
         setScanDone(true);
         // Drop the code from the URL: a refresh should not re-open it.
         window.history.replaceState(null, "", window.location.pathname);
-      } catch (err) {
-        if (!alive) return;
+      })
+      .catch((err) => {
+        if (!mounted.current) return;
         setScanDone(true);
         const msg = err instanceof Error ? err.message : "";
         setNotice(
-          msg === "not found" ? `No registration matches code ${scanCode}.` : "Could not open the scanned code.",
+          msg === "not found"
+            ? `No registration matches code ${scanCode}.`
+            : msg === "timeout"
+              ? "The desk lookup timed out — check the connection and scan again."
+              : "Could not open the scanned code.",
         );
-      }
-    }
-    void openScanned();
-    return () => {
-      alive = false;
-    };
+      })
+      .finally(() => clearTimeout(timer));
   }, [scanCode, token]);
 
   // The leaderboard is public: it loads with no session at all, so a signed-out
