@@ -56,7 +56,7 @@ considered and dropped (D38).
 3. **Participant sets the deck** — exactly `deck_size` beys (parts) **and** uploads **one photo of the whole deck**.
 4. **At the desk** the admin performs the physical bey check and collects payment (cash or QRIS).
 5. If both are fine, the admin **accepts** in the web → sets *deck verified* + *paid*.
-6. The **participant generates a QR**, the **admin scans it** → the participant is **added to the Challonge bracket**.
+6. The **participant shows a QR** (a link carrying their proof code), the **admin scans it** → that registration opens in the review queue, and the admin **adds them to the Challonge bracket**. Working the queue and typing the code still work; the scan just skips the search (D39).
 
 Rules:
 - The QR is unavailable until **both** flags are set.
@@ -192,6 +192,7 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 | D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
 | D35 | The unawarded third band is labelled **Participant** and carries `awarded: false`, so the leaderboard always renders as three sections. |
+| D39 | **The desk QR is a link, not a scanner.** The participant's QR encodes `…/?scan=<proof code>`; the admin's own camera app opens it and the app resolves the code to that registration in the review queue (R5.5). So there is no camera library, no permission prompt, and no in-app scanner — and the proof code stays a readable identifier, because the admin can still type it or work the queue by hand. The code is not a secret for the same reason: the only action it leads to is admin-gated and already idempotent. |
 | D38 | **An existing admin grants the admin role in-app** (`GET /api/admin/users`, `PATCH /api/admin/users/{id}`), replacing the `ADMIN_EMAILS` allowlist this spec used to propose. An env allowlist needs a redeploy per change and owns the league from outside the app; the in-app grant is immediate, visible in the user list, and needs no infrastructure. The bootstrap rule still makes the first account the admin. Two guards: the **last admin cannot be demoted**, and the role is only re-read from the token, so a promoted user signs in again. |
 | D37 | **Results sync is admin-triggered and idempotent, keyed on the Challonge match id.** A bracket participant links to an account only through the `ChallongeParticipantID` the QR add writes — there is no name matching, so a hand-added participant is a guest (D34) rather than a guess that could double-count a registered account. |
 | D36 | **Every event managed in the app is rated.** `is_rated` defaults to **true** and is no longer an admin choice — an unrated event is played in plain Challonge, where its matches never reach us, so the rating pipeline only ever sees rated events. The field and column stay (an unrated event is not worth a destructive migration), and no code enforces the flag: a guard that can never fail is worse than none. Test events go in a throwaway season instead. |
@@ -216,10 +217,9 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 1. Is **match history** public or login-only?
 2. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
 3. Is the **QR single-use / expiring**, or idempotent per registration?
-   *(Reality check: there is no QR yet. The participant gets a **proof code**
-   (R3.2) which they show at the desk and the admin matches in the queue, then
-   presses *add to bracket*. A QR would not change that call — it is the same
-   `POST /api/admin/registrations/{id}/add-to-bracket` — so the only thing left
-   to decide is the code's lifetime.)*
+   *(Closed by D39: the code need not be secret or expiring, because the only
+   thing it can lead to is an admin-gated, already-idempotent action.)*
 
-*(Closed: the `is_rated` gate — settled by D36.)*
+*(Closed: the `is_rated` gate — settled by D36. The QR's lifetime — settled by
+D39: the code need not be secret, because the action it triggers is admin-gated
+and already idempotent.)*

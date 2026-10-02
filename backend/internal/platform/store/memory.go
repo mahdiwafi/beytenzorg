@@ -311,6 +311,16 @@ func (m *MemoryStore) ListRegistrationsByUser(_ context.Context, userID string) 
 	return out, nil
 }
 
+func (m *MemoryStore) GetRegistrationByProofCode(_ context.Context, code string) (domain.Registration, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id, ok := m.proofCodeOwner[code]
+	if !ok {
+		return domain.Registration{}, domain.ErrNotFound
+	}
+	return m.regsByID[id], nil
+}
+
 func (m *MemoryStore) UpdateRegistration(_ context.Context, r domain.Registration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

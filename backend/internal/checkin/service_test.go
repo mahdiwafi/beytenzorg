@@ -379,3 +379,28 @@ func TestAdminBeyAndDeckPhoto(t *testing.T) {
 		t.Fatalf("confirm after admin bey + deck photo: %v", err)
 	}
 }
+
+// R5.5: the proof code on the participant's QR resolves to their registration,
+// forgiving case and stray spaces — the desk also types it by hand when a
+// screen is unreadable.
+func TestAdminDetailByProof(t *testing.T) {
+	st, _, reg := seedCheckin(t)
+	svc := newSvc(st)
+	ctx := context.Background()
+
+	for _, code := range []string{"TESTCODE1", "testcode1", "  testcode1  "} {
+		d, err := svc.AdminDetailByProof(ctx, code)
+		if err != nil {
+			t.Fatalf("resolve %q: %v", code, err)
+		}
+		if d.Registration.ID != reg.ID {
+			t.Fatalf("resolve %q gave %s, want %s", code, d.Registration.ID, reg.ID)
+		}
+	}
+	if _, err := svc.AdminDetailByProof(ctx, "NOSUCH99"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown code = %v, want ErrNotFound", err)
+	}
+	if _, err := svc.AdminDetailByProof(ctx, "   "); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("blank code = %v, want ErrInvalidInput", err)
+	}
+}

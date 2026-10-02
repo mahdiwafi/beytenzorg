@@ -457,6 +457,23 @@ func (s *Service) EventQueue(ctx context.Context, eventID string) ([]QueueItem, 
 	return out, ev, nil
 }
 
+// AdminDetailByProof resolves the proof code a participant shows at the desk
+// (R5.5) into the same detail view the review queue serves — so a scan lands
+// the admin on the registration instead of asking them to scroll the queue for
+// a username. The code is stored uppercase; case and stray spaces are forgiven
+// because this is also typed by hand when a phone screen is unreadable.
+func (s *Service) AdminDetailByProof(ctx context.Context, code string) (AdminDetailView, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return AdminDetailView{}, domain.ErrInvalidInput
+	}
+	reg, err := s.st.GetRegistrationByProofCode(ctx, code)
+	if err != nil {
+		return AdminDetailView{}, err
+	}
+	return s.AdminDetail(ctx, reg.ID)
+}
+
 // AdminDetail returns one registration plus its beys (metadata + part names).
 func (s *Service) AdminDetail(ctx context.Context, regID string) (AdminDetailView, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)

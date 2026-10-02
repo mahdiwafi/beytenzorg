@@ -194,6 +194,15 @@ WHERE id = $1`,
 	return nil
 }
 
+// GetRegistrationByProofCode resolves the code a participant shows at the desk.
+// The code is unique (uq_reg_proof), so this can never be ambiguous.
+func (p *PostgresStore) GetRegistrationByProofCode(ctx context.Context, code string) (domain.Registration, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
+FROM registrations WHERE proof_code = $1`, code)
+	return scanRegistration(row)
+}
+
 func scanRegistration(row pgx.Row) (domain.Registration, error) {
 	var r domain.Registration
 	if err := row.Scan(&r.ID, &r.EventID, &r.UserID, &r.Status, &r.ProofCode,

@@ -312,6 +312,15 @@ export function adminQueue(token: string, eventId: string) {
   return request<AdminQueue>(`/api/admin/events/${eventId}/registrations`, token);
 }
 
+// R5.5 — resolve the proof code a participant shows at the desk (the QR encodes
+// a link carrying it) into the same detail view the review queue serves.
+export function adminRegistrationByProof(token: string, code: string) {
+  return request<{ registration: AdminRegDetail }>(
+    `/api/admin/proofs/${encodeURIComponent(code)}`,
+    token,
+  );
+}
+
 export function adminRegistration(token: string, registrationId: string) {
   return request<{ registration: AdminRegDetail }>(`/api/admin/registrations/${registrationId}`, token);
 }

@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	// R5 admin confirmation queue + actions
 	mux.HandleFunc("GET /api/admin/events/{id}/registrations", s.requireAdmin(s.handleEventQueue))
 	mux.HandleFunc("GET /api/admin/registrations/{id}", s.requireAdmin(s.handleAdminRegistration))
+	// R5.5 scan: the proof code from the participant's QR resolves to their registration.
+	mux.HandleFunc("GET /api/admin/proofs/{code}", s.requireAdmin(s.handleRegistrationByProof))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/confirm", s.requireAdmin(s.handleConfirm))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/retake", s.requireAdmin(s.handleRetake))
 	mux.HandleFunc("POST /api/admin/registrations/{id}/beys", s.requireAdmin(s.handleAdminBey))

@@ -7,6 +7,7 @@
 // bytes and shows an object URL.
 
 import { FormEvent, useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import {
   AdminQueue,
   AdminRegDetail,
@@ -116,6 +117,10 @@ export function ParticipantBeyCard({
   onChanged: () => Promise<void>;
 }) {
   const canEdit = editable(reg.status);
+  // This card only ever renders for a signed-in visitor (the token comes from
+  // localStorage), so it is never part of the server-rendered HTML and reading
+  // window here cannot cause a hydration mismatch.
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
   const deck = Math.max(1, reg.event.deck_size || 1); // event G format
   const [catalog, setCatalog] = useState<CatalogPart[] | null>(null);
   const [beys, setBeys] = useState<BeyView[] | null>(null);
@@ -248,6 +253,20 @@ export function ParticipantBeyCard({
         <div style={s.proofBox}>
           <div style={s.muted}>Your proof code</div>
           <div style={s.proofCode}>{reg.proof_code}</div>
+          {/* A scan opens this exact registration for the admin, who otherwise
+              has to find the username in the event queue (R5.5). Encoded as a
+              link so the phone's own camera app can read it — no scanner to
+              build or permission to grant. */}
+          {origin && (
+            <div style={s.qrWrap}>
+              <div style={s.qrBox}>
+                <QRCodeSVG value={`${origin}/?scan=${reg.proof_code}`} size={128} level="M" />
+              </div>
+              <p style={s.muted}>
+                Show this at the desk — the admin scans it and your registration opens.
+              </p>
+            </div>
+          )}
         </div>
       ) : canEdit && deckReady ? (
         <p style={s.notice}>
@@ -365,10 +384,13 @@ function PartSelect({
 export function AdminReview({
   token,
   eventId,
+  initialRegistrationId,
   onClose,
 }: {
   token: string;
   eventId: string;
+  // R5.5 — a scanned QR opens that registration straight away.
+  initialRegistrationId?: string;
   onClose: () => void;
 }) {
   const [queue, setQueue] = useState<AdminQueue | null>(null);
@@ -465,6 +487,18 @@ export function AdminReview({
         if (!alive) return;
         setQueue(q);
         setNotice("");
+        // A scanned QR (R5.5) says exactly who the admin is standing in front
+        // of, so open that registration instead of making them hunt the queue.
+        const focus = q.registrations.some((r) => r.id === initialRegistrationId)
+          ? initialRegistrationId!
+          : null;
+        if (focus) {
+          setSelectedId(focus);
+          setNote("");
+          return adminRegistration(token, focus).then((res) => {
+            if (alive) setDetail(res.registration);
+          });
+        }
         setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
       })
       .catch((ex) => {
@@ -473,7 +507,7 @@ export function AdminReview({
     return () => {
       alive = false;
     };
-  }, [eventId, token]);
+  }, [eventId, token, initialRegistrationId]);
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
@@ -843,6 +877,8 @@ const s: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     flexShrink: 0,
   },
+  qrWrap: { marginTop: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 },
+  qrBox: { background: "#ffffff", padding: 8, borderRadius: 10, lineHeight: 0 },
   proofBox: {
     border: "1px dashed var(--ok)",
     background: "var(--ok-soft)",

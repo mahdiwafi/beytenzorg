@@ -138,12 +138,14 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R5.2 Admin actions: **confirm** (paid + verified), **request retake** (→ `submitted` + note), **record/correct a bey's parts** and **capture the deck photo** themselves, then confirm.
 - R5.3 Confirmation requires the **full deck** (`deck_size` beys' parts declared/verified) **and a deck photo present** (D18) — a 3G event cannot be confirmed with 1–2 beys (D17).
 - R5.4 On confirm, forward the single deck photo to the configured WhatsApp record (mock in dev/test).
+- R5.5 The admin resolves a participant's **proof code** — scanned from their QR or typed — straight to that registration, instead of matching a username by eye in the queue (D39).
 - **AC-R5.1** Given a registration in `submitted` with a full deck + deck photo, when admin confirms, then status → `confirmed` and proof code becomes visible.
 - **AC-R5.2** Given a registration with no deck photo — or no beys at all — when admin attempts confirm, then API returns `422` and status is unchanged.
 - **AC-R5.3** Given admin "request retake", then status reverts to `submitted` with the admin's note attached (asking for a clearer deck photo).
 - **AC-R5.4** Given a successful confirm, when the WhatsApp adapter is enabled, then a send is recorded (deck photo, username, event, parts); failures log and do not block confirmation.
 - **AC-R5.5** Given a non-admin, when they call confirm/retake/capture, then API returns `403`.
 - **AC-R5.6** Given a `deck_size` > 1 registration with fewer than `deck_size` beys, when admin attempts confirm, then API returns `422` (`ErrBeyCountMismatch`) and status stays unchanged until the deck is full.
+- **AC-R5.7** Given a proof code, when an admin resolves it (case and surrounding spaces forgiven), then the same registration detail the review queue serves is returned; an unknown code returns `404`, and a non-admin `403`.
 
 ### R6 Challonge add & auto-create
 - R6.1 After `confirmed`, the system adds the participant to the event's **Stage 1 (Round Robin)** bracket by email + username; stores Challonge participant id → `added_to_bracket`.

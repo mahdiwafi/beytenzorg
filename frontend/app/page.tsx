@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { AdminReview, ParticipantBeyCard } from "@/components/bey";
 import {
   AdminUser,
+  adminRegistrationByProof,
   adminSyncRatings,
   adminSyncToBracket,
   ApiAuthError,
@@ -65,6 +66,15 @@ function fmtDateTime(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+// The code in ?scan=…, put there by scanning a participant's QR at the desk
+// (R5.5). Read during render: the query string only exists in the browser, and
+// nothing derived from it is drawn before mount, so the server and first client
+// render still agree.
+function scanCodeFromURL(): string {
+  if (typeof window === "undefined") return "";
+  return (new URLSearchParams(window.location.search).get("scan") ?? "").trim().toUpperCase();
+}
+
 function fmtPrice(n: number) {
   return "Rp " + n.toLocaleString("id-ID");
 }
@@ -90,6 +100,8 @@ export default function Home() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [busy, setBusy] = useState(false);
   const [reviewEventId, setReviewEventId] = useState<string | null>(null);
+  const [scanCode] = useState(scanCodeFromURL);
+  const [scanRegId, setScanRegId] = useState<string | null>(null);
 
   useEffect(() => {
     const t = localStorage.getItem("beytenzorg_token");
@@ -125,6 +137,36 @@ export default function Home() {
       alive = false;
     };
   }, [token]);
+
+  // A scanned QR opens that participant's registration for the admin (R5.5):
+  // no scrolling the queue to match a username by eye. It waits for an admin
+  // session, so a scan on a cold browser resolves itself after signing in.
+  useEffect(() => {
+    if (!scanCode) return;
+    let alive = true;
+    async function openScanned() {
+      if (!token || account?.role !== "admin") return;
+      try {
+        const res = await adminRegistrationByProof(token, scanCode);
+        if (!alive) return;
+        setTab("admin");
+        setReviewEventId(res.registration.event_id);
+        setScanRegId(res.registration.id);
+        // Drop the code from the URL: a refresh should not re-open it.
+        window.history.replaceState(null, "", window.location.pathname);
+      } catch (err) {
+        if (!alive) return;
+        const msg = err instanceof Error ? err.message : "";
+        setNotice(
+          msg === "not found" ? `No registration matches code ${scanCode}.` : "Could not open the scanned code.",
+        );
+      }
+    }
+    void openScanned();
+    return () => {
+      alive = false;
+    };
+  }, [scanCode, token, account]);
 
   // The leaderboard is public: it loads with no session at all, so a signed-out
   // visitor gets the standings rather than a login wall (D20).
@@ -277,6 +319,11 @@ export default function Home() {
       </nav>
 
       {notice && <p style={styles.notice}>{notice}</p>}
+      {scanCode && account && account.role !== "admin" && (
+        <p style={styles.error}>
+          Code {scanCode} is a desk scan — it needs an admin account to open.
+        </p>
+      )}
 
       {tab === "leaderboard" && (
         <LeaderboardPanel
@@ -319,6 +366,7 @@ export default function Home() {
             <AdminReview
               token={token!}
               eventId={reviewEventId}
+              initialRegistrationId={scanRegId ?? undefined}
               onClose={() => setReviewEventId(null)}
             />
           )}

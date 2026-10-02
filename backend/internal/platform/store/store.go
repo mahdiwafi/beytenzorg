@@ -35,6 +35,9 @@ type Store interface {
 	CreateRegistration(ctx context.Context, r domain.Registration) (domain.Registration, error)
 	GetRegistrationByID(ctx context.Context, id string) (domain.Registration, error)
 	GetRegistrationByEventUser(ctx context.Context, eventID, userID string) (domain.Registration, error)
+	// R3.3/R5.5 — the code the participant shows at the desk resolves to their
+	// registration, so the admin never has to find them in the queue.
+	GetRegistrationByProofCode(ctx context.Context, code string) (domain.Registration, error)
 	ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error)
 	ListRegistrationsByEvent(ctx context.Context, eventID string) ([]domain.Registration, error) // admin queue (R5)
 	UpdateRegistration(ctx context.Context, r domain.Registration) error

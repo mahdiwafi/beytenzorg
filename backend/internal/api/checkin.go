@@ -171,6 +171,17 @@ func (s *Server) handleAdminRegistration(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d)})
 }
 
+// R5.5 — resolve the proof code from the QR the admin scanned (or typed) into
+// the same registration view the review queue uses.
+func (s *Server) handleRegistrationByProof(w http.ResponseWriter, r *http.Request) {
+	d, err := s.checkSvc.AdminDetailByProof(r.Context(), r.PathValue("code"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d)})
+}
+
 func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.checkSvc.Confirm(r.Context(), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
