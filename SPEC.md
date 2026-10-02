@@ -246,6 +246,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 - **QRIS payments** — replaces manual mark-paid with a PSP webhook (needs a merchant account).
 - **AI part recognition** — uses stored deck photos + catalog to auto-suggest Blade/Ratchet/Bit.
 - **WhatsApp forward**, **caste/guard/challenge matches**, **tournament summary**, **deck lock**.
+- **Email-based self-service password reset** (would replace D43's admin hand-off). Prerequisite is a **domain we own** — a provider (e.g. Resend/Brevo) can only deliver to arbitrary inboxes from a domain with SPF/DKIM/DMARC records, and `*.vercel.app` is not one. The code is small (a `Mailer` adapter behind the existing request flow, plus a hashed, expiring, single-use token); the admin path stays as the fallback. Deferred until the domain exists.
 
 ---
 
@@ -296,7 +297,7 @@ Challonge stays the bracket tool and the source of match results (D4); the sync 
 | D40 | **Match history is login-only.** `GET /api/events/{id}/matches` requires an account (R6.6); the *results* are public, the endpoint is not. |
 | D41 | **The deck lock (D27) is dropped.** A deck stays editable until the bracket starts; no re-scan flag and no photo-only window is built. The complexity was never justified at this scale — the admin sees each deck at the desk anyway. |
 | D42 | **Brand = the club's own brand sheet.** Palette black `#000000`, lime `#bdd631`, green `#8ac541`, white `#ffffff`; the circular BTZ badge is the logo and app icon. Lives in `frontend/app/globals.css` tokens + `frontend/public/btz-badge*.png`. |
-| D43 | **Password recovery is admin-mediated, not email-based.** The stack has no email service, so a self-service reset link is not possible. Instead: the account **requests** a reset (recorded on the user row, shown in the admin list, and answered identically for unknown emails so accounts cannot be enumerated) → an **admin issues** a one-time temporary password, returned once for handing over → the player **changes** it to their own. A temp password is generated from an unambiguous alphabet so it can be read aloud. |
+| D44 | **Email-based self-service reset is deferred, not rejected.** D43's admin-mediated flow stands. The blocker is not code but a **domain we own**: providers only deliver to arbitrary inboxes from a domain with SPF/DKIM/DMARC, and the app lives on `*.vercel.app`. When a domain exists, the change is a `Mailer` adapter behind the existing non-enumerating request endpoint (a hashed, expiring, single-use token in the link), with the admin hand-off kept as the fallback. |
 
 ---
 
