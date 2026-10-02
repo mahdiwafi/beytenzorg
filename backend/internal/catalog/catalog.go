@@ -48,6 +48,40 @@ func Seed(ctx context.Context, st store.Store) error {
 	return nil
 }
 
+// legacySeedBlades are the Blade names the very first seed shipped (ec85d43) in
+// their English/Hasbro spellings. The Takara Tomy catalog (93aef2a) renamed every
+// one of them, and Seed never deletes or renames — so a database seeded before
+// the scrape keeps BOTH rows and the picker shows a duplicate (SPEC D50).
+var legacySeedBlades = []string{
+	"Wizard Arrow", "Dagger Dran", "Hells Scythe", "Phoenix Wing",
+	"Knight Mail", "Shark Edge", "Cobalt Dragoon", "Viper Tail",
+}
+
+// RetireLegacy disables the Blade names superseded by the Takara Tomy catalog
+// (D50), so a database that predates the scrape stops offering both spellings.
+// It only turns the flag off: nothing is deleted, so beys already recorded
+// against a retired part still resolve. Idempotent — missing or already-disabled
+// parts are skipped, and an admin-renamed part is left alone.
+func RetireLegacy(ctx context.Context, st store.Store) error {
+	for _, name := range legacySeedBlades {
+		part, err := st.GetPart(ctx, Part(domain.PartTypeBlade, name).ID)
+		if err != nil {
+			if err == domain.ErrNotFound {
+				continue
+			}
+			return err
+		}
+		if !part.Enabled {
+			continue
+		}
+		part.Enabled = false
+		if err := st.UpdatePart(ctx, part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func slug(s string) string {
 	b := make([]byte, 0, len(s))
 	for _, r := range s {

@@ -1,9 +1,11 @@
 package catalog
 
 import (
+	"context"
 	"testing"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 )
 
 // The catalog is scraped (D49), so pin the shape and the parts the CX rules key
@@ -108,5 +110,44 @@ func TestBitAbbreviations(t *testing.T) {
 	}
 	if got := Abbr("Break"); got != "" {
 		t.Errorf("Break is an Over Blade and has no abbreviation; got %q", got)
+	}
+}
+
+// A database seeded before the Takara Tomy scrape keeps the old English blade
+// names, because Seed can only add (D50). RetireLegacy must hide those spellings
+// without touching the scraped ones, and must be safe to run again every boot.
+func TestRetireLegacyHidesSupersededBlades(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+	// Simulate an old install: the legacy name exists, then the scrape seeds.
+	legacy := Part(domain.PartTypeBlade, "Dagger Dran")
+	if err := st.CreatePart(ctx, legacy); err != nil {
+		t.Fatalf("seed legacy part: %v", err)
+	}
+	if err := Seed(ctx, st); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := RetireLegacy(ctx, st); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	old, err := st.GetPart(ctx, legacy.ID)
+	if err != nil {
+		t.Fatalf("legacy part vanished: %v", err)
+	}
+	if old.Enabled {
+		t.Error(`"Dagger Dran" is still enabled — the picker will show it beside DranDagger`)
+	}
+	cur, err := st.GetPart(ctx, Part(domain.PartTypeBlade, "DranDagger").ID)
+	if err != nil {
+		t.Fatalf("scraped blade missing: %v", err)
+	}
+	if !cur.Enabled {
+		t.Error("RetireLegacy disabled the scraped DranDagger")
+	}
+
+	// Idempotent: a second run (the next boot) is a no-op, not an error.
+	if err := RetireLegacy(ctx, st); err != nil {
+		t.Fatalf("second retire: %v", err)
 	}
 }

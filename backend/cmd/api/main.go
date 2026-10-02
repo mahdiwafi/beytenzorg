@@ -46,6 +46,12 @@ func main() {
 	if err := catalog.Seed(ctx, st); err != nil {
 		log.Fatalf("seed catalog: %v", err)
 	}
+	// Then retire the pre-scrape English blade names a re-seed can never remove
+	// (R7.4/D50): without this a database older than the scrape shows both
+	// "Dagger Dran" and "DranDagger".
+	if err := catalog.RetireLegacy(ctx, st); err != nil {
+		log.Fatalf("retire legacy catalog names: %v", err)
+	}
 
 	issuer := auth.NewTokenIssuer([]byte(secret), 24*time.Hour)
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
