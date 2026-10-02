@@ -322,3 +322,21 @@ func TestDeckSizeHTTP_EventCreateAndUpdate(t *testing.T) {
 		t.Fatalf("deck_size after no-op patch = %v, want 3 kept", deck)
 	}
 }
+
+// D36: a POST that omits is_rated comes back rated, so an API-created event
+// shows as "rated" on the public list rather than "friendly".
+func TestCreateEventDefaultsToRated(t *testing.T) {
+	h, _ := newApp(t)
+	adminTok := registerToken(t, h, "admin@example.com", "admin")
+	seasonID := createSeason(t, h, adminTok)
+
+	body := `{"season_id":"` + seasonID + `","name":"Blaze Cup","date":"` +
+		ts(time.Now().Add(48*time.Hour)) + `","price_idr":0,"status":"open"}`
+	rec, out := doJSON(t, h, http.MethodPost, "/api/events", body, adminTok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, out)
+	}
+	if out["is_rated"] != true {
+		t.Errorf("is_rated = %v, want true when the field is omitted", out["is_rated"])
+	}
+}

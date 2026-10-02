@@ -49,8 +49,9 @@ func (s *Service) ListSeasons(ctx context.Context) ([]domain.Season, error) {
 }
 
 // EventInput describes creating or updating an event.
-//   - On create: Status defaults to draft when empty; IsRated nil means false;
-//     DeckSize defaults to 1 (a "1G" event) when 0 or negative.
+//   - On create: Status defaults to draft when empty; IsRated nil means true
+//     (D36 — everything managed here is rated); DeckSize defaults to 1 (a "1G"
+//     event) when 0 or negative.
 //   - On update: empty scalars mean "keep existing"; IsRated nil means keep;
 //     DeckSize 0 or negative means keep the existing format.
 type EventInput struct {
@@ -71,7 +72,13 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (domain.Event,
 	if _, err := s.st.GetSeason(ctx, in.SeasonID); err != nil {
 		return domain.Event{}, err // ErrNotFound bubbles up as "season not found"
 	}
-	isRated := in.IsRated != nil && *in.IsRated
+	// Rated by default (D36): an event built through the web app is always a
+	// ranked event — an unrated one is run in plain Challonge, where its matches
+	// never reach us. The field stays settable for the day we need otherwise.
+	isRated := true
+	if in.IsRated != nil {
+		isRated = *in.IsRated
+	}
 	deck := in.DeckSize
 	if deck < 1 {
 		deck = 1

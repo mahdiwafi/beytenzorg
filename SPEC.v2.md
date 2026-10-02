@@ -77,7 +77,7 @@ Rules:
 - **Elo** (the standard curve — not compressed), **season-only**, base **1200**.
 - **Progressive K.** K ramps linearly from **40 → 24 across the 8-game calibration window** — one integer per game: **40, 38, 35, 33, 31, 29, 26, 24** — then holds at **24**. The ramp and the player-calibration window are the same parameter: the 8th game is the first at the floor, and calibration completes with it. Calibration never exceeds **10 games**. No further decay stage.
 - Constants: divisor **400** (so a 200-point gap ≈ a 76% expected win), base **1200**, **floor 1000, no ceiling**. Ratings cannot fall below the floor; there is no cap, because the season reset — not a ceiling — is what prevents runaways.
-- Only **completed matches on rated events** count. Challonge stays the bracket tool and the source of match results; sync is **admin-triggered**.
+- Only **completed matches on rated events** count. Challonge stays the bracket tool and the source of match results; sync is **admin-triggered**. Every event managed in the app is rated (D36), so this is a property of the pipeline rather than a per-event decision.
 
 ---
 
@@ -164,6 +164,7 @@ the HTTP surface is `GET /api/leaderboard`.
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 | D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
 | D35 | The unawarded third band is labelled **Participant** and carries `awarded: false`, so the leaderboard always renders as three sections. |
+| D36 | **Every event managed in the app is rated.** `is_rated` defaults to **true** and is no longer an admin choice — an unrated event is played in plain Challonge, where its matches never reach us, so the rating pipeline only ever sees rated events. The field and column stay (an unrated event is not worth a destructive migration), and no code enforces the flag: a guard that can never fail is worse than none. Test events go in a throwaway season instead. |
 
 ---
 
@@ -180,7 +181,8 @@ the HTTP surface is `GET /api/leaderboard`.
 
 ## 12. Open questions
 
-1. Does a **rated** flag still gate which events feed RP? (Old `is_rated`.)
-2. Is **match history** public or login-only?
-3. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
-4. Is the **QR single-use / expiring**, or idempotent per registration?
+1. Is **match history** public or login-only?
+2. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
+3. Is the **QR single-use / expiring**, or idempotent per registration?
+
+*(Closed: the `is_rated` gate — settled by D36.)*

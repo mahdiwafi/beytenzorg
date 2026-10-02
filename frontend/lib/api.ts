@@ -169,7 +169,7 @@ export function createEvent(
     price_idr: number;
     deck_size?: number; // G format; omitted → 1G
     status: EventStatus;
-    is_rated: boolean;
+    is_rated?: boolean; // omitted → rated (D36)
     challonge_url?: string | null;
   },
 ) {

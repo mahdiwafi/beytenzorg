@@ -212,7 +212,7 @@ func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		PriceIDR     int64     `json:"price_idr"`
 		DeckSize     int       `json:"deck_size"`
 		Status       string    `json:"status"`
-		IsRated      bool      `json:"is_rated"`
+		IsRated      *bool     `json:"is_rated"` // omitted → rated (D36)
 		ChallongeURL *string   `json:"challonge_url"`
 	}
 	if err := readJSON(r, &in); err != nil {
@@ -223,7 +223,7 @@ func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		SeasonID: in.SeasonID, Name: in.Name, Date: in.Date, Location: in.Location,
 		Notes: in.Notes, PriceIDR: in.PriceIDR, DeckSize: in.DeckSize,
 		Status:  domain.EventStatus(in.Status),
-		IsRated: &in.IsRated, ChallongeURL: in.ChallongeURL,
+		IsRated: in.IsRated, ChallongeURL: in.ChallongeURL,
 	})
 	if err != nil {
 		writeDomainError(w, err)

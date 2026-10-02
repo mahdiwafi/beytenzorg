@@ -753,7 +753,6 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
   const [price, setPrice] = useState("50000");
   const [deck, setDeck] = useState("1"); // G format
   const [status, setStatus] = useState<string>("draft");
-  const [rated, setRated] = useState(true);
   const [link, setLink] = useState("");
   const [err, setErr] = useState("");
 
@@ -772,7 +771,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
         price_idr: Number(price) || 0,
         deck_size: deckSize,
         status: status as EventView["status"],
-        is_rated: rated,
+        // is_rated is left to the server: every event made here is rated (D36).
         challonge_url: link || null,
       });
       setName(""); setDate(""); setLocation(""); setLink(""); setStatus("draft");
@@ -814,10 +813,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
           </select>
         </label>
       </div>
-      <p style={styles.muted}>Format = how many beys each player must register (each bey = Blade + Ratchet + Bit).</p>
-      <label style={styles.check}>
-        <input type="checkbox" checked={rated} onChange={(e) => setRated(e.target.checked)} /> Rated event
-      </label>
+      <p style={styles.muted}>Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.</p>
       <input style={styles.input} placeholder="Challonge link (optional)" value={link} onChange={(e) => setLink(e.target.value)} />
       {err && <p style={styles.error}>{err}</p>}
       <button style={styles.primary} type="submit">Create event</button>

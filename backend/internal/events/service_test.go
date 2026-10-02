@@ -169,3 +169,41 @@ func TestDeckSize_InvalidRejected_UpdateKeepsFormat(t *testing.T) {
 		t.Fatalf("deck after -1 = %d, want normalized to 1", bad.DeckSize)
 	}
 }
+
+// D36: an event created without an explicit flag is rated — the web app only
+// ever runs ranked events (an unrated one is played in plain Challonge, where
+// we never see its matches), but the field itself stays settable.
+func TestCreateEventDefaultsToRated(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTestSvc(t)
+	now := time.Now().UTC()
+	sn, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+
+	def, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "Blaze Cup", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create event: %v", err)
+	}
+	if !def.IsRated {
+		t.Error("an event created without is_rated must be rated (D36)")
+	}
+
+	off := false
+	explicit, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "Side Bracket", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen, IsRated: &off,
+	})
+	if err != nil {
+		t.Fatalf("create explicit event: %v", err)
+	}
+	if explicit.IsRated {
+		t.Error("an explicit is_rated=false must still be honoured")
+	}
+}
