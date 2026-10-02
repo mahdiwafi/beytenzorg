@@ -158,6 +158,40 @@ export function listEvents() {
   return request<{ season: Season; events: EventView[] }>("/api/events", null);
 }
 
+// --- leaderboard (R9) ---
+
+// One leaderboard line. `rating` is the player-facing integer; the engine keeps
+// floats so rounding never compounds over a season.
+export type LeaderboardPlayer = {
+  rank: number;
+  user_id: string;
+  username: string;
+  rating: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  games: number;
+  top10: boolean; // ranks 1–10, highlighted regardless of band
+};
+
+export type LeaderboardBand = {
+  label: string; // "Top 20%" | "Top 60%" | "Participant"
+  awarded: boolean;
+  players: LeaderboardPlayer[];
+};
+
+export type Leaderboard = {
+  season: Season;
+  players: number; // the percentile pool: RP-calibrated players only
+  bands: LeaderboardBand[];
+};
+
+// The homepage. Public — no token, and no season means the current one.
+export function leaderboard(seasonId?: string) {
+  const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";
+  return request<Leaderboard>(`/api/leaderboard${query}`, null);
+}
+
 export function createEvent(
   token: string,
   e: {

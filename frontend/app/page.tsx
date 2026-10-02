@@ -11,6 +11,8 @@ import {
   eventMatches,
   EventView,
   gFormat,
+  Leaderboard,
+  leaderboard,
   listAllEvents,
   listEvents,
   listSeasons,
@@ -28,7 +30,8 @@ import {
 } from "@/lib/api";
 
 type Mode = "register" | "login";
-type Tab = "events" | "mine" | "admin";
+// The leaderboard is the public homepage (D20); the rest need an account.
+type Tab = "leaderboard" | "events" | "mine" | "admin";
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "Draft",
@@ -72,7 +75,11 @@ export default function Home() {
   const [authError, setAuthError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const [tab, setTab] = useState<Tab>("events");
+  const [tab, setTab] = useState<Tab>("leaderboard");
+  const [board, setBoard] = useState<Leaderboard | null>(null);
+  const [boardErr, setBoardErr] = useState("");
+  const [boardNonce, setBoardNonce] = useState(0);
+  const [showAuth, setShowAuth] = useState(false);
   const [events, setEvents] = useState<EventView[]>([]);
   const [publicSeason, setPublicSeason] = useState<Season | null>(null);
   const [mine, setMine] = useState<RegistrationView[]>([]);
@@ -115,10 +122,36 @@ export default function Home() {
     };
   }, [token]);
 
+  // The leaderboard is public: it loads with no session at all, so a signed-out
+  // visitor gets the standings rather than a login wall (D20).
+  useEffect(() => {
+    let alive = true;
+    setBoardErr("");
+    leaderboard()
+      .then((b) => {
+        if (alive) setBoard(b);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        // No season at all and an unreachable API both land here; the first is
+        // the likely one on a fresh deployment.
+        const msg = err instanceof Error ? err.message : "";
+        setBoardErr(
+          msg === "not found"
+            ? "No season yet — the leaderboard opens with the first season."
+            : "Could not load the leaderboard.",
+        );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [boardNonce]);
+
   function handleExpired() {
     localStorage.removeItem("beytenzorg_token");
     setToken(null);
     setAccount(null);
+    setTab("leaderboard");
     setNotice("Session expired — please sign in again.");
   }
 
@@ -134,6 +167,7 @@ export default function Home() {
       localStorage.setItem("beytenzorg_token", res.token);
       setToken(res.token);
       setAccount(res.user);
+      setShowAuth(false);
       setNotice(mode === "register" ? "Account created ✓" : "Signed in ✓");
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Request failed");
@@ -144,6 +178,8 @@ export default function Home() {
     localStorage.removeItem("beytenzorg_token");
     setToken(null);
     setAccount(null);
+    setTab("leaderboard");
+    setShowAuth(false); // logging out lands on the public board, not the login form
     setUsername("");
     setEmail("");
     setPassword("");
@@ -196,13 +232,14 @@ export default function Home() {
   }
 
 
-  if (!account) {
+  // Signing in is opt-in: the public leaderboard renders without it.
+  if (!account && showAuth) {
     return <AuthScreen mode={mode} setMode={setMode} email={email} setEmail={setEmail}
       password={password} setPassword={setPassword} username={username} setUsername={setUsername}
-      error={authError} notice={notice} onSubmit={submitAuth} />;
+      error={authError} notice={notice} onSubmit={submitAuth} onBack={() => setShowAuth(false)} />;
   }
 
-  const isAdmin = account.role === "admin";
+  const isAdmin = account?.role === "admin";
 
   return (
     <main style={styles.app}>
@@ -214,23 +251,41 @@ export default function Home() {
             <span style={styles.brandTag}>Beyblade X · battle hub</span>
           </span>
         </div>
-        <div style={styles.userBox}>
-          <span style={styles.userName}>
-            {account.username} <em style={styles.roleChip}>{account.role}</em>
-          </span>
-          <button style={styles.linkBtn} onClick={logout}>Log out</button>
-        </div>
+        {account ? (
+          <div style={styles.userBox}>
+            <span style={styles.userName}>
+              {account.username} <em style={styles.roleChip}>{account.role}</em>
+            </span>
+            <button style={styles.linkBtn} onClick={logout}>Log out</button>
+          </div>
+        ) : (
+          <div style={styles.userBox}>
+            <button style={styles.linkBtn} onClick={() => { setMode("login"); setShowAuth(true); }}>Log in</button>
+            <button style={styles.primarySm} onClick={() => { setMode("register"); setShowAuth(true); }}>Create account</button>
+          </div>
+        )}
       </header>
 
       <nav style={styles.tabs}>
-        <TabBtn active={tab === "events"} label="Events" onClick={() => setTab("events")} />
-        <TabBtn active={tab === "mine"} label="My registrations" onClick={() => setTab("mine")} />
+        <TabBtn active={tab === "leaderboard"} label="Leaderboard" onClick={() => setTab("leaderboard")} />
+        {account && <TabBtn active={tab === "events"} label="Events" onClick={() => setTab("events")} />}
+        {account && <TabBtn active={tab === "mine"} label="My registrations" onClick={() => setTab("mine")} />}
         {isAdmin && <TabBtn active={tab === "admin"} label="Admin" onClick={() => { setTab("admin"); loadSeasons(); }} />}
       </nav>
 
       {notice && <p style={styles.notice}>{notice}</p>}
 
-      {tab === "events" && (
+      {tab === "leaderboard" && (
+        <LeaderboardPanel
+          board={board}
+          error={boardErr}
+          username={account?.username}
+          signedIn={!!account}
+          onRetry={() => setBoardNonce((n) => n + 1)}
+          onSignIn={() => { setMode("register"); setShowAuth(true); }}
+        />
+      )}
+      {account && tab === "events" && (
         <EventsPanel
           season={publicSeason}
           events={events}
@@ -242,7 +297,7 @@ export default function Home() {
           onRefresh={refreshEvents}
         />
       )}
-      {tab === "mine" && (
+      {account && tab === "mine" && (
         <MyPanel registrations={mine} token={token!} onChanged={refreshMine} />
       )}
       {isAdmin && tab === "admin" && (
@@ -310,10 +365,12 @@ function AuthScreen(props: {
   password: string; setPassword: (s: string) => void;
   username: string; setUsername: (s: string) => void;
   error: string; notice: string; onSubmit: (e: FormEvent) => void;
+  onBack?: () => void;
 }) {
   const s = props;
   return (
     <main style={styles.card}>
+      {s.onBack && <button style={styles.linkBtn} onClick={s.onBack}>← Leaderboard</button>}
       <div style={styles.authBrand}>
         <span style={styles.brandMark}>X</span>
         <h1 style={styles.h1}>Beytenzorg</h1>
@@ -344,6 +401,86 @@ function AuthScreen(props: {
       </form>
       <p style={styles.muted}>Tip: the very first account automatically becomes an admin.</p>
     </main>
+  );
+}
+
+/* ---------- leaderboard (public homepage) ---------- */
+
+// Rank Points, the three percentile bands, and the top 10 highlighted. Public:
+// it renders for a visitor with no account at all, whose own row is highlighted
+// once they are signed in and calibrated.
+function LeaderboardPanel(props: {
+  board: Leaderboard | null;
+  error: string;
+  username?: string;
+  signedIn: boolean;
+  onRetry: () => void;
+  onSignIn: () => void;
+}) {
+  if (props.error) {
+    return (
+      <div style={styles.emptyState}>
+        <p style={{ ...styles.muted, margin: 0 }}>{props.error}</p>
+        <button style={styles.ghost} onClick={props.onRetry}>Try again</button>
+      </div>
+    );
+  }
+  if (!props.board) return <p style={styles.empty}>Loading leaderboard…</p>;
+
+  const b = props.board;
+  return (
+    <>
+      <div style={styles.panelHead}>
+        <div>
+          <h2 style={styles.h2}>{b.season.name}</h2>
+          <p style={styles.muted}>
+            {b.players} ranked player{b.players === 1 ? "" : "s"} · Rank Points, reset each season
+          </p>
+        </div>
+        {!props.signedIn && (
+          <button style={styles.ghost} onClick={props.onSignIn}>Create an account to play</button>
+        )}
+      </div>
+
+      {b.players === 0 ? (
+        <div style={styles.emptyState}>
+          <p style={{ ...styles.muted, margin: 0 }}>Nobody is ranked yet.</p>
+          <p style={{ ...styles.muted, margin: 0 }}>
+            A player appears once they have played 8 rated games — one tournament.
+          </p>
+        </div>
+      ) : (
+        b.bands.map((band) => (
+          <section key={band.label} style={styles.band}>
+            <div style={styles.bandHead}>
+              <span style={band.awarded ? styles.bandChipAward : styles.bandChip}>{band.label}</span>
+              <span style={styles.bandCount}>{band.players.length}</span>
+            </div>
+            <ol style={styles.boardList}>
+              {band.players.map((p) => {
+                const you = props.username === p.username;
+                return (
+                  <li
+                    key={p.user_id}
+                    style={{ ...styles.boardRow, ...(p.top10 ? styles.boardRowTop : {}), ...(you ? styles.boardRowYou : {}) }}
+                  >
+                    <span style={{ ...styles.rank, ...(p.top10 ? styles.rankTop : {}) }}>{p.rank}</span>
+                    <span style={styles.boardName}>
+                      {p.username}
+                      {you && <em style={styles.youChip}>you</em>}
+                    </span>
+                    <span style={styles.boardRecord}>
+                      {p.wins}–{p.losses}{p.draws > 0 ? `–${p.draws}` : ""}
+                    </span>
+                    <span style={styles.boardRp}>{p.rating}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        ))
+      )}
+    </>
   );
 }
 
@@ -973,4 +1110,46 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 12, textAlign: "center", marginTop: 6,
   },
   proofCode: { fontSize: 26, fontWeight: 800, letterSpacing: 3, color: "var(--ok)", fontFamily: "var(--font-geist-mono), monospace" },
+
+  // --- leaderboard ---
+  primarySm: {
+    padding: "8px 16px", borderRadius: 10, border: 0, background: "var(--brand-grad)",
+    color: "var(--on-brand)", fontSize: 13, fontWeight: 700, cursor: "pointer",
+  },
+  band: { marginBottom: 16 },
+  bandHead: { display: "flex", alignItems: "center", gap: 8, margin: "16px 0 6px" },
+  bandChip: {
+    fontSize: 11, fontWeight: 800, letterSpacing: "0.6px", textTransform: "uppercase",
+    padding: "3px 10px", borderRadius: 999, border: "1px solid var(--border-strong)",
+    background: "var(--surface-soft)", color: "var(--muted)",
+  },
+  bandChipAward: {
+    fontSize: 11, fontWeight: 800, letterSpacing: "0.6px", textTransform: "uppercase",
+    padding: "3px 10px", borderRadius: 999, border: "1px solid transparent",
+    background: "var(--brand-grad)", color: "var(--on-brand)",
+  },
+  bandCount: { color: "var(--muted)", fontSize: 12, fontWeight: 600 },
+  boardList: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 },
+  boardRow: {
+    display: "grid", gridTemplateColumns: "38px 1fr auto 64px", alignItems: "center", gap: 10,
+    padding: "7px 10px", borderRadius: 9, border: "1px solid transparent",
+  },
+  boardRowTop: { background: "rgba(110,122,255,0.08)", border: "1px solid rgba(110,122,255,0.25)" },
+  boardRowYou: { background: "rgba(198,222,69,0.16)", border: "1px solid rgba(198,222,69,0.45)" },
+  rank: { color: "var(--muted)", fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
+  rankTop: { color: "var(--lime)" },
+  boardName: { fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, minWidth: 0 },
+  boardRecord: { color: "var(--muted)", fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" },
+  boardRp: {
+    textAlign: "right", fontSize: 15, fontWeight: 800,
+    color: "var(--brand-bright)", fontVariantNumeric: "tabular-nums",
+  },
+  youChip: {
+    fontStyle: "normal", fontSize: 10, fontWeight: 800, letterSpacing: "0.5px", textTransform: "uppercase",
+    background: "var(--lime)", color: "#10160a", padding: "1px 6px", borderRadius: 999,
+  },
+  emptyState: {
+    border: "1px dashed var(--border-strong)", borderRadius: 14, padding: 22,
+    display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center",
+  },
 };

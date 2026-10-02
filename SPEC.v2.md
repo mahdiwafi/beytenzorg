@@ -174,7 +174,8 @@ the HTTP surface is `GET /api/leaderboard`.
 |---|---|---|
 | **RP engine** | Pure Elo engine — curve, progressive K, floor, calibration, guests (R8) | **done** (`internal/rating`) |
 | **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) |
-| **Core loop** | Public leaderboard homepage, auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | in progress |
+| **Homepage** | The public homepage *is* the leaderboard — bands, top 10, own row highlighted; signing in is opt-in (D20) | **done** |
+| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add, Challonge match sync → RP | in progress |
 | **Backlog** | Caste/guard & challenge matches, tournament summary, QRIS, AI part recognition, WhatsApp forward | later |
 
 ---
