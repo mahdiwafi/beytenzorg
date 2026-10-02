@@ -24,11 +24,15 @@ A **leaderboard-first** web app for the Beytenzorg Beyblade X community.
 | Role | Can do |
 |---|---|
 | **Participant** | Register/login (unique username); register for an open event; set the deck (parts) and upload one deck photo; generate the check-in QR once accepted; view the leaderboard, own RP and match history. |
-| **Admin** | Everything a participant can, plus: create/manage seasons and events; open/close registration; accept a registration (deck verified + paid); run the Challonge add by scanning a QR; manage the parts catalog; trigger Challonge sync. |
+| **Admin** | Everything a participant can, plus: create/manage seasons and events; open/close registration; accept a registration (deck verified + paid); run the Challonge add by scanning a QR; manage the parts catalog; trigger Challonge sync; **grant the admin role to another account** (R1.6). |
 
 **Bootstrap:** the first account to register becomes admin while no admin exists.
-In a public deployment set `ADMIN_EMAILS` so the league isn't owned by whoever
-registers first.
+From then on an **existing admin grants the role in-app** (R1.6) — so handing
+over the keys is never a database edit. The role rides in the token, so a
+promoted user sees the admin tab after signing in again, and the **last
+remaining admin cannot be demoted**: that would lock everyone out, and only
+direct database access could undo it. An `ADMIN_EMAILS` allowlist was
+considered and dropped (D38).
 
 ---
 
@@ -188,6 +192,7 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 | D33 | **RP constants:** divisor **400** (standard curve), base **1200**, **floor 1000**, **no ceiling** — the season reset is the anti-runaway mechanism, not a cap. |
 | D34 | **Guests.** A Challonge participant whose name matches no account is anchored at base **1200**: never tracked, never calibrated, never on the leaderboard — but the tracked opponent's result is still scored against 1200, and those games count toward the opponent's calibration. |
 | D35 | The unawarded third band is labelled **Participant** and carries `awarded: false`, so the leaderboard always renders as three sections. |
+| D38 | **An existing admin grants the admin role in-app** (`GET /api/admin/users`, `PATCH /api/admin/users/{id}`), replacing the `ADMIN_EMAILS` allowlist this spec used to propose. An env allowlist needs a redeploy per change and owns the league from outside the app; the in-app grant is immediate, visible in the user list, and needs no infrastructure. The bootstrap rule still makes the first account the admin. Two guards: the **last admin cannot be demoted**, and the role is only re-read from the token, so a promoted user signs in again. |
 | D37 | **Results sync is admin-triggered and idempotent, keyed on the Challonge match id.** A bracket participant links to an account only through the `ChallongeParticipantID` the QR add writes — there is no name matching, so a hand-added participant is a guest (D34) rather than a guess that could double-count a registered account. |
 | D36 | **Every event managed in the app is rated.** `is_rated` defaults to **true** and is no longer an admin choice — an unrated event is played in plain Challonge, where its matches never reach us, so the rating pipeline only ever sees rated events. The field and column stay (an unrated event is not worth a destructive migration), and no code enforces the flag: a guard that can never fail is worse than none. Test events go in a throwaway season instead. |
 
@@ -211,5 +216,10 @@ add wrote (`ChallongeParticipantID`, R6), and feeds each finished match to
 1. Is **match history** public or login-only?
 2. During the *badge*-calibration window, is the pool "played ≥1 game" or "RP-calibrated"? (The earlier answers conflicted.)
 3. Is the **QR single-use / expiring**, or idempotent per registration?
+   *(Reality check: there is no QR yet. The participant gets a **proof code**
+   (R3.2) which they show at the desk and the admin matches in the queue, then
+   presses *add to bracket*. A QR would not change that call — it is the same
+   `POST /api/admin/registrations/{id}/add-to-bracket` — so the only thing left
+   to decide is the code's lifetime.)*
 
 *(Closed: the `is_rated` gate — settled by D36.)*

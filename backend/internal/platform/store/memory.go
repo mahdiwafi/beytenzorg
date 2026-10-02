@@ -130,6 +130,23 @@ func (m *MemoryStore) UpdateUser(_ context.Context, u domain.User) error {
 	return nil
 }
 
+// ListUsers returns every account, oldest first, for the admin user list.
+func (m *MemoryStore) ListUsers(_ context.Context) ([]domain.User, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]domain.User, 0, len(m.byID))
+	for _, u := range m.byID {
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].Username < out[j].Username
+	})
+	return out, nil
+}
+
 func (m *MemoryStore) CountAdmins(_ context.Context) (int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

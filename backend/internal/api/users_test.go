@@ -1,0 +1,101 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+)
+
+func loginToken(t *testing.T, h http.Handler, email string) string {
+	t.Helper()
+	rec, body := doJSON(t, h, http.MethodPost, "/api/auth/login",
+		`{"email":"`+email+`","password":"password123"}`, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login %s: got %d; body=%v", email, rec.Code, body)
+	}
+	tok, _ := body["token"].(string)
+	if tok == "" {
+		t.Fatal("expected token")
+	}
+	return tok
+}
+
+// R1.6 (HTTP): an existing admin lists accounts and promotes one in-app. The
+// role rides in the token, so the promoted user only becomes an admin after
+// signing in again — and then can actually create a season.
+func TestAdminUsers_HTTP(t *testing.T) {
+	h := newTestServer(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	registerToken(t, h, "player@example.com", "blader_one")
+
+	// A participant may not read the user list or change roles.
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/users", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous list: got %d, want 401", rec.Code)
+	}
+	player := loginToken(t, h, "player@example.com")
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/users", "", player); rec.Code != http.StatusForbidden {
+		t.Fatalf("participant list: got %d, want 403", rec.Code)
+	}
+
+	rec, body := doJSON(t, h, http.MethodGet, "/api/admin/users", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: got %d; body=%v", rec.Code, body)
+	}
+	users, _ := body["users"].([]any)
+	if len(users) != 2 {
+		t.Fatalf("users = %v, want 2", body["users"])
+	}
+	first := users[0].(map[string]any)
+	second := users[1].(map[string]any)
+	if first["role"] != "admin" || second["role"] != "participant" {
+		t.Fatalf("roles = %v/%v, want the bootstrap admin first", first["role"], second["role"])
+	}
+	if first["created_at"] == nil {
+		t.Fatalf("user view is missing created_at: %v", first)
+	}
+	playerID, _ := second["id"].(string)
+	if playerID == "" {
+		t.Fatal("player id missing")
+	}
+	// No secrets in the admin list.
+	if _, leaked := first["password_hash"]; leaked {
+		t.Fatal("user view must not carry password_hash")
+	}
+
+	// Promote, then re-login: the fresh token is the one that carries admin.
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"admin"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("promote: got %d; body=%v", rec.Code, body)
+	}
+	promoted, _ := body["user"].(map[string]any)
+	if promoted["role"] != "admin" {
+		t.Fatalf("promoted = %v", promoted["role"])
+	}
+	if msg, _ := body["message"].(string); msg == "" {
+		t.Fatalf("message is empty: %v", body)
+	}
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/users", "", player); rec.Code != http.StatusForbidden {
+		t.Fatalf("stale token: got %d, want 403 (the role lives in the token)", rec.Code)
+	}
+	player = loginToken(t, h, "player@example.com")
+	if seasonID := createSeason(t, h, player); seasonID == "" {
+		t.Fatal("promoted admin could not create a season")
+	}
+
+	// Demoting is allowed while another admin remains...
+	if rec, body := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"participant"}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("demote with another admin present: got %d; body=%v", rec.Code, body)
+	}
+	// ...but the last admin cannot be removed: that would lock everyone out.
+	adminID, _ := first["id"].(string)
+	if rec, body := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+adminID, `{"role":"participant"}`, admin); rec.Code != http.StatusConflict {
+		t.Fatalf("demote the last admin: got %d; body=%v, want 409", rec.Code, body)
+	}
+
+	// Unknown roles and unknown users are rejected, not silently ignored.
+	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"superuser"}`, admin); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown role: got %d, want 422", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/nope", `{"role":"admin"}`, admin); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown user: got %d, want 404", rec.Code)
+	}
+}

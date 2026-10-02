@@ -213,6 +213,30 @@ export function createEvent(
   });
 }
 
+// --- user administration (R1.6) ---
+
+// Every account, for the admin's user list.
+export type AdminUser = {
+  id: string;
+  email: string;
+  username: string;
+  role: "participant" | "admin";
+  created_at: string;
+};
+
+export function listUsers(token: string) {
+  return request<{ users: AdminUser[] }>("/api/admin/users", token);
+}
+
+// Grant or revoke the admin role. The role rides in the token, so a promoted
+// user only becomes an admin after signing in again.
+export function setUserRole(token: string, userId: string, role: AdminUser["role"]) {
+  return request<{ user: AdminUser; message: string }>(`/api/admin/users/${userId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
 export function listAllEvents(token: string) {
   return request<{ events: EventView[] }>("/api/admin/events", token);
 }

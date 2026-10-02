@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { AdminReview, ParticipantBeyCard } from "@/components/bey";
 import {
+  AdminUser,
   adminSyncRatings,
   adminSyncToBracket,
   ApiAuthError,
@@ -17,11 +18,13 @@ import {
   listAllEvents,
   listEvents,
   listSeasons,
+  listUsers,
   login,
   MatchPlayer,
   MatchRow,
   me,
   myRegistrations,
+  setUserRole,
   register,
   registerForEvent,
   RegistrationView,
@@ -127,7 +130,6 @@ export default function Home() {
   // visitor gets the standings rather than a login wall (D20).
   useEffect(() => {
     let alive = true;
-    setBoardErr("");
     leaderboard()
       .then((b) => {
         if (alive) setBoard(b);
@@ -282,7 +284,7 @@ export default function Home() {
           error={boardErr}
           username={account?.username}
           signedIn={!!account}
-          onRetry={() => setBoardNonce((n) => n + 1)}
+          onRetry={() => { setBoardErr(""); setBoardNonce((n) => n + 1); }}
           onSignIn={() => { setMode("register"); setShowAuth(true); }}
         />
       )}
@@ -802,6 +804,7 @@ function AdminPanel(props: {
       <div style={styles.cardGrid}>
         <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
         <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
+        <UsersCard token={props.token} />
       </div>
 
       <h2 style={styles.h2}>All events</h2>
@@ -870,6 +873,70 @@ function AdminPanel(props: {
           <EventMatchesPanel key={v.id} token={props.token} ev={v} username={props.username} onClose={() => setViewingMatchesId(null)} />
         ) : null;
       })()}
+    </section>
+  );
+}
+
+// R1.6 — an existing admin grants the admin role in-app, so the league is never
+// owned by whoever registered first.
+function UsersCard(props: { token: string }) {
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    listUsers(props.token)
+      .then((res) => { if (alive) setUsers(res.users); })
+      .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : "Could not load users"); });
+    return () => { alive = false; };
+  }, [props.token]);
+
+  async function toggle(u: AdminUser) {
+    setBusy(u.id);
+    setErr("");
+    setMsg("");
+    const next = u.role === "admin" ? "participant" : "admin";
+    try {
+      const res = await setUserRole(props.token, u.id, next);
+      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      setMsg(res.message);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not change the role");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section style={styles.adminCard}>
+      <h3 style={styles.cardTitle}>Admins</h3>
+      <p style={styles.muted}>
+        Promote a participant here. They sign in again and see the admin tab.
+      </p>
+      {users === null ? (
+        err ? <p style={styles.error}>{err}</p> : <p style={styles.muted}>Loading users…</p>
+      ) : (
+        <div style={styles.boardList}>
+          {users.map((u) => (
+            <div key={u.id} style={styles.userRow}>
+              <span style={styles.userWho}>
+                <span style={styles.boardName}>
+                  {u.username}
+                  <em style={styles.roleChip}>{u.role}</em>
+                </span>
+                <span style={styles.boardRecord}>{u.email}</span>
+              </span>
+              <button style={styles.miniBtn} disabled={busy === u.id} onClick={() => toggle(u)}>
+                {busy === u.id ? "Saving…" : u.role === "admin" ? "Make participant" : "Make admin"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {msg && <p style={styles.notice}>{msg}</p>}
+      {users !== null && err && <p style={styles.error}>{err}</p>}
     </section>
   );
 }
@@ -1133,6 +1200,12 @@ const styles: Record<string, React.CSSProperties> = {
     color: "var(--muted)", fontWeight: 600, textTransform: "capitalize",
     fontStyle: "normal", fontSize: 11,
   },
+  userRow: {
+    display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
+    background: "var(--surface-soft)", border: "1px solid var(--border)",
+    borderRadius: 10, padding: "8px 10px",
+  },
+  userWho: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
   proofBox: {
     border: "1px dashed var(--ok)", background: "var(--ok-soft)", borderRadius: 12,
     padding: 12, textAlign: "center", marginTop: 6,

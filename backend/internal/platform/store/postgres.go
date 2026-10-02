@@ -191,6 +191,28 @@ func (p *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 	return p.get(ctx, "username = $1", username)
 }
 
+// ListUsers returns every account, oldest first (the bootstrap admin leads).
+func (p *PostgresStore) ListUsers(ctx context.Context) ([]domain.User, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT id, email, username, password_hash, google_sub, role, created_at
+FROM users ORDER BY created_at, username`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.User{}
+	for rows.Next() {
+		var u domain.User
+		var googleSub *string
+		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		u.GoogleSub = googleSub
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 func (p *PostgresStore) CountAdmins(ctx context.Context) (int, error) {
 	var n int
 	err := p.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = $1`, string(domain.RoleAdmin)).Scan(&n)

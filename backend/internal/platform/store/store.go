@@ -17,6 +17,7 @@ type Store interface {
 	GetUserByUsername(ctx context.Context, username string) (domain.User, error)
 	GetUserByID(ctx context.Context, id string) (domain.User, error)
 	CountAdmins(ctx context.Context) (int, error)
+	ListUsers(ctx context.Context) ([]domain.User, error) // admin user administration (R1.6)
 	UpdateUser(ctx context.Context, u domain.User) error
 
 	// Seasons (R2)

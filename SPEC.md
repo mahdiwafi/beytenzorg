@@ -102,11 +102,13 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R1.1 Email+password signup/login and Google SSO; JWT session from Go.
 - R1.2 Signup collects a **unique username**.
 - R1.3 First-account-as-admin bootstrap (when enabled and no admins exist).
+- R1.6 An existing **admin grants or revokes the admin role in-app**; the **last remaining admin cannot be demoted** (D38).
 - **AC-R1.1** Given no session, when a user registers with email+password and username, then an account + valid session are returned and the username is reserved.
 - **AC-R1.2** Given an unauthenticated user, when they log in via Google, then an account is created or linked and a session is returned.
 - **AC-R1.3** Given a protected endpoint, when no/invalid token is sent, then API returns `401`.
 - **AC-R1.4** Given two users, when the second tries to register an already-taken username, then API returns `409`.
 - **AC-R1.5** Given a fresh deployment with zero admins, when the first user registers, then that user has role `admin`.
+- **AC-R1.6** Given an admin, when they promote a participant, then the role is persisted, the account list shows it, and the promoted user is an admin on their next sign-in (the role rides in the token); given a participant, when they call the user-admin endpoints, then API returns `403`; given the last admin, when they demote themselves, then API returns `409`.
 
 ### R2 Seasons & events
 - R2.1 Admin creates a **season** (name, start/end). Events belong to exactly one season.

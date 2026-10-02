@@ -33,4 +33,7 @@ var (
 	ErrInvalidInput   = errors.New("invalid input")
 	ErrWrongPassword  = errors.New("email or password is wrong")
 	ErrGoogleMismatch = errors.New("google account could not be verified")
+
+	// R1.6 — user administration.
+	ErrLastAdmin = errors.New("cannot remove the last admin")
 )

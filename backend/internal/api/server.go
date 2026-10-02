@@ -45,6 +45,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/google", s.handleGoogleLogin)
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
+	// R1.6 user administration — an existing admin grants the role in-app.
+	mux.HandleFunc("GET /api/admin/users", s.requireAdmin(s.handleListUsers))
+	mux.HandleFunc("PATCH /api/admin/users/{id}", s.requireAdmin(s.handleSetUserRole))
 
 	// R2 seasons & events
 	mux.HandleFunc("POST /api/seasons", s.requireAdmin(s.handleCreateSeason))
@@ -475,6 +478,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
 	case errors.Is(err, domain.ErrAlreadyInBracket):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrNotConfirmed):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
