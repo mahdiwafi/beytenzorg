@@ -47,14 +47,32 @@ export type RegistrationView = {
 };
 
 // --- bey check-in (R4/R5) ---
-export type PartType = "blade" | "ratchet" | "bit";
+// A bey slot (D49). "blade" is the Basic/Unique Blade; "main_blade" and
+// "metal_blade" are the CX blades (metal = Expand, the only kind that takes an
+// Over Blade); "ratchet_blade" is a ratchet-integrated blade, which needs no
+// ratchet of its own.
+export type PartType =
+  | "blade"
+  | "ratchet"
+  | "bit"
+  | "chip"
+  | "main_blade"
+  | "metal_blade"
+  | "over_blade"
+  | "assist_blade"
+  | "ratchet_blade";
 export type CatalogPart = { id: string; type: PartType; name: string };
 
-// A bey is a parts-only combination (Blade/Ratchet/Bit). Photos live at the
+// A bey is a parts-only combination. Basic/Unique beys use blade+ratchet+bit;
+// CX beys add chip/main blade/assist and optionally an over blade; a
+// ratchet-integrated blade leaves ratchet_id empty (D49). Photos live at the
 // registration level: ONE deck photo per registration (D18).
 export type BeyView = {
   id: string;
   blade_id: string;
+  chip_id: string;
+  over_blade_id: string;
+  assist_blade_id: string;
   ratchet_id: string;
   bit_id: string;
   source: "participant" | "admin";
@@ -63,11 +81,23 @@ export type BeyView = {
 
 export type AdminBey = BeyView & {
   blade_name: string;
+  chip_name: string;
+  over_blade_name: string;
+  assist_blade_name: string;
   ratchet_name: string;
   bit_name: string;
 };
 
-export type BeyParts = { blade_id: string; ratchet_id: string; bit_id: string };
+// Only the parts a bey actually has are sent; the backend rejects a shape that
+// cannot be built (D49).
+export type BeyParts = {
+  blade_id: string;
+  chip_id?: string;
+  over_blade_id?: string;
+  assist_blade_id?: string;
+  ratchet_id?: string;
+  bit_id: string;
+};
 
 // myBeys() payload: the declared beys + the single deck-photo state.
 export type MyBeys = { beys: BeyView[]; has_deck_photo: boolean; deck_photo_url: string };
