@@ -479,7 +479,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
 		errors.Is(err, domain.ErrInvalidImage), errors.Is(err, domain.ErrBeyRequired),
 		errors.Is(err, domain.ErrBeyNotEditable), errors.Is(err, domain.ErrDeckFull),
-		errors.Is(err, domain.ErrBeyCountMismatch), errors.Is(err, domain.ErrDeckPhotoRequired):
+		errors.Is(err, domain.ErrBeyCountMismatch), errors.Is(err, domain.ErrDeckPhotoRequired),
+		// Bey composition (D49) — each error names the rule that was broken.
+		errors.Is(err, domain.ErrBeyComposition), errors.Is(err, domain.ErrOverBladeNeedsExpand),
+		errors.Is(err, domain.ErrRatchetRestricted):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")

@@ -404,3 +404,161 @@ func TestAdminDetailByProof(t *testing.T) {
 		t.Fatalf("blank code = %v, want ErrInvalidInput", err)
 	}
 }
+
+// partNamed finds an enabled catalog part by slot and exact name.
+func partNamed(t *testing.T, st store.Store, typ domain.PartType, name string) string {
+	t.Helper()
+	parts, err := st.ListParts(context.Background())
+	if err != nil {
+		t.Fatalf("list parts: %v", err)
+	}
+	for _, p := range parts {
+		if p.Type == typ && p.Name == name {
+			return p.ID
+		}
+	}
+	t.Fatalf("no %s part named %q", typ, name)
+	return ""
+}
+
+// AC-R4.5 / D49: the three bey shapes, and the two hand-known restrictions —
+// an Over Blade needs an Expand (Metal) main blade, and ClockMirage only takes
+// the taller "…5" ratchets.
+func TestCXComposition(t *testing.T) {
+	ctx := context.Background()
+
+	// The worked examples from the request, by part name.
+	cx := func(t *testing.T, in BeyInput) error {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		_, err := svc.SubmitBey(ctx, "user-1", reg.ID, in)
+		return err
+	}
+	expand := func(st store.Store) BeyInput {
+		return BeyInput{
+			ChipID:        partNamed(t, st, domain.PartTypeChip, "Bahamut"),
+			BladeID:       partNamed(t, st, domain.PartTypeMetalBlade, "Blitz"),
+			OverBladeID:   partNamed(t, st, domain.PartTypeOverBlade, "Break"),
+			AssistBladeID: partNamed(t, st, domain.PartTypeAssistBlade, "Knuckle"),
+			RatchetID:     partNamed(t, st, domain.PartTypeRatchet, "1-50"),
+			BitID:         partNamed(t, st, domain.PartTypeBit, "Ignition"),
+		}
+	}
+
+	// BahamutBlitz BK1-50I — a CX Expand, so the Over Blade is legal.
+	st, _, reg := seedCheckin(t)
+	svc := newSvc(st)
+	bey := expand(st)
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, bey); err != nil {
+		t.Fatalf("BahamutBlitz BK1-50I rejected: %v", err)
+	}
+	got, err := svc.ListOwnBeys(ctx, "user-1", reg.ID)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("stored beys = %d (err %v), want 1", len(got), err)
+	}
+	if got[0].ChipID != bey.ChipID || got[0].OverBladeID != bey.OverBladeID ||
+		got[0].AssistBladeID != bey.AssistBladeID {
+		t.Fatalf("CX parts did not round-trip: %+v", got[0])
+	}
+
+	// WolfHunt F0-60DB — a plain CX: chip + main blade + assist, no Over Blade.
+	t.Run("plain CX has no over blade", func(t *testing.T) {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		_, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+			ChipID:        partNamed(t, st, domain.PartTypeChip, "Wolf"),
+			BladeID:       partNamed(t, st, domain.PartTypeMainBlade, "Hunt"),
+			AssistBladeID: partNamed(t, st, domain.PartTypeAssistBlade, "Free"),
+			RatchetID:     partNamed(t, st, domain.PartTypeRatchet, "0-60"),
+			BitID:         partNamed(t, st, domain.PartTypeBit, "Disk Ball"),
+		})
+		if err != nil {
+			t.Fatalf("WolfHunt F0-60DB rejected: %v", err)
+		}
+	})
+
+	t.Run("over blade on a non-expand main blade", func(t *testing.T) {
+		// The ids come from one seeded store; cx() seeds its own to submit into.
+		st, _, _ := seedCheckin(t)
+		in := BeyInput{
+			ChipID:        partNamed(t, st, domain.PartTypeChip, "Bahamut"),
+			BladeID:       partNamed(t, st, domain.PartTypeMainBlade, "Hunt"),
+			OverBladeID:   partNamed(t, st, domain.PartTypeOverBlade, "Break"),
+			AssistBladeID: partNamed(t, st, domain.PartTypeAssistBlade, "Knuckle"),
+			RatchetID:     partNamed(t, st, domain.PartTypeRatchet, "0-60"),
+			BitID:         partNamed(t, st, domain.PartTypeBit, "Ignition"),
+		}
+		if err := cx(t, in); !errors.Is(err, domain.ErrOverBladeNeedsExpand) {
+			t.Fatalf("err = %v, want ErrOverBladeNeedsExpand", err)
+		}
+	})
+
+	t.Run("CX blade without a chip or assist", func(t *testing.T) {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		_, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+			BladeID:   partNamed(t, st, domain.PartTypeMainBlade, "Hunt"),
+			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "0-60"),
+			BitID:     partNamed(t, st, domain.PartTypeBit, "Ignition"),
+		})
+		if !errors.Is(err, domain.ErrBeyComposition) {
+			t.Fatalf("err = %v, want ErrBeyComposition", err)
+		}
+	})
+
+	t.Run("ratchet-integrated blade takes no ratchet", func(t *testing.T) {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		blade := partNamed(t, st, domain.PartTypeRatchetBlade, "GloryValkyrie")
+		bit := partNamed(t, st, domain.PartTypeBit, "Low Flat")
+		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+			BladeID: blade, BitID: bit,
+		}); err != nil {
+			t.Fatalf("GloryValkyrie LF rejected without a ratchet: %v", err)
+		}
+		if err := cx(t, BeyInput{
+			BladeID:   blade,
+			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "3-60"),
+			BitID:     bit,
+		}); !errors.Is(err, domain.ErrBeyComposition) {
+			t.Fatalf("err = %v, want ErrBeyComposition", err)
+		}
+	})
+
+	t.Run("clock mirage only takes …5 ratchets", func(t *testing.T) {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		bit := partNamed(t, st, domain.PartTypeBit, "Ball")
+		blade := partNamed(t, st, domain.PartTypeBlade, "ClockMirage")
+
+		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+			BladeID:   blade,
+			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "9-65"),
+			BitID:     bit,
+		}); err != nil {
+			t.Fatalf("ClockMirage with a 9-65 ratchet rejected: %v", err)
+		}
+		if err := cx(t, BeyInput{
+			BladeID:   blade,
+			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "9-60"),
+			BitID:     bit,
+		}); !errors.Is(err, domain.ErrRatchetRestricted) {
+			t.Fatalf("err = %v, want ErrRatchetRestricted", err)
+		}
+	})
+
+	t.Run("a plain blade may not carry CX parts", func(t *testing.T) {
+		st, _, reg := seedCheckin(t)
+		svc := newSvc(st)
+		_, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+			BladeID:       partNamed(t, st, domain.PartTypeBlade, "DranSword"),
+			ChipID:        partNamed(t, st, domain.PartTypeChip, "Dran"),
+			AssistBladeID: partNamed(t, st, domain.PartTypeAssistBlade, "Free"),
+			RatchetID:     partNamed(t, st, domain.PartTypeRatchet, "3-60"),
+			BitID:         partNamed(t, st, domain.PartTypeBit, "Flat"),
+		})
+		if !errors.Is(err, domain.ErrBeyComposition) {
+			t.Fatalf("err = %v, want ErrBeyComposition", err)
+		}
+	})
+}

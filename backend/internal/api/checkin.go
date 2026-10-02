@@ -314,18 +314,25 @@ func (s *Server) handleSyncToBracket(w http.ResponseWriter, r *http.Request) {
 // readBeyJSON parses a JSON bey declaration (parts by catalog id).
 func readBeyJSON(w http.ResponseWriter, r *http.Request) (checkin.BeyInput, bool) {
 	var in struct {
-		BladeID   string `json:"blade_id"`
-		RatchetID string `json:"ratchet_id"`
-		BitID     string `json:"bit_id"`
+		BladeID       string `json:"blade_id"`
+		ChipID        string `json:"chip_id"`
+		OverBladeID   string `json:"over_blade_id"`
+		AssistBladeID string `json:"assist_blade_id"`
+		RatchetID     string `json:"ratchet_id"`
+		BitID         string `json:"bit_id"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return checkin.BeyInput{}, false
 	}
+	// Absent CX slots come through as "" — a Basic bey simply leaves them unset.
 	return checkin.BeyInput{
-		BladeID:   strings.TrimSpace(in.BladeID),
-		RatchetID: strings.TrimSpace(in.RatchetID),
-		BitID:     strings.TrimSpace(in.BitID),
+		BladeID:       strings.TrimSpace(in.BladeID),
+		ChipID:        strings.TrimSpace(in.ChipID),
+		OverBladeID:   strings.TrimSpace(in.OverBladeID),
+		AssistBladeID: strings.TrimSpace(in.AssistBladeID),
+		RatchetID:     strings.TrimSpace(in.RatchetID),
+		BitID:         strings.TrimSpace(in.BitID),
 	}, true
 }
 
@@ -357,12 +364,15 @@ func deckPhotoURL(regID string) string {
 
 func participantBeyView(b domain.Bey) map[string]any {
 	return map[string]any{
-		"id":         b.ID,
-		"blade_id":   b.BladeID,
-		"ratchet_id": b.RatchetID,
-		"bit_id":     b.BitID,
-		"source":     b.Source,
-		"created_at": b.CreatedAt,
+		"id":              b.ID,
+		"blade_id":        b.BladeID,
+		"chip_id":         b.ChipID,
+		"over_blade_id":   b.OverBladeID,
+		"assist_blade_id": b.AssistBladeID,
+		"ratchet_id":      b.RatchetID,
+		"bit_id":          b.BitID,
+		"source":          b.Source,
+		"created_at":      b.CreatedAt,
 	}
 }
 
@@ -394,15 +404,21 @@ func beyMetaViews(beys []checkin.BeyMeta) []map[string]any {
 	out := []map[string]any{}
 	for _, b := range beys {
 		out = append(out, map[string]any{
-			"id":           b.ID,
-			"blade_id":     b.BladeID,
-			"blade_name":   b.BladeName,
-			"ratchet_id":   b.RatchetID,
-			"ratchet_name": b.RatchetName,
-			"bit_id":       b.BitID,
-			"bit_name":     b.BitName,
-			"source":       b.Source,
-			"created_at":   b.CreatedAt,
+			"id":                b.ID,
+			"blade_id":          b.BladeID,
+			"blade_name":        b.BladeName,
+			"chip_id":           b.ChipID,
+			"chip_name":         b.ChipName,
+			"over_blade_id":     b.OverBladeID,
+			"over_blade_name":   b.OverBladeName,
+			"assist_blade_id":   b.AssistBladeID,
+			"assist_blade_name": b.AssistBladeName,
+			"ratchet_id":        b.RatchetID,
+			"ratchet_name":      b.RatchetName,
+			"bit_id":            b.BitID,
+			"bit_name":          b.BitName,
+			"source":            b.Source,
+			"created_at":        b.CreatedAt,
 		})
 	}
 	return out

@@ -123,6 +123,14 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// Legacy deployments also made `content_type` NOT NULL without a default;
 		// give it one so parts-only inserts (which never write it) still work.
 		`ALTER TABLE beys ALTER COLUMN content_type SET DEFAULT '';`,
+		// D49: the Custom Line adds chip / over blade / assist blade, and a
+		// ratchet-integrated blade has no ratchet — so `ratchet_id` is relaxed.
+		// On a Basic/Unique bey the three new columns stay empty, which is what
+		// every pre-CX row already is.
+		`ALTER TABLE beys ADD COLUMN IF NOT EXISTS chip_id TEXT REFERENCES parts(id);`,
+		`ALTER TABLE beys ADD COLUMN IF NOT EXISTS over_blade_id TEXT REFERENCES parts(id);`,
+		`ALTER TABLE beys ADD COLUMN IF NOT EXISTS assist_blade_id TEXT REFERENCES parts(id);`,
+		`ALTER TABLE beys ALTER COLUMN ratchet_id DROP NOT NULL;`,
 		`CREATE TABLE IF NOT EXISTS registration_photos (
 		    registration_id TEXT PRIMARY KEY REFERENCES registrations(id),
 		    photo           BYTEA NOT NULL,

@@ -87,9 +87,11 @@ ORDER BY type, name`)
 
 func (p *PostgresStore) CreateBey(ctx context.Context, b domain.Bey) (domain.Bey, error) {
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO beys (id, registration_id, blade_id, ratchet_id, bit_id, source, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		b.ID, b.RegistrationID, b.BladeID, b.RatchetID, b.BitID,
+INSERT INTO beys (id, registration_id, blade_id, chip_id, over_blade_id, assist_blade_id,
+                  ratchet_id, bit_id, source, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		b.ID, b.RegistrationID, b.BladeID, nullable(b.ChipID), nullable(b.OverBladeID),
+		nullable(b.AssistBladeID), nullable(b.RatchetID), b.BitID,
 		string(b.Source), b.CreatedAt)
 	if isFKViolation(err) {
 		return domain.Bey{}, domain.ErrNotFound // registration or part missing
@@ -99,16 +101,19 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 
 func (p *PostgresStore) GetBey(ctx context.Context, id string) (domain.Bey, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, registration_id, blade_id, ratchet_id, bit_id, source, created_at
+SELECT id, registration_id, blade_id, chip_id, over_blade_id, assist_blade_id,
+       ratchet_id, bit_id, source, created_at
 FROM beys WHERE id = $1`, id)
 	return scanBey(row)
 }
 
 func (p *PostgresStore) UpdateBey(ctx context.Context, b domain.Bey) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE beys SET blade_id = $2, ratchet_id = $3, bit_id = $4
+UPDATE beys SET blade_id = $2, chip_id = $3, over_blade_id = $4, assist_blade_id = $5,
+                ratchet_id = $6, bit_id = $7
 WHERE id = $1`,
-		b.ID, b.BladeID, b.RatchetID, b.BitID)
+		b.ID, b.BladeID, nullable(b.ChipID), nullable(b.OverBladeID),
+		nullable(b.AssistBladeID), nullable(b.RatchetID), b.BitID)
 	if err != nil {
 		return err
 	}
@@ -131,7 +136,8 @@ func (p *PostgresStore) DeleteBey(ctx context.Context, id string) error {
 
 func (p *PostgresStore) ListBeysByRegistration(ctx context.Context, registrationID string) ([]domain.Bey, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, registration_id, blade_id, ratchet_id, bit_id, source, created_at
+SELECT id, registration_id, blade_id, chip_id, over_blade_id, assist_blade_id,
+       ratchet_id, bit_id, source, created_at
 FROM beys WHERE registration_id = $1 ORDER BY created_at`, registrationID)
 	if err != nil {
 		return nil, err
@@ -150,11 +156,31 @@ FROM beys WHERE registration_id = $1 ORDER BY created_at`, registrationID)
 
 func scanBey(row pgx.Row) (domain.Bey, error) {
 	var b domain.Bey
-	if err := row.Scan(&b.ID, &b.RegistrationID, &b.BladeID, &b.RatchetID, &b.BitID,
-		&b.Source, &b.CreatedAt); err != nil {
+	var chip, over, assist, ratchet *string
+	if err := row.Scan(&b.ID, &b.RegistrationID, &b.BladeID, &chip, &over, &assist,
+		&ratchet, &b.BitID, &b.Source, &b.CreatedAt); err != nil {
 		return domain.Bey{}, mapNoRows(err)
 	}
+	// A CX bey omits slots and a ratchet-integrated blade omits the ratchet, so
+	// the absent columns come back NULL rather than "".
+	b.ChipID, b.OverBladeID = str(chip), str(over)
+	b.AssistBladeID, b.RatchetID = str(assist), str(ratchet)
 	return b, nil
+}
+
+// nullable maps the zero string to SQL NULL: an absent slot is not a part id.
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func str(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // --- deck photo (R4/R5) ---

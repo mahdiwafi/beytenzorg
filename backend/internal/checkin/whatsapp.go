@@ -3,6 +3,7 @@ package checkin
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 )
 
@@ -17,9 +18,23 @@ type SendMessage struct {
 	Photos    [][]byte
 }
 
-// SetupLine describes a verified bey combination by part name.
+// SetupLine describes a verified bey combination by part name. A Basic bey
+// leaves the CX slots empty; a ratchet-integrated blade leaves Ratchet empty
+// (D49). Describe renders the present parts in the order a player reads them.
 type SetupLine struct {
-	Blade, Ratchet, Bit string
+	Chip, Blade, OverBlade, AssistBlade, Ratchet, Bit string
+}
+
+// Describe joins the parts this bey actually has, in reading order:
+// chip, main blade, over blade, assist blade, ratchet, bit.
+func (l SetupLine) Describe() string {
+	parts := make([]string, 0, 6)
+	for _, p := range []string{l.Chip, l.Blade, l.OverBlade, l.AssistBlade, l.Ratchet, l.Bit} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " / ")
 }
 
 // Sender is the WhatsApp adapter boundary. Implementations must never be

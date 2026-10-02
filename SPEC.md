@@ -143,11 +143,14 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 - R4.2 Deck-photo upload validated (image type/size); every bey's parts validated against the catalog.
 - R4.3 The deck form is **all-at-once, not one bey at a time**: a registration missing *k* beys renders *k* bey rows together, so a 3G deck shows all three slots in one pass. Each row is Blade + Ratchet + Bit; a row that is partly filled blocks submission with a named error rather than being silently dropped, and one submit posts every complete row.
 - R4.4 Part inputs are **searchable and sorted A→Z**. The catalog is large enough that a native `<select>` is unusable on a phone, so each part field is a filtered text input backed by the catalog names (R7.1).
+- R4.5 A bey is one of three shapes (D49). **Basic/Unique:** Blade + Ratchet + Bit. **CX:** Chip + Main or Metal Blade + Assist Blade + Ratchet + Bit, plus an **Over Blade only when the main blade is a Metal (Expand) blade** — a plain CX blade locks the over-blade slot, and a chosen over-blade restricts the main blade to the Expand list. **Ratchet-integrated:** a Ratchet-Integrated Blade + Bit, with no ratchet at all. Two hand-known restrictions ride on top: **ClockMirage takes only the "…5" ratchets** (never "…0"), and a ratchet-integrated blade rejects a separate ratchet.
 - **AC-R4.1** Given a `registered` registration, when the participant declares valid parts for ≥1 bey and uploads a valid deck photo, then status becomes `submitted` and beys + photo are stored.
 - **AC-R4.2** Given an unknown catalog part id, or a non-image/oversized deck-photo upload, then API returns `422` and status is unchanged.
 - **AC-R4.3** Given a `deck_size` > 1 (e.g. 3G) registration, when the participant tries to declare more than `deck_size` beys, then API returns `422` (`ErrDeckFull`) and no extra bey is stored.
 - **AC-R4.4** Given a 3G registration with 0 beys declared, when the participant opens the deck card, then three bey rows are shown at once; given 1 bey already declared, then two rows are shown.
 - **AC-R4.5** Given a row with only some of its three parts chosen, when the participant submits, then the form reports which bey is half filled in and posts nothing.
+- **AC-R4.6** Given `BahamutBlitz BK1-50I` (chip Bahamut, Metal blade Blitz, Over blade Break, Assist Knuckle, ratchet 1-50, bit Ignition), when declared, then it is stored and returned with all six parts. Given an Over Blade on a non-Expand main blade, then `422` (`ErrOverBladeNeedsExpand`). Given a ratchet-integrated blade with a separate ratchet, or a CX blade without a chip/assist, then `422` (`ErrBeyComposition`).
+- **AC-R4.7** Given `ClockMirage` with a `9-60` ratchet, then `422` (`ErrRatchetRestricted`); with a `9-65`, then it is stored.
 
 ### R5 Admin confirmation (paid + verify), incl. WhatsApp
 - R5.1 Admin views a registration's submitted bey parts and its single deck photo on their device.

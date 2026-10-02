@@ -45,18 +45,57 @@ const (
 	BeySourceAdmin       BeySource = "admin"
 )
 
-// Bey is one declared combination — exactly 1 Blade + 1 Ratchet + 1 Bit (SPEC
-// R4.1). A bey has no photo of its own: the whole deck (all of a player's beys)
-// is photographed together as the registration's deck photo, so a 3G deck
-// stores one image instead of three.
+// Bey is one declared combination. Three shapes are legal (D49):
+//
+//	Basic/Unique  Blade + Ratchet + Bit
+//	Custom (CX)   Chip + Main|Metal Blade + Assist Blade + Ratchet + Bit
+//	              (+ Over Blade, only on a Metal/Expand blade)
+//	Ratchet-integrated  Ratchet-Integrated Blade + Bit   (no Ratchet at all)
+//
+// A bey has no photo of its own: the whole deck (all of a player's beys) is
+// photographed together as the registration's deck photo, so a 3G deck stores
+// one image instead of three.
+//
+// BladeID holds the blade slot for every shape — a Basic Blade, a CX Main or
+// Metal blade, or a ratchet-integrated blade — and the CX-only fields are empty
+// on the other lines.
 type Bey struct {
 	ID             string
 	RegistrationID string
 	BladeID        string
+	ChipID         string
+	OverBladeID    string
+	AssistBladeID  string
 	RatchetID      string
 	BitID          string
 	Source         BeySource
 	CreatedAt      time.Time
+}
+
+// IsBladeLike reports whether a part can fill a bey's blade slot (D49).
+func IsBladeLike(t PartType) bool {
+	switch t {
+	case PartTypeBlade, PartTypeMainBlade, PartTypeMetalBlade, PartTypeRatchetBlade:
+		return true
+	}
+	return false
+}
+
+// IsCXBlade reports whether a blade part belongs to the Custom Line, which is
+// what makes a bey carry a chip and an assist blade.
+func IsCXBlade(t PartType) bool {
+	return t == PartTypeMainBlade || t == PartTypeMetalBlade
+}
+
+// RatchetSuffixRequired returns the suffix every ratchet of this blade must end
+// with, or "" when the blade takes any ratchet. Only ClockMirage is restricted:
+// it takes the taller "…5" ratchets and cannot use the "…0" ones. That rule is
+// hand-supplied — the wiki does not record it (D49).
+func RatchetSuffixRequired(bladeName string) string {
+	if bladeName == "ClockMirage" {
+		return "5"
+	}
+	return ""
 }
 
 // Sentinel errors for bey submission / check-in confirmation.
@@ -69,4 +108,10 @@ var (
 	ErrBeyNotEditable    = errors.New("registration is not in a state that allows bey changes")
 	ErrDeckFull          = errors.New("this event's format is already full — no more beys may be added")
 	ErrBeyCountMismatch  = errors.New("bey count does not match the event format")
+
+	// Composition errors (D49). Each names the rule so the form can say what is
+	// wrong instead of "invalid input".
+	ErrBeyComposition       = errors.New("those parts do not make a legal bey")
+	ErrOverBladeNeedsExpand = errors.New("an Over Blade only fits a CX Expand (Metal) main blade")
+	ErrRatchetRestricted    = errors.New("that blade takes a different kind of ratchet")
 )

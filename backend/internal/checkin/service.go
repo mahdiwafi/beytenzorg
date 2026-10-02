@@ -66,8 +66,12 @@ func NewService(st store.Store, opts ...Option) *Service {
 
 // BeyInput is a raw bey declaration (parts by catalog id). Beys carry no photo:
 // the whole deck is photographed once on the registration (D18).
+//
+// Only BladeID and BitID are always set. ChipID/AssistBladeID make it a CX bey,
+// OverBladeID is allowed only on a CX Expand (Metal) blade, and RatchetID is
+// empty exactly when the blade is ratchet-integrated (D49).
 type BeyInput struct {
-	BladeID, RatchetID, BitID string
+	BladeID, ChipID, OverBladeID, AssistBladeID, RatchetID, BitID string
 }
 
 // QueueItem is one registration in the admin's per-event review queue (R5.1).
@@ -82,15 +86,21 @@ type QueueItem struct {
 
 // BeyMeta is a bey's public metadata (part ids/names, source).
 type BeyMeta struct {
-	ID          string
-	BladeID     string
-	RatchetID   string
-	BitID       string
-	BladeName   string
-	RatchetName string
-	BitName     string
-	Source      domain.BeySource
-	CreatedAt   time.Time
+	ID              string
+	BladeID         string
+	RatchetID       string
+	BitID           string
+	ChipID          string
+	OverBladeID     string
+	AssistBladeID   string
+	BladeName       string
+	RatchetName     string
+	BitName         string
+	ChipName        string
+	OverBladeName   string
+	AssistBladeName string
+	Source          domain.BeySource
+	CreatedAt       time.Time
 }
 
 // AdminDetailView is everything an admin sees for one registration (R5.1).
@@ -157,7 +167,8 @@ func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInp
 	}
 	b := domain.Bey{
 		ID: id.New(), RegistrationID: reg.ID,
-		BladeID: in.BladeID, RatchetID: in.RatchetID, BitID: in.BitID,
+		BladeID: in.BladeID, ChipID: in.ChipID, OverBladeID: in.OverBladeID,
+		AssistBladeID: in.AssistBladeID, RatchetID: in.RatchetID, BitID: in.BitID,
 		Source: domain.BeySourceParticipant, CreatedAt: s.now().UTC(),
 	}
 	created, err := s.st.CreateBey(ctx, b)
@@ -378,7 +389,8 @@ func (s *Service) AdminBey(ctx context.Context, regID, beyID string, in BeyInput
 	}
 	base := domain.Bey{
 		RegistrationID: reg.ID,
-		BladeID:        in.BladeID, RatchetID: in.RatchetID, BitID: in.BitID,
+		BladeID:        in.BladeID, ChipID: in.ChipID, OverBladeID: in.OverBladeID,
+		AssistBladeID: in.AssistBladeID, RatchetID: in.RatchetID, BitID: in.BitID,
 	}
 	if beyID == "" {
 		deck, err := s.deckSize(ctx, reg)
@@ -576,8 +588,11 @@ func (s *Service) catalogNames(ctx context.Context) (map[string]string, error) {
 func metaFrom(names map[string]string, b domain.Bey) BeyMeta {
 	return BeyMeta{
 		ID: b.ID, BladeID: b.BladeID, RatchetID: b.RatchetID, BitID: b.BitID,
+		ChipID: b.ChipID, OverBladeID: b.OverBladeID, AssistBladeID: b.AssistBladeID,
 		BladeName: names[b.BladeID], RatchetName: names[b.RatchetID], BitName: names[b.BitID],
-		Source: b.Source, CreatedAt: b.CreatedAt,
+		ChipName: names[b.ChipID], OverBladeName: names[b.OverBladeID],
+		AssistBladeName: names[b.AssistBladeID],
+		Source:          b.Source, CreatedAt: b.CreatedAt,
 	}
 }
 
@@ -594,27 +609,92 @@ func (s *Service) deckSize(ctx context.Context, reg domain.Registration) (int, e
 	return ev.DeckSize, nil
 }
 
-// validateParts checks every part exists, is enabled and matches its slot
-// (AC-R4.2, parts half). Photos are validated separately in normalizeImage.
+// validateParts checks every part exists, is enabled, fills its slot, and that
+// together they form one of the three legal bey shapes (AC-R4.2, R4.5). Photos
+// are validated separately in normalizeImage.
 func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
-	for _, slot := range []struct {
-		id  string
-		typ domain.PartType
-	}{
-		{in.BladeID, domain.PartTypeBlade},
-		{in.RatchetID, domain.PartTypeRatchet},
-		{in.BitID, domain.PartTypeBit},
-	} {
-		p, err := s.st.GetPart(ctx, slot.id)
+	lookup := func(id string) (domain.BeyPart, error) {
+		if id == "" {
+			return domain.BeyPart{}, nil
+		}
+		p, err := s.st.GetPart(ctx, id)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
-				return domain.ErrPartUnavailable
+				return domain.BeyPart{}, domain.ErrPartUnavailable
 			}
-			return err
+			return domain.BeyPart{}, err
 		}
-		if p.Type != slot.typ || !p.Enabled {
-			return domain.ErrPartUnavailable
+		if !p.Enabled {
+			return domain.BeyPart{}, domain.ErrPartUnavailable
 		}
+		return p, nil
+	}
+
+	blade, err := lookup(in.BladeID)
+	if err != nil {
+		return err
+	}
+	if in.BladeID == "" || !domain.IsBladeLike(blade.Type) {
+		return domain.ErrPartUnavailable
+	}
+	bit, err := lookup(in.BitID)
+	if err != nil {
+		return err
+	}
+	if bit.Type != domain.PartTypeBit {
+		return domain.ErrPartUnavailable
+	}
+	chip, err := lookup(in.ChipID)
+	if err != nil {
+		return err
+	}
+	if chip.ID != "" && chip.Type != domain.PartTypeChip {
+		return domain.ErrPartUnavailable
+	}
+	assist, err := lookup(in.AssistBladeID)
+	if err != nil {
+		return err
+	}
+	if assist.ID != "" && assist.Type != domain.PartTypeAssistBlade {
+		return domain.ErrPartUnavailable
+	}
+	over, err := lookup(in.OverBladeID)
+	if err != nil {
+		return err
+	}
+	if over.ID != "" && over.Type != domain.PartTypeOverBlade {
+		return domain.ErrPartUnavailable
+	}
+	ratchet, err := lookup(in.RatchetID)
+	if err != nil {
+		return err
+	}
+	if ratchet.ID != "" && ratchet.Type != domain.PartTypeRatchet {
+		return domain.ErrPartUnavailable
+	}
+
+	// Shape (D49). A ratchet-integrated blade is its own thing: it brings the
+	// ratchet with it, so it takes no separate ratchet and is never CX.
+	if blade.Type == domain.PartTypeRatchetBlade {
+		if chip.ID != "" || assist.ID != "" || over.ID != "" || ratchet.ID != "" {
+			return domain.ErrBeyComposition
+		}
+		return nil
+	}
+	cx := domain.IsCXBlade(blade.Type)
+	if cx != (chip.ID != "" && assist.ID != "") {
+		// CX blades need a chip and an assist blade; nothing else may have them.
+		return domain.ErrBeyComposition
+	}
+	if cx && over.ID != "" && blade.Type != domain.PartTypeMetalBlade {
+		return domain.ErrOverBladeNeedsExpand
+	}
+	if ratchet.ID == "" {
+		return domain.ErrBeyComposition
+	}
+	if suffix := domain.RatchetSuffixRequired(blade.Name); suffix != "" &&
+		!strings.HasSuffix(ratchet.Name, suffix) {
+		return domain.ErrRatchetRestricted
 	}
 	return nil
 }
@@ -636,7 +716,10 @@ func (s *Service) forward(ctx context.Context, reg domain.Registration, beys []d
 	// One catalog read for the whole deck, not a GetPart per part.
 	if names, err := s.catalogNames(ctx); err == nil {
 		for _, b := range beys {
-			m.Setups = append(m.Setups, SetupLine{Blade: names[b.BladeID], Ratchet: names[b.RatchetID], Bit: names[b.BitID]})
+			m.Setups = append(m.Setups, SetupLine{
+				Chip: names[b.ChipID], Blade: names[b.BladeID], OverBlade: names[b.OverBladeID],
+				AssistBlade: names[b.AssistBladeID], Ratchet: names[b.RatchetID], Bit: names[b.BitID],
+			})
 		}
 	}
 	if err := s.wa.Send(ctx, m); err != nil {
