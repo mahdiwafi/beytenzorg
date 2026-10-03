@@ -175,7 +175,23 @@ select {
   z-index: 50;
   margin: 0 -16px 8px;
   padding: 10px 16px 8px;
-  background: var(--surface-glass);
+}
+
+/* The chrome (D53) is painted on a 100vw pseudo-element, not on the bar
+   itself. `.app` is a 1040px column, so a background on `.topbar` stopped at
+   the column's edge and read as a green slab floating mid-screen; the old
+   near-black glass hid that. The bar now spans the viewport while its contents
+   stay in the column. z-index -1 keeps it behind the header's own content. */
+.topbar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  z-index: -1;
+  width: 100vw;
+  transform: translateX(-50%);
+  background-color: var(--surface-glass);
   background-image: var(--chrome);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
