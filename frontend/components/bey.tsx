@@ -692,6 +692,12 @@ function BeyFields({
   const { cx, expand, ratchetIntegrated } = shapeOf(row, catalog);
   const byType = (...types: PartType[]) =>
     (catalog ?? []).filter((p) => types.includes(p.type) && !taken?.has(p.id));
+  // ClockMirage takes only a Simple Type Ratchet (D52): its Ratchet picker shows
+  // just that set, and its Bit picker drops the ratchet-integrated bits, which
+  // would bring a standard ratchet of their own.
+  const clockMirage = row.blade.trim().toLowerCase() === "clockmirage";
+  const ratchetParts = byType("ratchet", "ratchet_bit").filter((p) => !clockMirage || SIMPLE_RATCHETS.has(p.name));
+  const bitParts = byType("bit", "ratchet_bit").filter((p) => !clockMirage || p.type !== "ratchet_bit");
   return (
     <div className="row">
       <PartPicker
@@ -727,13 +733,13 @@ function BeyFields({
           filled it, so the auto-filled pair is on screen. */}
       {!ratchetIntegrated && (
         <PartPicker
-          label={row.blade.trim().toLowerCase() === "clockmirage" ? "Ratchet (Simple Type only)" : "Ratchet"}
+          label={clockMirage ? "Ratchet (Simple Type only)" : "Ratchet"}
           value={row.ratchet}
-          parts={byType("ratchet", "ratchet_bit")}
+          parts={ratchetParts}
           onChange={(v) => onEdit("ratchet", v)}
         />
       )}
-      <PartPicker label="Bit" value={row.bit} parts={byType("bit", "ratchet_bit")} onChange={(v) => onEdit("bit", v)} />
+      <PartPicker label="Bit" value={row.bit} parts={bitParts} onChange={(v) => onEdit("bit", v)} />
     </div>
   );
 }
