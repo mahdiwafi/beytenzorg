@@ -400,17 +400,19 @@ select {
   box-shadow: var(--shadow-1);
 }
 
-/* A cream panel (D53): the kit's ivory side panel, with the club's green as the
-   ink. On the jersey the cream is a flat shape and its text is dark, so this
-   inverts the dark-scheme tokens rather than tinting them — every surface,
-   border, muted label and link inside flips at once, because they all read
-   these tokens (D45). `color-scheme: light` keeps the native form controls
-   (date pickers, dropdowns) light to match. */
-.panel--cream {
+/* Cream surfaces (D53). The kit is a dark green field carrying ivory shapes
+   whose type is dark green, so cream is a *surface* here, not an accent: it
+   covers every card and the panels that carry content, and white is kept for
+   the marks. The scheme is the dark-mode tokens *inverted* on the surface
+   rather than tinted, so every child background, border, muted label and link
+   flips at once because they all read these tokens (the payoff of D45).
+   `color-scheme: light` keeps native form controls (date pickers, dropdowns)
+   light to match. */
+.panel--cream,
+.card {
   color-scheme: light;
   background-color: var(--khaki);
   color: var(--on-khaki);
-  border-color: rgba(0, 51, 51, 0.22);
   box-shadow: var(--shadow-2);
 
   --surface: rgba(255, 255, 255, 0.55);
@@ -438,26 +440,36 @@ select {
 /* The few states the tokens cannot reach: literal rgba hovers written for the
    dark scheme, the shimmer bands and alert inks, which would vanish on a light
    ground, and the status pills, whose colours arrive per-instance as `--dot`. */
-.panel--cream .alert--ok {
+.panel--cream .alert--ok,
+.card .alert--ok {
   color: var(--ok);
   border-color: rgba(44, 106, 42, 0.35);
 }
-.panel--cream .alert--err {
+.panel--cream .alert--err,
+.card .alert--err {
   color: var(--danger);
   border-color: rgba(163, 39, 31, 0.35);
 }
-.panel--cream .status {
+.panel--cream .status,
+.card .status {
   filter: saturate(1.15) brightness(0.62);
 }
-.panel--cream .btn--ghost:not(:disabled):hover {
+.panel--cream .btn--ghost:not(:disabled):hover,
+.card .btn--ghost:not(:disabled):hover {
   background: rgba(0, 51, 51, 0.08);
   border-color: rgba(0, 51, 51, 0.3);
   color: var(--on-khaki);
 }
-.panel--cream .input:hover {
+.panel--cream .input:hover,
+.card .input:hover {
   border-color: rgba(0, 51, 51, 0.42);
 }
-.panel--cream .skeleton {
+.panel--cream .board-row:hover,
+.card .board-row:hover {
+  background: rgba(0, 51, 51, 0.05);
+}
+.panel--cream .skeleton,
+.card .skeleton {
   background: linear-gradient(90deg, rgba(0, 51, 51, 0.07) 25%, rgba(0, 51, 51, 0.14) 50%, rgba(0, 51, 51, 0.07) 75%);
   background-size: 200% 100%;
 }

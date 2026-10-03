@@ -579,7 +579,7 @@ function LeaderboardPanel(props: {
 
   const b = props.board;
   return (
-    <>
+    <section className="panel panel--cream rise">
       <div className="section-head">
         <div>
           <h2 className="h2">{b.season.name}</h2>
@@ -628,7 +628,7 @@ function LeaderboardPanel(props: {
           </section>
         ))
       )}
-    </>
+    </section>
   );
 }
 
