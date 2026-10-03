@@ -174,6 +174,11 @@ export function ParticipantBeyCard({
     // mistake worth naming, not something to silently drop. What "complete"
     // means depends on the bey's line (D49), so buildBeyParts works it out.
     const ready: BeyParts[] = [];
+    // A 3on3 deck is three beys with different parts (D51): track what this deck
+    // already uses, starting with the beys already declared.
+    const nameOf = (id: string) => catalog.find((p) => p.id === id)?.name ?? id;
+    const used = new Map<string, string>();
+    for (const b of beys ?? []) for (const id of beyViewIDs(b)) used.set(id, nameOf(id));
     for (let i = 0; i < rows.length; i++) {
       const s = rows[i];
       const any = [s.blade, s.chip, s.over, s.assist, s.ratchet, s.bit].some((v) => v.trim() !== "");
@@ -183,6 +188,13 @@ export function ParticipantBeyCard({
         setErr(error ?? `Bey ${count + i + 1} is not ready to submit.`);
         return;
       }
+      const ids = Object.values(parts).filter((v): v is string => Boolean(v));
+      const clash = ids.find((id) => used.has(id));
+      if (clash) {
+        setErr(`Bey ${count + i + 1} repeats ${used.get(clash)} — a part may only be used once in a deck.`);
+        return;
+      }
+      for (const id of ids) used.set(id, nameOf(id));
       ready.push(parts);
     }
     if (ready.length === 0) {
@@ -255,6 +267,11 @@ export function ParticipantBeyCard({
     setSlots((prev) => ({ ...prev, [i]: editSlot(prev[i] ?? emptySlot(), catalog, key, v) }));
   // A row counts as ready when it has every part its line asks for (D49).
   const filledRows = rows.filter((s) => requiredFields(s, catalog).every((k) => s[k].trim() !== "")).length;
+  // Parts already spoken for in this deck: the declared beys plus the other rows
+  // (D51). Each row's pickers hide them, so a repeat cannot be typed.
+  const declaredIDs = (beys ?? []).flatMap(beyViewIDs);
+  const takenForRow = (i: number) =>
+    new Set([...declaredIDs, ...rows.flatMap((r, j) => (j === i ? [] : slotIDs(r, catalog)))]);
 
   return (
     <article className="card card--hover rise" style={style}>
@@ -381,7 +398,7 @@ export function ParticipantBeyCard({
                         : ""}
                   </span>
                 </div>
-                <BeyFields row={s} catalog={catalog} onEdit={(key, v) => setSlot(i, key, v)} />
+                <BeyFields row={s} catalog={catalog} onEdit={(key, v) => setSlot(i, key, v)} taken={takenForRow(i)} />
               </div>
             );
           })}
@@ -428,6 +445,39 @@ const PART_SUFFIX: Partial<Record<PartType, string>> = {
 const partLabel = (p: CatalogPart) => p.name + (PART_SUFFIX[p.type] ?? "");
 const isCXBlade = (t: PartType) => t === "main_blade" || t === "metal_blade";
 const BIT_TYPES: PartType[] = ["bit", "ratchet_bit"];
+
+// The Simple Type Ratchets — the wiki's "RBT" set (Category:RBT-Ratchets),
+// mirrored from domain.simpleRatchets. Only ClockMirage needs one (D52).
+const SIMPLE_RATCHETS = new Set(["3-85", "4-55", "7-55", "9-65", "M-85"]);
+
+// Which part types each form field accepts. The lists are disjoint except for
+// the ratchet-integrated bit, which is offered in both the Ratchet and Bit
+// fields — so within one row the same part can only land in two fields when it
+// is a ratchet-bit, which is intended.
+const SLOT_TYPES: Record<keyof Slot, PartType[]> = {
+  blade: BLADE_TYPES,
+  chip: ["chip"],
+  over: ["over_blade"],
+  assist: ["assist_blade"],
+  ratchet: ["ratchet", "ratchet_bit"],
+  bit: BIT_TYPES,
+};
+
+// Every catalog id a declared bey occupies (a ratchet-bit is one part).
+function beyViewIDs(b: BeyView): string[] {
+  return [b.blade_id, b.chip_id, b.over_blade_id, b.assist_blade_id, b.ratchet_id, b.bit_id].filter(Boolean);
+}
+
+// Every id a form row resolves to, each once (a ratchet-bit in both fields is a
+// single part).
+function slotIDs(row: Slot, catalog: CatalogPart[] | null): string[] {
+  const out = new Set<string>();
+  for (const key of Object.keys(SLOT_TYPES) as (keyof Slot)[]) {
+    const p = resolvePart(catalog ?? [], SLOT_TYPES[key], row[key]);
+    if (p) out.add(p.id);
+  }
+  return [...out];
+}
 
 // What the parts typed so far make of this row. An unrecognised or empty blade
 // falls back to the basic shape, so the required fields stay stable while the
@@ -521,19 +571,24 @@ function buildBeyParts(
       parts.over_blade_id = over.id;
     }
   }
-  // A ratchet-integrated bit brings its own ratchet, so the bit alone fills both
-  // slots and no RatchetID is sent — the server accepts exactly that (D49).
-  if (needsRatchet && !combinedBit) {
-    const ratchet = resolvePart(c, ["ratchet", "ratchet_bit"], row.ratchet);
+  // Which ratchet the bey ends up with: a ratchet-integrated bit brings its own,
+  // so the bit alone fills both slots and no RatchetID is sent (D49).
+  let ratchet: CatalogPart | null = null;
+  if (combinedBit) {
+    ratchet = bit;
+  } else if (needsRatchet) {
+    ratchet = resolvePart(c, ["ratchet", "ratchet_bit"], row.ratchet);
     if (!ratchet) {
       return { error: `Bey ${n}: "${row.ratchet.trim()}" is not in the ratchet list — pick one from the suggestions.` };
     }
-    // ClockMirage takes only the taller "…5" ratchets (D49) — checked here so
-    // the message is instant, and again on the server.
-    if (blade.name === "ClockMirage" && !ratchet.name.endsWith("5")) {
-      return { error: `Bey ${n}: ClockMirage only takes the "…5" ratchets (like 3-85 or 9-65), not ${ratchet.name}.` };
-    }
     parts.ratchet_id = ratchet.id;
+  }
+  // ClockMirage mates only with a Simple Type Ratchet (D52) — checked here so
+  // the message is instant, and again on the server.
+  if (blade.name === "ClockMirage" && ratchet && !SIMPLE_RATCHETS.has(ratchet.name)) {
+    return {
+      error: `Bey ${n}: ClockMirage only takes a Simple Type Ratchet (3-85, 4-55, 7-55, 9-65, M-85), not ${ratchet.name}.`,
+    };
   }
   return { parts };
 }
@@ -625,13 +680,18 @@ function BeyFields({
   row,
   catalog,
   onEdit,
+  taken,
 }: {
   row: Slot;
   catalog: CatalogPart[] | null;
   onEdit: (key: keyof Slot, v: string) => void;
+  // Parts already used elsewhere in this deck (other rows + declared beys).
+  // They are dropped from every picker — D51: a part may not repeat in a deck.
+  taken?: Set<string>;
 }) {
   const { cx, expand, ratchetIntegrated } = shapeOf(row, catalog);
-  const byType = (...types: PartType[]) => (catalog ?? []).filter((p) => types.includes(p.type));
+  const byType = (...types: PartType[]) =>
+    (catalog ?? []).filter((p) => types.includes(p.type) && !taken?.has(p.id));
   return (
     <div className="row">
       <PartPicker
@@ -667,7 +727,7 @@ function BeyFields({
           filled it, so the auto-filled pair is on screen. */}
       {!ratchetIntegrated && (
         <PartPicker
-          label={row.blade.trim().toLowerCase() === "clockmirage" ? "Ratchet (…5 only)" : "Ratchet"}
+          label={row.blade.trim().toLowerCase() === "clockmirage" ? "Ratchet (Simple Type only)" : "Ratchet"}
           value={row.ratchet}
           parts={byType("ratchet", "ratchet_bit")}
           onChange={(v) => onEdit("ratchet", v)}
@@ -920,7 +980,12 @@ export function AdminReview({
             {editable(detail.status) && (
               <>
                 {detail.beys.length < deck && (
-                  <AdminAddBeyForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
+                  <AdminAddBeyForm
+                    token={token}
+                    regId={detail.id}
+                    onDone={refreshDetailAndQueue}
+                    taken={new Set(detail.beys.flatMap(beyViewIDs))}
+                  />
                 )}
                 {detail.beys.length < deck && detail.beys.length > 0 && (
                   <p className="alert alert--err">
@@ -989,10 +1054,13 @@ function AdminAddBeyForm({
   token,
   regId,
   onDone,
+  taken,
 }: {
   token: string;
   regId: string;
   onDone: () => Promise<void>;
+  // Parts already on the deck — the admin's pickers hide them too (D51).
+  taken?: Set<string>;
 }) {
   const [catalog, setCatalog] = useState<CatalogPart[] | null>(null);
   // The admin gets the same row as a participant: any line, any shape (D49).
@@ -1033,7 +1101,7 @@ function AdminAddBeyForm({
   return (
     <form onSubmit={submit} className="form" style={{ marginTop: 8 }}>
       <p className="card-title">Record a bey&apos;s parts myself</p>
-      <BeyFields row={row} catalog={catalog} onEdit={edit} />
+      <BeyFields row={row} catalog={catalog} onEdit={edit} taken={taken} />
       {err && <p className="alert alert--err">{err}</p>}
       <button className="btn btn--primary" type="submit" disabled={busy || !catalog || blank}>
         {busy ? "Saving…" : "Record bey parts (this device)"}

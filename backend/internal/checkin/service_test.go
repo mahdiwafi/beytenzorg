@@ -3,6 +3,7 @@ package checkin
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -423,7 +424,7 @@ func partNamed(t *testing.T, st store.Store, typ domain.PartType, name string) s
 
 // AC-R4.5 / D49: the three bey shapes, and the two hand-known restrictions —
 // an Over Blade needs an Expand (Metal) main blade, and ClockMirage only takes
-// the taller "…5" ratchets.
+// a Simple Type Ratchet (D52).
 func TestCXComposition(t *testing.T) {
 	ctx := context.Background()
 
@@ -525,23 +526,28 @@ func TestCXComposition(t *testing.T) {
 		}
 	})
 
-	t.Run("clock mirage only takes …5 ratchets", func(t *testing.T) {
-		st, _, reg := seedCheckin(t)
-		svc := newSvc(st)
-		bit := partNamed(t, st, domain.PartTypeBit, "Ball")
+	t.Run("clock mirage only takes Simple Type Ratchets", func(t *testing.T) {
+		st, _, _ := seedCheckin(t)
 		blade := partNamed(t, st, domain.PartTypeBlade, "ClockMirage")
+		ratchet := func(n string) string { return partNamed(t, st, domain.PartTypeRatchet, n) }
 
-		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
-			BladeID:   blade,
-			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "9-65"),
-			BitID:     bit,
-		}); err != nil {
-			t.Fatalf("ClockMirage with a 9-65 ratchet rejected: %v", err)
+		// The whole RBT set (Category:RBT-Ratchets) is accepted.
+		for _, r := range []string{"9-65", "3-85", "4-55", "7-55", "M-85"} {
+			if err := cx(t, BeyInput{
+				BladeID: blade, RatchetID: ratchet(r), BitID: partNamed(t, st, domain.PartTypeBit, "Ball"),
+			}); err != nil {
+				t.Fatalf("ClockMirage with Simple Type Ratchet %s rejected: %v", r, err)
+			}
 		}
+		// A standard (rotating-joint) ratchet is not.
 		if err := cx(t, BeyInput{
-			BladeID:   blade,
-			RatchetID: partNamed(t, st, domain.PartTypeRatchet, "9-60"),
-			BitID:     bit,
+			BladeID: blade, RatchetID: ratchet("9-60"), BitID: partNamed(t, st, domain.PartTypeBit, "Ball"),
+		}); !errors.Is(err, domain.ErrRatchetRestricted) {
+			t.Fatalf("err = %v, want ErrRatchetRestricted", err)
+		}
+		// Nor is a ratchet-integrated bit, which brings its own standard ratchet.
+		if err := cx(t, BeyInput{
+			BladeID: blade, BitID: partNamed(t, st, domain.PartTypeRatchetBit, "Turbo"),
 		}); !errors.Is(err, domain.ErrRatchetRestricted) {
 			t.Fatalf("err = %v, want ErrRatchetRestricted", err)
 		}
@@ -599,4 +605,96 @@ func TestCXComposition(t *testing.T) {
 			t.Fatalf("err = %v, want ErrBeyComposition", err)
 		}
 	})
+}
+
+// A 3on3 deck is "three Beyblades with different parts": no part may appear in
+// two beys of the same deck (D51).
+func TestDeckPartsMustBeUnique(t *testing.T) {
+	ctx := context.Background()
+	st, _, _ := seedCheckin(t)
+	now := time.Now().UTC()
+	ev, err := st.CreateEvent(ctx, domain.Event{
+		ID: "event-3g", SeasonID: "season-1", Name: "3G Cup", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen, PriceIDR: 50000, DeckSize: 3,
+	})
+	if err != nil {
+		t.Fatalf("event: %v", err)
+	}
+	reg, err := st.CreateRegistration(ctx, domain.Registration{
+		ID: "reg-3g", EventID: ev.ID, UserID: "user-1",
+		Status: domain.RegStatusRegistered, ProofCode: "CODE3G",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	svc := newSvc(st)
+
+	part := func(typ domain.PartType, name string) string { return partNamed(t, st, typ, name) }
+	first := BeyInput{
+		BladeID:   part(domain.PartTypeBlade, "DranSword"),
+		RatchetID: part(domain.PartTypeRatchet, "3-60"),
+		BitID:     part(domain.PartTypeBit, "Flat"),
+	}
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, first); err != nil {
+		t.Fatalf("first bey: %v", err)
+	}
+
+	// Reusing the blade — while every other part is new — is refused, and the
+	// message names the part.
+	err = submit3g(t, svc, reg.ID, BeyInput{
+		BladeID:   first.BladeID,
+		RatchetID: part(domain.PartTypeRatchet, "4-60"),
+		BitID:     part(domain.PartTypeBit, "Ball"),
+	})
+	if !errors.Is(err, domain.ErrPartRepeated) {
+		t.Fatalf("err = %v, want ErrPartRepeated", err)
+	}
+	if !strings.Contains(err.Error(), "DranSword") {
+		t.Errorf("error should name the repeated part, got %q", err.Error())
+	}
+
+	// A fully distinct bey is accepted (and the deck is not full).
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{
+		BladeID:   part(domain.PartTypeBlade, "WizardArrow"),
+		RatchetID: part(domain.PartTypeRatchet, "4-60"),
+		BitID:     part(domain.PartTypeBit, "Ball"),
+	}); err != nil {
+		t.Fatalf("distinct bey rejected: %v", err)
+	}
+
+	// A ratchet-integrated bit is one part: putting Turbo in both slots of one
+	// bey is fine, but Turbo in a second bey is a repeat. A user registers once
+	// per event, so this deck lives on its own event.
+	ev2, err := st.CreateEvent(ctx, domain.Event{
+		ID: "event-3g-2", SeasonID: "season-1", Name: "3G Cup 2", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen, PriceIDR: 50000, DeckSize: 3,
+	})
+	if err != nil {
+		t.Fatalf("event 2: %v", err)
+	}
+	reg2, err := st.CreateRegistration(ctx, domain.Registration{
+		ID: "reg-3g-2", EventID: ev2.ID, UserID: "user-1",
+		Status: domain.RegStatusRegistered, ProofCode: "CODE3G2",
+	})
+	if err != nil {
+		t.Fatalf("register 2: %v", err)
+	}
+	turbo := part(domain.PartTypeRatchetBit, "Turbo")
+	if _, err := svc.SubmitBey(ctx, "user-1", reg2.ID, BeyInput{
+		BladeID: part(domain.PartTypeBlade, "DranSword"), RatchetID: turbo, BitID: turbo,
+	}); err != nil {
+		t.Fatalf("ratchet-bit in both slots rejected: %v", err)
+	}
+	if err := submit3g(t, svc, reg2.ID, BeyInput{
+		BladeID: part(domain.PartTypeBlade, "WizardArrow"), BitID: turbo,
+	}); !errors.Is(err, domain.ErrPartRepeated) {
+		t.Fatalf("reused ratchet-bit: err = %v, want ErrPartRepeated", err)
+	}
+}
+
+// submit3g adds a bey to a 3G registration without failing the test.
+func submit3g(t *testing.T, svc *Service, regID string, in BeyInput) error {
+	t.Helper()
+	_, err := svc.SubmitBey(context.Background(), "user-1", regID, in)
+	return err
 }

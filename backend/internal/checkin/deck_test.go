@@ -46,12 +46,32 @@ func seedCheckinDeck(t *testing.T, deck int) (store.Store, domain.Event, domain.
 	return st, ev, reg
 }
 
-// deckParts returns a parts-only BeyInput with distinct part ids (D18: a bey
-// declares parts; the deck is photographed once as a whole).
-func deckParts(t *testing.T, st store.Store) BeyInput {
+// deckParts returns a parts-only BeyInput for slot i of a deck, with parts no
+// other slot has (D51: a 3on3 deck is three beys with different parts). D18: a
+// bey declares parts; the deck is photographed once as a whole.
+func deckParts(t *testing.T, st store.Store, i int) BeyInput {
 	t.Helper()
-	b, r, bit := ids(t, st)
-	return BeyInput{BladeID: b, RatchetID: r, BitID: bit}
+	parts, err := st.ListParts(context.Background())
+	if err != nil {
+		t.Fatalf("list parts: %v", err)
+	}
+	pick := func(typ domain.PartType, n int) string {
+		var got []string
+		for _, p := range parts {
+			if p.Type == typ && p.Enabled {
+				got = append(got, p.ID)
+			}
+		}
+		if len(got) == 0 {
+			t.Fatalf("no enabled part of type %s", typ)
+		}
+		return got[n%len(got)]
+	}
+	return BeyInput{
+		BladeID:   pick(domain.PartTypeBlade, i),
+		RatchetID: pick(domain.PartTypeRatchet, i),
+		BitID:     pick(domain.PartTypeBit, i),
+	}
 }
 
 // Deck-size behaviour: the event format (1G/3G/…) caps submissions and confirm
@@ -60,10 +80,9 @@ func TestDeckSize3G_ConfirmRequiresThreeBeysAndPhoto(t *testing.T) {
 	st, _, reg := seedCheckinDeck(t, 3)
 	svc := newSvc(st)
 	ctx := context.Background()
-	in := deckParts(t, st)
 
 	for i := 0; i < 2; i++ {
-		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, in); err != nil {
+		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, i)); err != nil {
 			t.Fatalf("submit bey %d: %v", i+1, err)
 		}
 	}
@@ -80,7 +99,7 @@ func TestDeckSize3G_ConfirmRequiresThreeBeysAndPhoto(t *testing.T) {
 		t.Fatalf("confirm with 2/3 beys err = %v, want ErrBeyCountMismatch", err)
 	}
 
-	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, in); err != nil {
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, 2)); err != nil {
 		t.Fatalf("submit bey 3: %v", err)
 	}
 	// Full parts deck but still no deck photo → refuse (D18).
@@ -98,14 +117,13 @@ func TestDeckSize3G_FourthBeyRejected(t *testing.T) {
 	st, _, reg := seedCheckinDeck(t, 3)
 	svc := newSvc(st)
 	ctx := context.Background()
-	in := deckParts(t, st)
 
 	for i := 0; i < 3; i++ {
-		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, in); err != nil {
+		if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, i)); err != nil {
 			t.Fatalf("submit bey %d: %v", i+1, err)
 		}
 	}
-	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, in); !errors.Is(err, domain.ErrDeckFull) {
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, 3)); !errors.Is(err, domain.ErrDeckFull) {
 		t.Fatalf("4th bey err = %v, want ErrDeckFull", err)
 	}
 	beys, err := svc.ListOwnBeys(ctx, "user-1", reg.ID)
@@ -127,8 +145,7 @@ func TestDeckSize1G_DefaultSingleBeyBehaviour(t *testing.T) {
 	}
 	submitOne(t, svc, reg.ID)
 	// A second bey on a 1G event is a full deck.
-	in := deckParts(t, st)
-	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, in); !errors.Is(err, domain.ErrDeckFull) {
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, 0)); !errors.Is(err, domain.ErrDeckFull) {
 		t.Fatalf("2nd bey err = %v, want ErrDeckFull", err)
 	}
 	uploadDeck(t, svc, reg.ID)
@@ -143,19 +160,18 @@ func TestDeckSize3G_AdminFillsDeck(t *testing.T) {
 	st, _, reg := seedCheckinDeck(t, 3)
 	svc := newSvc(st)
 	ctx := context.Background()
-	in := deckParts(t, st)
 
 	// Participant submits one; admin declares the other two.
-	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, in); err != nil {
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, 0)); err != nil {
 		t.Fatalf("participant submit: %v", err)
 	}
-	for i := 0; i < 2; i++ {
-		if _, err := svc.AdminBey(ctx, reg.ID, "", in); err != nil {
-			t.Fatalf("admin bey %d: %v", i+1, err)
+	for i := 1; i <= 2; i++ {
+		if _, err := svc.AdminBey(ctx, reg.ID, "", deckParts(t, st, i)); err != nil {
+			t.Fatalf("admin bey %d: %v", i, err)
 		}
 	}
 	// Deck is now full → admin cannot add a 4th.
-	if _, err := svc.AdminBey(ctx, reg.ID, "", in); !errors.Is(err, domain.ErrDeckFull) {
+	if _, err := svc.AdminBey(ctx, reg.ID, "", deckParts(t, st, 3)); !errors.Is(err, domain.ErrDeckFull) {
 		t.Fatalf("overflow bey err = %v, want ErrDeckFull", err)
 	}
 	adminDeck(t, svc, reg.ID)

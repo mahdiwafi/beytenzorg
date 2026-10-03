@@ -165,6 +165,10 @@ func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInp
 	if err := s.validateParts(ctx, in); err != nil {
 		return domain.Bey{}, err
 	}
+	// A deck may not reuse a part across its beys (D51).
+	if err := s.ensureDeckUnique(ctx, existing, in, ""); err != nil {
+		return domain.Bey{}, err
+	}
 	b := domain.Bey{
 		ID: id.New(), RegistrationID: reg.ID,
 		BladeID: in.BladeID, ChipID: in.ChipID, OverBladeID: in.OverBladeID,
@@ -404,6 +408,9 @@ func (s *Service) AdminBey(ctx context.Context, regID, beyID string, in BeyInput
 		if len(existing) >= deck {
 			return domain.Bey{}, domain.ErrDeckFull
 		}
+		if err := s.ensureDeckUnique(ctx, existing, in, ""); err != nil {
+			return domain.Bey{}, err
+		}
 		base.ID = id.New()
 		base.Source = domain.BeySourceAdmin
 		base.CreatedAt = s.now().UTC()
@@ -419,6 +426,13 @@ func (s *Service) AdminBey(ctx context.Context, regID, beyID string, in BeyInput
 	}
 	if existing.RegistrationID != reg.ID {
 		return domain.Bey{}, domain.ErrNotFound
+	}
+	deck, err := s.st.ListBeysByRegistration(ctx, reg.ID)
+	if err != nil {
+		return domain.Bey{}, err
+	}
+	if err := s.ensureDeckUnique(ctx, deck, in, beyID); err != nil {
+		return domain.Bey{}, err
 	}
 	base.ID = existing.ID
 	base.Source = existing.Source
@@ -692,22 +706,75 @@ func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
 	if cx && over.ID != "" && blade.Type != domain.PartTypeMetalBlade {
 		return domain.ErrOverBladeNeedsExpand
 	}
-	// A ratchet-integrated bit brings its own ratchet, so the slot stays empty
-	// and a separately chosen ratchet would be an extra part (D49).
+	// Which ratchet ends up on the bey: a ratchet-integrated bit brings its own,
+	// so its slot stays empty — or repeats the same part (D49).
+	ratchetName := ratchet.Name
 	if bit.Type == domain.PartTypeRatchetBit {
 		if ratchet.ID != "" && ratchet.ID != bit.ID {
 			return domain.ErrBeyComposition
 		}
-		return nil
-	}
-	if ratchet.ID == "" {
+		ratchetName = bit.Name
+	} else if ratchet.ID == "" {
 		return domain.ErrBeyComposition
 	}
-	if suffix := domain.RatchetSuffixRequired(blade.Name); suffix != "" &&
-		!strings.HasSuffix(ratchet.Name, suffix) {
+	// ClockMirage mates only with a Simple Type Ratchet (D52); a ratchet-
+	// integrated bit carries a standard one, so it is refused as well.
+	if domain.BladeNeedsSimpleRatchet(blade.Name) && !domain.IsSimpleRatchet(ratchetName) {
 		return domain.ErrRatchetRestricted
 	}
 	return nil
+}
+
+// beyPartIDs lists the catalog ids a stored bey occupies, each once: a
+// ratchet-integrated bit sits in both the ratchet and the bit slot but is one
+// part, so it must not read as a self-collision.
+func beyPartIDs(b domain.Bey) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, id := range []string{b.BladeID, b.ChipID, b.OverBladeID, b.AssistBladeID, b.RatchetID, b.BitID} {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// ensureDeckUnique rejects a bey that reuses a part already declared in the same
+// deck — a 3on3 deck is "three Beyblades with different parts" (D51). skipBeyID
+// lets an admin edit an existing bey without it colliding with itself.
+func (s *Service) ensureDeckUnique(ctx context.Context, existing []domain.Bey, in BeyInput, skipBeyID string) error {
+	want := map[string]bool{}
+	for _, id := range []string{in.BladeID, in.ChipID, in.OverBladeID, in.AssistBladeID, in.RatchetID, in.BitID} {
+		if id != "" {
+			want[id] = true
+		}
+	}
+	dup := ""
+	for _, b := range existing {
+		if b.ID == skipBeyID {
+			continue
+		}
+		for _, id := range beyPartIDs(b) {
+			if want[id] {
+				dup = id
+				break
+			}
+		}
+		if dup != "" {
+			break
+		}
+	}
+	if dup == "" {
+		return nil
+	}
+	name := dup
+	if names, err := s.catalogNames(ctx); err == nil {
+		if n := names[dup]; n != "" {
+			name = n
+		}
+	}
+	return fmt.Errorf("%w: %s", domain.ErrPartRepeated, name)
 }
 
 func (s *Service) forward(ctx context.Context, reg domain.Registration, beys []domain.Bey) {

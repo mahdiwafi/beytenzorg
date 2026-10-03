@@ -23,26 +23,31 @@ func seedAPICatalog(t *testing.T, st *store.MemoryStore) {
 	}
 }
 
-func apiParts(t *testing.T, st *store.MemoryStore) (blade, ratchet, bit string) {
+// apiPartsN returns the i-th blade/ratchet/bit, so a multi-bey deck can be
+// built from distinct parts (D51: no part repeats within a deck).
+func apiPartsN(t *testing.T, st *store.MemoryStore, i int) (blade, ratchet, bit string) {
 	t.Helper()
 	parts, err := st.ListParts(context.Background())
 	if err != nil {
 		t.Fatalf("list parts: %v", err)
 	}
-	for _, p := range parts {
-		switch {
-		case p.Type == domain.PartTypeBlade && blade == "":
-			blade = p.ID
-		case p.Type == domain.PartTypeRatchet && ratchet == "":
-			ratchet = p.ID
-		case p.Type == domain.PartTypeBit && bit == "":
-			bit = p.ID
+	pick := func(typ domain.PartType) string {
+		var got []string
+		for _, p := range parts {
+			if p.Type == typ && p.Enabled {
+				got = append(got, p.ID)
+			}
 		}
+		if len(got) == 0 {
+			t.Fatalf("catalog is missing a %s", typ)
+		}
+		return got[i%len(got)]
 	}
-	if blade == "" || ratchet == "" || bit == "" {
-		t.Fatal("catalog is missing a blade/ratchet/bit")
-	}
-	return
+	return pick(domain.PartTypeBlade), pick(domain.PartTypeRatchet), pick(domain.PartTypeBit)
+}
+
+func apiParts(t *testing.T, st *store.MemoryStore) (blade, ratchet, bit string) {
+	return apiPartsN(t, st, 0)
 }
 
 func pngBytes() []byte {
@@ -311,10 +316,11 @@ func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 		t.Fatalf("register: got %d", rec.Code)
 	}
 	regID := regBody["registration"].(map[string]any)["id"].(string)
-	b, r, bit := apiParts(t, st)
 
-	// Two beys then confirm → 422 count mismatch (mentions the 3G format).
+	// Two beys then confirm → 422 count mismatch (mentions the 3G format). Each
+	// bey uses different parts (D51).
 	for i := 0; i < 2; i++ {
+		b, r, bit := apiPartsN(t, st, i)
 		rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("submit bey %d: got %d", i+1, rec.Code)
@@ -329,11 +335,13 @@ func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 	}
 
 	// Third bey fills the deck; a 4th is refused (AC-R4.3).
-	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
+	b3, r3, bit3 := apiPartsN(t, st, 2)
+	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b3, r3, bit3)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("submit bey 3: got %d", rec.Code)
 	}
-	rec, body = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
+	b4, r4, bit4 := apiPartsN(t, st, 3)
+	rec, body = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b4, r4, bit4)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("4th bey: got %d, want 422; body=%v", rec.Code, body)
 	}

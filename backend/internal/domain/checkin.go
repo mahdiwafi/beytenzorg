@@ -97,16 +97,24 @@ func IsCXBlade(t PartType) bool {
 	return t == PartTypeMainBlade || t == PartTypeMetalBlade
 }
 
-// RatchetSuffixRequired returns the suffix every ratchet of this blade must end
-// with, or "" when the blade takes any ratchet. Only ClockMirage is restricted:
-// it takes the taller "…5" ratchets and cannot use the "…0" ones. That rule is
-// hand-supplied — the wiki does not record it (D49).
-func RatchetSuffixRequired(bladeName string) string {
-	if bladeName == "ClockMirage" {
-		return "5"
-	}
-	return ""
+// simpleRatchets are the "Simple Type Ratchets" (Hasbro: "RBT-Ratchet") — the
+// ratchets whose O-type joint snaps onto the blade instead of the standard joint
+// that rotates to click into place (wiki Category:RBT-Ratchets). Every one also
+// happens to end in "5", but the wiki classifies them by joint, not by name, so
+// the set is listed explicitly.
+var simpleRatchets = map[string]bool{
+	"3-85": true, "4-55": true, "7-55": true, "9-65": true, "M-85": true,
 }
+
+// IsSimpleRatchet reports whether a ratchet is a Simple Type Ratchet (RBT).
+func IsSimpleRatchet(name string) bool { return simpleRatchets[name] }
+
+// BladeNeedsSimpleRatchet reports whether a blade mates only with the O-type
+// joint of a Simple Type Ratchet. ClockMirage (Unique Line, UX-16) is the only
+// such blade; its stock combo is ClockMirage 9-65B, a Simple Type Ratchet. That
+// restriction is hand-supplied — the wiki records the ratchet *class*
+// (Category:RBT-Ratchets) but not which blades require one (D52).
+func BladeNeedsSimpleRatchet(bladeName string) bool { return bladeName == "ClockMirage" }
 
 // Sentinel errors for bey submission / check-in confirmation.
 var (
@@ -124,4 +132,9 @@ var (
 	ErrBeyComposition       = errors.New("those parts do not make a legal bey")
 	ErrOverBladeNeedsExpand = errors.New("an Over Blade only fits a CX Expand (Metal) main blade")
 	ErrRatchetRestricted    = errors.New("that blade takes a different kind of ratchet")
+
+	// A 3on3 deck is "three Beyblades with different parts" (Glossary, D51): one
+	// part may not appear in two beys of the same deck, so the message names the
+	// repeated part.
+	ErrPartRepeated = errors.New("a part may only be used once per deck")
 )
