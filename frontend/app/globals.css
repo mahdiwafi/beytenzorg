@@ -13,7 +13,10 @@
   color-scheme: dark;
 
   /* ---- colour ---- */
-  --bg: #000000;
+  /* The page ground is the kit's green, not black (D53): on the jersey the
+     ivory panels sit on a green field, and against pure black they read as
+     bright cards floating in a void — the whole app felt dark. */
+  --bg: var(--dark-green);
   --surface: #0c0d08;
   --surface-2: #14160d;
   --surface-soft: #080905;
@@ -400,79 +403,6 @@ select {
   box-shadow: var(--shadow-1);
 }
 
-/* Cream surfaces (D53). The kit is a dark green field carrying ivory shapes
-   whose type is dark green, so cream is a *surface* here, not an accent: it
-   covers every card and the panels that carry content, and white is kept for
-   the marks. The scheme is the dark-mode tokens *inverted* on the surface
-   rather than tinted, so every child background, border, muted label and link
-   flips at once because they all read these tokens (the payoff of D45).
-   `color-scheme: light` keeps native form controls (date pickers, dropdowns)
-   light to match. */
-.panel--cream,
-.card {
-  color-scheme: light;
-  background-color: var(--khaki);
-  color: var(--on-khaki);
-  box-shadow: var(--shadow-2);
-
-  --surface: rgba(255, 255, 255, 0.55);
-  --surface-2: rgba(255, 255, 255, 0.82);
-  --surface-soft: rgba(255, 255, 255, 0.4);
-  --border: rgba(0, 51, 51, 0.16);
-  --border-strong: rgba(0, 51, 51, 0.3);
-  --border-brand: rgba(0, 51, 51, 0.38);
-  --grad-card: none;
-
-  --fg: var(--dark-green);
-  --muted: rgba(0, 51, 51, 0.66);
-  --faint: rgba(0, 51, 51, 0.47);
-
-  --lime: #40600f;
-  --lime-soft: rgba(64, 96, 15, 0.12);
-  --brand: #33590f;
-  --brand-bright: #33590f;
-  --brand-deep: #24400b;
-  --ok: #2c6a2a;
-  --ok-soft: rgba(44, 106, 42, 0.14);
-  --danger: #a3271f;
-  --danger-soft: rgba(163, 39, 31, 0.13);
-}
-/* The few states the tokens cannot reach: literal rgba hovers written for the
-   dark scheme, the shimmer bands and alert inks, which would vanish on a light
-   ground, and the status pills, whose colours arrive per-instance as `--dot`. */
-.panel--cream .alert--ok,
-.card .alert--ok {
-  color: var(--ok);
-  border-color: rgba(44, 106, 42, 0.35);
-}
-.panel--cream .alert--err,
-.card .alert--err {
-  color: var(--danger);
-  border-color: rgba(163, 39, 31, 0.35);
-}
-.panel--cream .status,
-.card .status {
-  filter: saturate(1.15) brightness(0.62);
-}
-.panel--cream .btn--ghost:not(:disabled):hover,
-.card .btn--ghost:not(:disabled):hover {
-  background: rgba(0, 51, 51, 0.08);
-  border-color: rgba(0, 51, 51, 0.3);
-  color: var(--on-khaki);
-}
-.panel--cream .input:hover,
-.card .input:hover {
-  border-color: rgba(0, 51, 51, 0.42);
-}
-.panel--cream .board-row:hover,
-.card .board-row:hover {
-  background: rgba(0, 51, 51, 0.05);
-}
-.panel--cream .skeleton,
-.card .skeleton {
-  background: linear-gradient(90deg, rgba(0, 51, 51, 0.07) 25%, rgba(0, 51, 51, 0.14) 50%, rgba(0, 51, 51, 0.07) 75%);
-  background-size: 200% 100%;
-}
 
 /* ============================ controls ============================ */
 
@@ -1113,6 +1043,74 @@ input[type="datetime-local"].input {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+
+/* Cream surfaces (D53). The kit is a dark green field carrying ivory shapes
+   whose type is dark green, so cream is a *surface* here, not an accent: it
+   covers every card and the panels that carry content, and white is kept for
+   the marks. The scheme is the dark-mode tokens *inverted* on the surface
+   rather than tinted, so every child background, border, muted label and link
+   flips at once because they all read these tokens (the payoff of D45).
+   `color-scheme: light` keeps native form controls (date pickers, dropdowns)
+   light to match. */
+.panel--cream,
+.card,
+.auth-card {
+  color-scheme: light;
+  background-color: var(--khaki);
+  color: var(--on-khaki);
+  box-shadow: var(--shadow-2);
+
+  --surface: rgba(255, 255, 255, 0.55);
+  --surface-2: rgba(255, 255, 255, 0.82);
+  --surface-soft: rgba(255, 255, 255, 0.4);
+  --border: rgba(0, 51, 51, 0.16);
+  --border-strong: rgba(0, 51, 51, 0.3);
+  --border-brand: rgba(0, 51, 51, 0.38);
+  --grad-card: none;
+
+  --fg: var(--dark-green);
+  --muted: rgba(0, 51, 51, 0.66);
+  --faint: rgba(0, 51, 51, 0.47);
+
+  --lime: #40600f;
+  --lime-soft: rgba(64, 96, 15, 0.12);
+  --brand: #33590f;
+  --brand-bright: #33590f;
+  --brand-deep: #24400b;
+  --ok: #2c6a2a;
+  --ok-soft: rgba(44, 106, 42, 0.14);
+  --danger: #a3271f;
+  --danger-soft: rgba(163, 39, 31, 0.13);
+}
+/* The few states the tokens cannot reach: literal rgba hovers written for the
+   dark scheme, the shimmer bands and alert inks, which would vanish on a light
+   ground, and the status pills, whose colours arrive per-instance as `--dot`. */
+:is(.panel--cream, .card, .auth-card) .alert--ok {
+  color: var(--ok);
+  border-color: rgba(44, 106, 42, 0.35);
+}
+:is(.panel--cream, .card, .auth-card) .alert--err {
+  color: var(--danger);
+  border-color: rgba(163, 39, 31, 0.35);
+}
+:is(.panel--cream, .card, .auth-card) .status {
+  filter: saturate(1.15) brightness(0.62);
+}
+:is(.panel--cream, .card, .auth-card) .btn--ghost:not(:disabled):hover {
+  background: rgba(0, 51, 51, 0.08);
+  border-color: rgba(0, 51, 51, 0.3);
+  color: var(--on-khaki);
+}
+:is(.panel--cream, .card, .auth-card) .input:hover {
+  border-color: rgba(0, 51, 51, 0.42);
+}
+:is(.panel--cream, .card, .auth-card) .board-row:hover {
+  background: rgba(0, 51, 51, 0.05);
+}
+:is(.panel--cream, .card, .auth-card) .skeleton {
+  background: linear-gradient(90deg, rgba(0, 51, 51, 0.07) 25%, rgba(0, 51, 51, 0.14) 50%, rgba(0, 51, 51, 0.07) 75%);
+  background-size: 200% 100%;
 }
 
 /* ============================ motion ============================ */

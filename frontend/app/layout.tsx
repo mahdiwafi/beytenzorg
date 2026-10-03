@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#003333", // the kit's green field (D53) — matches --bg
 };
 
 // Desk-scan prefetch (R5.5). Scanning a participant's QR opens the desk page
