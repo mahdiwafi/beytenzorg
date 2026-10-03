@@ -1,8 +1,9 @@
 /* Beytenzorg — design system.
    Palette from the club's brand sheet (`logo btz 2-07`):
    black #000000 · lime #bdd631 · green #8ac541 · white #ffffff,
-   plus dark green #003333 and khaki #F0E1C3 (D53) — the deep chrome and the
-   warm cream that reads as ink on it.
+   plus the kit's dark green #003333 and khaki #F0E1C3 (D53) — the way the
+   club's jersey uses them: green is the chrome, khaki is a flat panel with
+   the green as ink on it, and white carries the marks.
 
    Rule: colour, shape, depth and motion live HERE as classes. Components add
    only layout inline, so every surface gets hover/focus/transition states —
@@ -33,15 +34,12 @@
   --lime-soft: rgba(189, 214, 49, 0.13);
   --on-brand: #0d1204;
 
-  /* Dark green + khaki (D53): a deep green for chrome and "deep" panels, and a
-     warm cream that reads as the ink on them. */
+  /* The club kit (D53): dark green is the chrome, khaki is a flat panel with
+     the green as ink on it, white carries the marks (badge, wordmark, piping). */
   --dark-green: #003333;
-  --dark-green-2: #0a4f47;
-  --dark-green-soft: rgba(0, 51, 51, 0.55);
   --khaki: #f0e1c3;
-  --khaki-soft: rgba(240, 225, 195, 0.14);
-  --khaki-border: rgba(240, 225, 195, 0.34);
-  --on-khaki: #003333;
+  --on-khaki: var(--dark-green);
+  --mark: #ffffff;
   --chrome: linear-gradient(180deg, rgba(0, 51, 51, 0.82), rgba(0, 51, 51, 0.62));
 
   --ok: #8ac541;
@@ -74,8 +72,7 @@
 
   --grad-card: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 40%);
   --bg-glow: radial-gradient(1200px 640px at 8% -14%, rgba(189, 214, 49, 0.1), transparent 62%),
-    radial-gradient(900px 520px at 112% -4%, rgba(138, 197, 65, 0.07), transparent 58%),
-    radial-gradient(1100px 700px at 50% 118%, rgba(0, 51, 51, 0.55), transparent 60%);
+    radial-gradient(900px 520px at 112% -4%, rgba(138, 197, 65, 0.07), transparent 58%);
 }
 
 * {
@@ -195,7 +192,8 @@ select {
   background-image: var(--chrome);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border-bottom: 1px solid var(--border);
+  /* White piping, the way the kit seams are trimmed (D53). */
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .header {
@@ -233,7 +231,7 @@ select {
 }
 
 .brand-tag {
-  color: var(--khaki);
+  color: var(--mark);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 2.2px;
@@ -402,28 +400,66 @@ select {
   box-shadow: var(--shadow-1);
 }
 
-/* A deep green surface (D53) for the screens that deserve the club's colour:
-   dark green ground, khaki headings, a warm rim. Body text stays the light fg,
-   which reads cleanly on the green. */
-.panel--deep {
-  background-color: var(--dark-green);
-  background-image: linear-gradient(180deg, rgba(240, 225, 195, 0.07), rgba(240, 225, 195, 0) 54%);
-  border-color: var(--khaki-border);
+/* A cream panel (D53): the kit's ivory side panel, with the club's green as the
+   ink. On the jersey the cream is a flat shape and its text is dark, so this
+   inverts the dark-scheme tokens rather than tinting them — every surface,
+   border, muted label and link inside flips at once, because they all read
+   these tokens (D45). `color-scheme: light` keeps the native form controls
+   (date pickers, dropdowns) light to match. */
+.panel--cream {
+  color-scheme: light;
+  background-color: var(--khaki);
+  color: var(--on-khaki);
+  border-color: rgba(0, 51, 51, 0.22);
   box-shadow: var(--shadow-2);
+
+  --surface: rgba(255, 255, 255, 0.55);
+  --surface-2: rgba(255, 255, 255, 0.82);
+  --surface-soft: rgba(255, 255, 255, 0.4);
+  --border: rgba(0, 51, 51, 0.16);
+  --border-strong: rgba(0, 51, 51, 0.3);
+  --border-brand: rgba(0, 51, 51, 0.38);
+  --grad-card: none;
+
+  --fg: var(--dark-green);
+  --muted: rgba(0, 51, 51, 0.66);
+  --faint: rgba(0, 51, 51, 0.47);
+
+  --lime: #40600f;
+  --lime-soft: rgba(64, 96, 15, 0.12);
+  --brand: #33590f;
+  --brand-bright: #33590f;
+  --brand-deep: #24400b;
+  --ok: #2c6a2a;
+  --ok-soft: rgba(44, 106, 42, 0.14);
+  --danger: #a3271f;
+  --danger-soft: rgba(163, 39, 31, 0.13);
 }
-.panel--deep .h1,
-.panel--deep .h2,
-.panel--deep .h3,
-.panel--deep .card-title {
-  color: var(--khaki);
+/* The few states the tokens cannot reach: literal rgba hovers written for the
+   dark scheme, the shimmer bands and alert inks, which would vanish on a light
+   ground, and the status pills, whose colours arrive per-instance as `--dot`. */
+.panel--cream .alert--ok {
+  color: var(--ok);
+  border-color: rgba(44, 106, 42, 0.35);
 }
-.panel--deep .kicker {
-  color: var(--khaki);
+.panel--cream .alert--err {
+  color: var(--danger);
+  border-color: rgba(163, 39, 31, 0.35);
 }
-.panel--deep .btn--ghost:not(:disabled):hover {
-  background: var(--khaki-soft);
-  border-color: var(--khaki-border);
-  color: var(--khaki);
+.panel--cream .status {
+  filter: saturate(1.15) brightness(0.62);
+}
+.panel--cream .btn--ghost:not(:disabled):hover {
+  background: rgba(0, 51, 51, 0.08);
+  border-color: rgba(0, 51, 51, 0.3);
+  color: var(--on-khaki);
+}
+.panel--cream .input:hover {
+  border-color: rgba(0, 51, 51, 0.42);
+}
+.panel--cream .skeleton {
+  background: linear-gradient(90deg, rgba(0, 51, 51, 0.07) 25%, rgba(0, 51, 51, 0.14) 50%, rgba(0, 51, 51, 0.07) 75%);
+  background-size: 200% 100%;
 }
 
 /* ============================ controls ============================ */
@@ -483,19 +519,6 @@ select {
 }
 .btn--soft:not(:disabled):hover {
   background: rgba(189, 214, 49, 0.2);
-}
-
-/* Khaki button (D53): cream fill, dark green ink — the warm counterpart to the
-   lime primary. */
-.btn--khaki {
-  --btn-bg: var(--khaki);
-  --btn-fg: var(--on-khaki);
-  border-color: transparent;
-  font-weight: 700;
-}
-.btn--khaki:not(:disabled):hover {
-  filter: brightness(1.05);
-  box-shadow: 0 0 0 1px var(--khaki-border), 0 10px 26px -12px rgba(240, 225, 195, 0.5);
 }
 
 .btn--danger {

@@ -892,7 +892,7 @@ export function AdminReview({
   const deck = Math.max(1, ev?.deck_size ?? 1);
 
   return (
-    <section className="panel panel--deep rise" style={{ marginTop: 14 }}>
+    <section className="panel panel--cream rise" style={{ marginTop: 14 }}>
       <div className="between">
         <h2 className="h3">
           Review registrations{ev ? ` · ${ev.name}` : ""}

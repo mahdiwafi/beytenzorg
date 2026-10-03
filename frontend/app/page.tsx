@@ -588,7 +588,7 @@ function LeaderboardPanel(props: {
           </p>
         </div>
         {!props.signedIn && (
-          <button className="btn btn--khaki" onClick={props.onSignIn}>Create an account to play</button>
+          <button className="btn btn--soft" onClick={props.onSignIn}>Create an account to play</button>
         )}
       </div>
 
@@ -740,7 +740,7 @@ function EventMatchesPanel(props: { token: string; ev: EventView; username: stri
   const bracket = (res?.matches || []).filter((m) => m.stage === "bracket");
 
   return (
-    <section className="panel panel--deep rise" style={{ marginTop: 18 }}>
+    <section className="panel panel--cream rise" style={{ marginTop: 18 }}>
       <div className="between">
         <h2 className="h3">
           Matches · {props.ev.name}
