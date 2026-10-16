@@ -12,8 +12,9 @@
 
 ## 0. The shape of the app
 
-**Leaderboard-first, and public.** `/leaderboard` is the only page a stranger can see
-in full. Everything else needs an account (D54). On the day of a tournament the app
+**Leaderboard-first, and public — the board *is* the site root.** `/` serves the board,
+and it is the only page a stranger can see in full; `/leaderboard` redirects to it.
+Everything else needs an account (D54/D63). On the day of a tournament the app
 replaces the paper desk: **join QR → register → show your desk QR → admin scans it →
 one of two buttons → the player is in the Challonge bracket.**
 
@@ -30,8 +31,8 @@ Two constraints drive almost every layout decision:
 
 | Route | Screen | Access | Status |
 |---|---|---|---|
-| `/` | Landing / what-is-this | public | **[new]** |
-| `/leaderboard` | The board | **public** | **[split]** |
+| `/` | **The board** (the site root) | **public** | **[split]** |
+| `/leaderboard` | → redirects to `/` | public | **[new]** |
 | `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[new]** |
 | `/login`, `/register`, `/forgot` | Auth | public | **[split]** (today one modal) |
 | `/events` | Event list, current season | signed-in | **[split]** |
@@ -55,22 +56,28 @@ and `/scan?code=…`.
 
 ---
 
-## 1. `/` — Landing
+## 1. `/` — The board, and the navbar
 
-**What it is for:** the first screen a stranger sees, and the shortest path to the two
-things a stranger can do — look at the board, or make an account.
+**What it is for:** the front door. A stranger lands *on the board itself* — no
+landing page, no login wall (D63). `/leaderboard` redirects here.
 
-- Club mark/name, one line of what Beytenzorg is, the current season's name.
-- Primary: **Leaderboard**. Secondary: **Sign in / Create account**.
-- The next event (name, date, place) when one is open, with its **Join** button.
+- See §2 for the board's own design.
+- **The navbar is the app's navigation** now that the pages have real URLs — it is the
+  one piece of chrome drawn on every screen, and it must be designed for two very
+  different visitors:
+  - **Signed out:** the board, and **Sign in / Create account**. Nothing else — every
+    other page is behind login, so the nav must not advertise doors that are locked.
+  - **Signed in:** board · events · my registrations · profile; **admin** only for
+    admins.
+- The active section has to be obvious, and on a phone the navbar is used one-handed.
 
-*Settle first:* whether `/` is a real landing page or simply serves the board (see §16). Either way a signed-out visitor never needs a login wall to see the board.
-
-**States:** no open event (omit the next-event card entirely) · season not started.
+*Not in the navbar, deliberately:* `/join/<code>` and `/scan?code=…` are reached by
+scanning or following a link — the desk page in particular must stay chrome-free
+(§9).
 
 ---
 
-## 2. `/leaderboard` — The board (public)
+## 2. The board — `/` (public)
 
 **What it is for:** the product. A stranger lands here and understands the season in
 one screen without an account, and a player looks for their own name.
@@ -140,9 +147,8 @@ queue.
 - Open event → **Join**; already registered → **"Registered"** + link to the QR card.
 - Closed/completed → read-only, link to the matches.
 
-*Settle first:* the spec calls the event list public (R2.3) while D54 keeps
-everything but the board behind a login. Current plan: **list is signed-in, the
-public door is `/join/<code>`** (§16).
+**Login-only** (D63). The public door into a single event is its join link —
+`/join/<code>` — which opens the event card for whoever holds the link.
 
 ---
 
@@ -304,15 +310,16 @@ it must answer one question — *is this the right player, and are they paid?*
 - **Palette** is the club kit: dark green `#003333` and khaki `#F0E1C3` (D42/D53).
 - **Mobile first, phone in one hand.** The desk page is the strictest case.
 - **A signed-out visitor sees the board and a join link and nothing else.**
-- Avatars are the one public per-player image (pending Q1 below).
+- **Avatars are public** (D63): the board draws them, so the image is served without a token.
 
 ---
 
-## 16. Three things to settle before the design is drawn
+## 16. Settled (was "things to settle")
 
-1. **Is the avatar public?** As specified it is served without a token because the
-   public board draws it (`SPEC.md` §11b Q1). If not, the board renders a placeholder
-   for everyone.
-2. **Is the event list public?** R2.3 says public, D54 says only the board is. Plan:
-   signed-in list, public door = `/join/<code>`.
-3. **What is `/`?** A small landing, or the board served at both URLs.
+1. **The avatar is public** — the board draws it, so it is served without a token;
+   the empty-avatar placeholder covers the rest (D63).
+2. **Only the board is public.** The event list is login-only; the one page a stranger
+   can still open is an event's join link (`/join/<code>`), because that is where a
+   shared WhatsApp link has to land (D63).
+3. **`/` is the leaderboard** — not a landing page. `/leaderboard` redirects to it, and
+   a **navbar** carries navigation to everything else (D63).

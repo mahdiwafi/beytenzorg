@@ -8,7 +8,9 @@ Community platform for **Beyblade X** at Beytenzorg: a public season leaderboard
 
 ## Spec
 
-[`SPEC.md`](SPEC.md) — the single specification (purpose, the tournament-day flow, requirements R1–R10 with acceptance criteria, and the decision log D1–D42). Development follows **Spec-Driven Development**: each requirement (R*) has acceptance criteria (AC-*) that are turned into tests before implementation.
+[`SPEC.md`](SPEC.md) — the single specification (purpose, the tournament-day flow, requirements R1–R11 with acceptance criteria, and the decision log D1–D63). Development follows **Spec-Driven Development**: each requirement (R*) has acceptance criteria (AC-*) that are turned into tests before implementation.
+
+[`PAGES.md`](PAGES.md) — the page inventory for the design team: every route, who may open it, what is on it and the states it has to survive.
 
 ## Stack
 
@@ -22,6 +24,7 @@ Community platform for **Beyblade X** at Beytenzorg: a public season leaderboard
 
 ```
 SPEC.md                  # the spec (source of truth)
+PAGES.md                 # page inventory for the design team
 HOWTO.md                 # player/admin guide
 backend/                 # Go API
 frontend/                # Next.js app + brand assets (public/btz-badge*.png)
