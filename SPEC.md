@@ -468,10 +468,10 @@ same day: **yes, avatars are public** (D63), because the board draws them.
 | **RP engine** | Pure Elo engine — curve, constant K=24, floor, calibration as a visibility gate, guests (R8) | **done** (`internal/rating`) — the ramp is retired (D57) |
 | **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) — ratings are a derived cache rebuilt from the matches table (R9.5/D59) |
 | **Homepage / leaderboard** | The public board — bands, top 10, own row highlighted (D20/D54) | **done** — the board **is** the homepage (`/`, with `/leaderboard` redirecting to it), memoized with an `ETag` (R9.6/D59) under the one navbar (D63) |
-| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add (R1–R7) | **done** |
+| **Core loop** | Auth, seasons/events, open registration, optional deck, admin accept, QR scan → Challonge add (R1–R7) | **done** — the desk is one verified/paid action that pushes the player into the linked bracket |
 | **Results sync** | Challonge's finished matches → RP, admin-triggered + idempotent (R10) | **done** (`internal/ratingsync`) — records the bracket's matches with their play order, then rebuilds the season; an unfinished bracket is refused (R10.1/D57) |
 | **Desk marks** | **Verified / Arriving Late** on the desk buttons, the username carried with the QR, the late list and filter (R5, D55/D62) | **this revision** |
-| **Community Challonge** | `CHALLONGE_COMMUNITY`, admin-linked brackets, username push, no auto-create (R6, D56) | **this revision** |
+| **Community Challonge** | `CHALLONGE_COMMUNITY`, admin-linked brackets, username push, no auto-create (R6, D56) | **done** — every call is community-scoped, an event with no link is `ErrNoBracket` (409), and a verified player is pushed in by app username |
 | **Reverse-order RP** | Per-event newest-match-first fold, constant K, refuse an unfinished bracket, rebuild + stored ±RP (R9.5/R10, D57/D59) | **done** — `Rebuild(season)` replays the season's stored matches into ±RP, and only a finished bracket moved the board (AC-R10.2 pins A 1201 / B 1199) |
 | **Optional deck** | Parts + photo optional; proof code gated on registration (R4/D58) | **done** — no bey count and no photo gate the desk, and the QR is on the card from registration onward (D47's gate retired) |
 | **Join link/QR** | Event join code, `/join/<code>`, public resolver, an event-labelled QR (R2.4/D62) | **this revision** |

@@ -41,4 +41,8 @@ var (
 	ErrNotConfirmed     = errors.New("registration must be confirmed before adding it to the bracket")
 	ErrAlreadyInBracket = errors.New("registration is already in the bracket")
 	ErrChallonge        = errors.New("Challonge operation failed")
+	// ErrNoBracket is an event with no bracket linked to it. The app never
+	// creates a tournament (R6.2/D56): the admin builds the bracket in the
+	// club's community and links it, and until then nothing can be added.
+	ErrNoBracket = errors.New("no Challonge bracket is linked to this event yet")
 )

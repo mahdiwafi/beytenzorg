@@ -60,9 +60,9 @@ export function AdminPanel(props: {
     }
   }
 
-  // Event-card Challonge action: create the event's two-stage bracket (groups →
-  // double elim) when it has none yet, then add every CONFIRMED participant to
-  // it (idempotent).
+  // Event-card Challonge action: add every CONFIRMED participant to the event's
+  // linked bracket (D56 — the admin builds the bracket in the club's community;
+  // an event with no link is a 409). Idempotent.
   async function syncBracket(evId: string) {
     setSyncing(evId);
     setSyncMsg(null);

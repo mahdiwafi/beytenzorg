@@ -1003,7 +1003,7 @@ export function AdminReview({
                     </a>
                   </p>
                 ) : (
-                  <p className="muted">No bracket yet — a two-stage one (groups → double elim) is auto-created on Challonge the first time you add a player.</p>
+                  <p className="muted">No bracket linked yet — build it in the club&apos;s Challonge community and set its URL on this event, then adding players fills it.</p>
                 )}
               </div>
             )}

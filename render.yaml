@@ -29,5 +29,10 @@ services:
       # retryable error instead of faking an add (R6.3).
       - key: CHALLONGE_API_KEY
         sync: false
+      # The club's Challonge community permalink (D56). Every bracket call is
+      # scoped to /communities/<permalink>/tournaments/…; unset => the same
+      # clear retryable error.
+      - key: CHALLONGE_COMMUNITY
+        value: Beytenzorg
       # PORT is NOT set here: Render injects its own and cmd/api/main.go reads
       # it via envOr("PORT", "8080").

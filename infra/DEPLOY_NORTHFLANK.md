@@ -46,6 +46,7 @@ as-is — no code changes.
    | `DATABASE_URL` | your Neon **direct** connection string (`sslmode=require`) |
    | `TOKEN_SECRET` | same value as `infra/.env` |
    | `CHALLONGE_API_KEY` | same value as `infra/.env` |
+   | `CHALLONGE_COMMUNITY` | the club's community permalink (`Beytenzorg`, D56) — every Challonge call is scoped to it |
 
    **Do not set `PORT`.** Northflank injects its own and
    `cmd/api/main.go` reads it via `envOr("PORT", "8080")`.

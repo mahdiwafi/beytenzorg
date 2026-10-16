@@ -23,9 +23,13 @@ create_or_update() {
 API_ENV=("PORT=8080" "TOKEN_SECRET=$TOKEN_SECRET" "DATABASE_URL=$DATABASE_URL")
 # R6 Challonge (v2.1, api-key auth): when the api key exists in infra/.env, pass
 # it to the API so the real bracket adapter is active (otherwise the add action
-# fails with a clear error — never a fake add).
+# fails with a clear error — never a fake add). CHALLONGE_COMMUNITY (D56) is the
+# club's community permalink; without it every call fails fast, so pass it too.
 if [[ -n "${CHALLONGE_API_KEY:-}" ]]; then
   API_ENV+=("CHALLONGE_API_KEY=$CHALLONGE_API_KEY")
+fi
+if [[ -n "${CHALLONGE_COMMUNITY:-}" ]]; then
+  API_ENV+=("CHALLONGE_COMMUNITY=$CHALLONGE_COMMUNITY")
 fi
 
 create_or_update beytenzorg-api "$ACR_LOGIN/beytenzorg-api:latest" \

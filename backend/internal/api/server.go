@@ -515,7 +515,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
-	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished):
+	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
+		errors.Is(err, domain.ErrNoBracket):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())

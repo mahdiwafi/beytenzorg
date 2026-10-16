@@ -1,8 +1,14 @@
-// Package bracket implements SPEC R6 — adding confirmed participants to the
-// event's Challonge bracket, auto-creating it when the event has none yet. The
-// bracket is Challonge's two-stage format (round-robin group stage →
-// double-elimination top cut), the shape real Beytenzorg events use. Challonge
-// is the bracket tool and stays the source of truth for brackets (SPEC D4/D5).
+// Package bracket implements SPEC R6 — adding verified participants to the
+// event's Challonge bracket and reading its results back.
+//
+// The bracket is one the **admin built in the club's community** on Challonge
+// and linked to the event by URL (D56): the app never creates, renames or
+// deletes a tournament, and an event with no link simply has no bracket yet.
+// The shape the club runs is a two-stage one — a round-robin group stage
+// (groups of up to 6, single round robin, ranked by points scored) feeding a
+// double-elimination top cut — which is what the participant list's group ids
+// and the stage split of the match list assume. Challonge stays the bracket
+// tool and the source of truth for brackets (SPEC D4/D5).
 package bracket
 
 import (
@@ -25,18 +31,12 @@ type Tournament struct {
 	URL string // full user-facing bracket URL
 }
 
-// CreateTournamentInput describes the auto-created two-stage bracket (SPEC R6.2:
-// closed public registration — admins add everyone). The Challonge url slug is
-// left to Challonge to generate; the returned full URL is stored.
-type CreateTournamentInput struct {
-	Name string // e.g. "Blaze Cup · Groups → Double Elim"
-}
-
-// AddParticipantInput identifies a player for the bracket. SPEC R6.1: add by
-// email + username.
+// AddParticipantInput identifies a player for the bracket. SPEC R6.1/D56: the
+// player is pushed in as their **app username** — the only name the app knows.
+// No Challonge username is collected anywhere, and no email is sent (v2.1 would
+// turn it into a pending invitation instead of an active participant).
 type AddParticipantInput struct {
-	Name  string
-	Email string
+	Name string
 }
 
 // Participant is one player on the bracket (R6.6 match listing).
@@ -71,11 +71,8 @@ type Match struct {
 // authenticated with the account's classic API key (CHALLONGE_API_KEY via the
 // documented Authorization-Type: v1 headers — challonge.go) or a test double.
 type API interface {
-	// CreateTournament auto-creates the event's two-stage bracket (round-robin
-	// groups → double-elimination top cut) and returns its Challonge id + url.
-	CreateTournament(ctx context.Context, in CreateTournamentInput) (Tournament, error)
-	// ResolveTournament looks up an existing bracket by its Challonge id or url
-	// slug (used when an admin pre-linked an event before R6).
+	// ResolveTournament looks up the bracket the admin linked to the event, by
+	// its Challonge id or url slug, inside the club's community (D56).
 	ResolveTournament(ctx context.Context, idOrSlug string) (Tournament, error)
 	// AddParticipant adds a player and returns the Challonge participant id.
 	AddParticipant(ctx context.Context, tournamentID string, in AddParticipantInput) (int64, error)
@@ -108,8 +105,8 @@ func WithLogf(l func(format string, args ...any)) Option { return func(sv *Servi
 func WithNow(n func() time.Time) Option { return func(sv *Service) { sv.now = n } }
 
 // NewService wires the R6 Service. Without a Challonge api key
-// (CHALLONGE_API_KEY) the real adapter returns a clear domain.ErrChallonge so
-// registrations stay retryable (R6.3).
+// (CHALLONGE_API_KEY) or a community (CHALLONGE_COMMUNITY) the real adapter
+// returns a clear domain.ErrChallonge so registrations stay retryable (R6.3).
 func NewService(st store.Store, opts ...Option) *Service {
 	sv := &Service{
 		st: st, api: newHTTPAPI(), logf: log.Printf, now: time.Now,
@@ -120,10 +117,11 @@ func NewService(st store.Store, opts ...Option) *Service {
 	return sv
 }
 
-// AddToBracket adds a confirmed registration to its event's Challonge bracket
-// (AC-R6.1). When the event has no bracket yet it is auto-created first
-// (AC-R6.2). Every Challonge failure is surfaced as a wrapped domain.ErrChallonge
-// and the registration stays `confirmed`, so the admin can retry (AC-R6.3).
+// AddToBracket adds a verified registration to its event's Challonge bracket by
+// the player's app username (AC-R6.1). The bracket is the one the admin linked
+// (R6.2): an event with no link is ErrNoBracket, and nothing is created. Every
+// Challonge failure is surfaced as a wrapped domain.ErrChallonge and the
+// registration stays `confirmed`, so the admin can retry (AC-R6.3).
 func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Registration, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -145,27 +143,49 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 	if err != nil {
 		return domain.Registration{}, err
 	}
-
-	if ev.ChallongeTournamentID == "" {
-		ev, err = s.ensureTournamentAndPersist(ctx, ev)
-		if err != nil {
-			return domain.Registration{}, err
-		}
+	ev, err = s.resolveBracket(ctx, ev)
+	if err != nil {
+		return domain.Registration{}, err
 	}
 
 	pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
-		AddParticipantInput{Name: user.Username, Email: user.Email})
+		AddParticipantInput{Name: user.Username})
 	if err != nil {
-		return domain.Registration{}, wrapChallonge(fmt.Sprintf("adding %s (%s) to bracket", user.Username, user.Email), err)
+		return domain.Registration{}, wrapChallonge(fmt.Sprintf("adding %s to bracket", user.Username), err)
 	}
 	reg.ChallongeParticipantID = fmt.Sprintf("%d", pid)
 	reg.Status = domain.RegStatusAddedToBracket
 	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
 		return domain.Registration{}, err
 	}
-	s.logf("challonge: added %s (%s) to tournament %s as participant %d",
-		user.Username, user.Email, ev.ChallongeTournamentID, pid)
+	s.logf("challonge: added %s to tournament %s as participant %d",
+		user.Username, ev.ChallongeTournamentID, pid)
 	return reg, nil
+}
+
+// resolveBracket makes sure the event's linked bracket is identified: the stored
+// Challonge id when there is one, otherwise the admin's link resolved once and
+// persisted. An event with no link is ErrNoBracket — the app does not create
+// tournaments (R6.2/D56), and the caller decides whether that is fatal.
+func (s *Service) resolveBracket(ctx context.Context, ev domain.Event) (domain.Event, error) {
+	if ev.ChallongeTournamentID != "" {
+		return ev, nil
+	}
+	if ev.ChallongeURL == nil || strings.TrimSpace(*ev.ChallongeURL) == "" {
+		return ev, domain.ErrNoBracket
+	}
+	tour, err := s.api.ResolveTournament(ctx, tournamentSlug(*ev.ChallongeURL))
+	if err != nil {
+		return ev, wrapChallonge(fmt.Sprintf("resolving bracket %q", *ev.ChallongeURL), err)
+	}
+	ev.ChallongeTournamentID = tour.ID
+	url := tour.URL
+	ev.ChallongeURL = &url
+	if err := s.st.UpdateEvent(ctx, ev); err != nil {
+		return ev, err
+	}
+	s.logf("challonge: bracket %s linked to %q (%s)", url, ev.Name, ev.ID)
+	return ev, nil
 }
 
 // SyncFailure records one registration that could not be added to Challonge
@@ -178,34 +198,29 @@ type SyncFailure struct {
 
 // SyncStats summarises an event-level sync for the admin UI.
 type SyncStats struct {
-	BracketURL     string // bracket link (created, resolved, or already linked)
-	CreatedBracket bool   // true when this sync auto-created the two-stage bracket
-	Added          int    // confirmed participants newly added to Challonge
-	AlreadyAdded   int    // registrations already added_to_bracket (skipped)
-	NotConfirmed   int    // registrations not confirmed yet (skipped — only confirmed are added)
-	Failures       []SyncFailure
+	BracketURL   string // the event's linked bracket
+	Added        int    // verified participants newly added to Challonge
+	AlreadyAdded int    // registrations already added_to_bracket (skipped)
+	NotConfirmed int    // registrations not verified yet (skipped — only confirmed are added)
+	Failures     []SyncFailure
 }
 
-// SyncConfirmedToBracket is the event-card action: make sure the event has a
-// Challonge two-stage bracket (creating it when none exists yet), then add every
-// confirmed participant to it — only confirmed ones, and each only once. It is
-// idempotent: re-running skips registrations already added_to_bracket. When the
-// bracket itself cannot be ensured (Challonge down) it returns a wrapped
-// domain.ErrChallonge and nothing changes. If Challonge fails part-way, the
-// registrations that were added stay added and the rest are reported in
-// Failures (status still confirmed) so the admin can just run it again.
+// SyncConfirmedToBracket is the event-card action: add every verified
+// participant to the bracket the admin linked (R6.5) — only confirmed ones, and
+// each only once, so re-running it is idempotent. An event with no link is
+// ErrNoBracket: nothing is created (R6.2/D56). A Challonge failure returns a
+// wrapped domain.ErrChallonge when nothing could be added, and otherwise reports
+// the per-registration failures (status still confirmed, so the admin can just
+// run it again — AC-R6.3).
 func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (SyncStats, error) {
 	stats := SyncStats{}
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
 		return stats, err
 	}
-	if ev.ChallongeTournamentID == "" {
-		ev, err = s.ensureTournamentAndPersist(ctx, ev)
-		if err != nil {
-			return stats, err
-		}
-		stats.CreatedBracket = true
+	ev, err = s.resolveBracket(ctx, ev)
+	if err != nil {
+		return stats, err
 	}
 	if ev.ChallongeURL != nil {
 		stats.BracketURL = *ev.ChallongeURL
@@ -231,7 +246,7 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 			return stats, err // store inconsistency — abort rather than guess
 		}
 		pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
-			AddParticipantInput{Name: user.Username, Email: user.Email})
+			AddParticipantInput{Name: user.Username})
 		if err != nil {
 			wrapped := wrapChallonge(fmt.Sprintf("adding %s to bracket", user.Username), err)
 			if firstErr == nil {
@@ -248,8 +263,8 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 			return stats, err
 		}
 		stats.Added++
-		s.logf("challonge: added %s (%s) to tournament %s as participant %d",
-			user.Username, user.Email, ev.ChallongeTournamentID, pid)
+		s.logf("challonge: added %s to tournament %s as participant %d",
+			user.Username, ev.ChallongeTournamentID, pid)
 	}
 	// Nothing could be added (e.g. Challonge down): fail so the admin sees it
 	// clearly and can retry (AC-R6.3). A partial sync returns 200 with the
@@ -258,43 +273,6 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 		return stats, firstErr
 	}
 	return stats, nil
-}
-
-// ensureTournamentAndPersist makes sure the event has a two-stage bracket and
-// stores its id + URL on the event, returning the updated event.
-func (s *Service) ensureTournamentAndPersist(ctx context.Context, ev domain.Event) (domain.Event, error) {
-	tour, err := s.ensureTournament(ctx, ev)
-	if err != nil {
-		return ev, err
-	}
-	ev.ChallongeTournamentID = tour.ID
-	url := tour.URL
-	ev.ChallongeURL = &url
-	if err := s.st.UpdateEvent(ctx, ev); err != nil {
-		return ev, err
-	}
-	s.logf("challonge: two-stage bracket %s ready for %q (%s)", url, ev.Name, ev.ID)
-	return ev, nil
-}
-
-// ensureTournament returns the event's bracket, resolving an admin's
-// pre-existing Challonge link or auto-creating the two-stage bracket (D5).
-func (s *Service) ensureTournament(ctx context.Context, ev domain.Event) (Tournament, error) {
-	if ev.ChallongeURL != nil && strings.TrimSpace(*ev.ChallongeURL) != "" {
-		slug := tournamentSlug(*ev.ChallongeURL)
-		tour, err := s.api.ResolveTournament(ctx, slug)
-		if err != nil {
-			return Tournament{}, wrapChallonge(fmt.Sprintf("resolving bracket %q", *ev.ChallongeURL), err)
-		}
-		return tour, nil
-	}
-	tour, err := s.api.CreateTournament(ctx, CreateTournamentInput{
-		Name: fmt.Sprintf("%s · Groups → Double Elim", ev.Name),
-	})
-	if err != nil {
-		return Tournament{}, wrapChallonge("auto-creating the two-stage bracket", err)
-	}
-	return tour, nil
 }
 
 // The match state and winner labels as they appear on a MatchRow. Exported so a

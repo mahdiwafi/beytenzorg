@@ -254,10 +254,10 @@ func (s *Server) handleAdminDeckPhoto(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAddToBracket adds a confirmed registration to the event's Challonge
-// bracket (two-stage: groups → double-elimination), auto-creating it when the
-// event has none (R6). Challonge failures surface as 502 and leave the
-// registration `confirmed` so the admin can retry (AC-R6.3).
+// handleAddToBracket adds a verified registration to the bracket the admin
+// linked to the event (R6). An event with no link is a 409 — the app never
+// creates a tournament — and a Challonge failure surfaces as 502, leaving the
+// registration `confirmed` so the admin can retry (AC-R6.2/6.3).
 func (s *Server) handleAddToBracket(w http.ResponseWriter, r *http.Request) {
 	reg, err := s.bracketSvc.AddToBracket(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -274,10 +274,10 @@ func (s *Server) handleAddToBracket(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSyncToBracket is the event-card action: create the event's two-stage
-// Challonge bracket when it has none yet, then add every confirmed participant.
-// The response summarises the sync so the admin sees what was added, what was
-// skipped (already in / not confirmed), and any per-registration failures.
+// handleSyncToBracket is the event-card action: add every verified participant
+// to the event's linked bracket (R6.5). The response summarises the run so the
+// admin sees what was added, what was skipped (already in / not verified), and
+// any per-registration failures.
 func (s *Server) handleSyncToBracket(w http.ResponseWriter, r *http.Request) {
 	stats, err := s.bracketSvc.SyncConfirmedToBracket(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -290,22 +290,18 @@ func (s *Server) handleSyncToBracket(w http.ResponseWriter, r *http.Request) {
 			"registration_id": f.RegistrationID, "username": f.Username, "error": f.Error,
 		})
 	}
-	msg := fmt.Sprintf("Challonge bracket ready · %d added, %d already in the bracket, %d not confirmed yet",
+	msg := fmt.Sprintf("Challonge bracket · %d added, %d already in the bracket, %d not verified yet",
 		stats.Added, stats.AlreadyAdded, stats.NotConfirmed)
-	if stats.CreatedBracket {
-		msg = "Bracket created · " + msg
-	}
 	if len(fails) > 0 {
 		msg += fmt.Sprintf(" · %d failed (retry will only add those)", len(fails))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"bracket_url":     stats.BracketURL,
-		"created_bracket": stats.CreatedBracket,
-		"added":           stats.Added,
-		"already_added":   stats.AlreadyAdded,
-		"not_confirmed":   stats.NotConfirmed,
-		"failures":        fails,
-		"message":         msg,
+		"bracket_url":   stats.BracketURL,
+		"added":         stats.Added,
+		"already_added": stats.AlreadyAdded,
+		"not_confirmed": stats.NotConfirmed,
+		"failures":      fails,
+		"message":       msg,
 	})
 }
 

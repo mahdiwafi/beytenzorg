@@ -24,19 +24,6 @@ const (
 	defaultChallongeBase = "https://api.challonge.com/v2.1"
 	httpTimeout          = 20 * time.Second
 
-	// Beytenzorg runs two-stage tournaments (confirmed with the club's real
-	// Challonge brackets), so an event's bracket is auto-created as Challonge's
-	// two-stage format: a round-robin group stage (groups of up to 6, single
-	// round robin, ranked by points scored) feeding a double-elimination top cut
-	// with split participants + placement matches. grand_finals_modifier stays
-	// blank so the losers-bracket winner must beat the winners-bracket winner
-	// twice (1–2 grand finals). Challonge only accepts an advance count that is
-	// a power of two — hence 4 per group: a group of ≤4 therefore advances
-	// everyone, and two full 6-groups send 8 players to the DE final (the shape
-	// real Beytenzorg events use).
-	twoStageGroupSize       = 6
-	twoStageAdvancePerGroup = 4
-
 	// challongePerPage caps each paged list request. The endpoint never returns
 	// more than per_page items, so R6.6 keeps paging until a short page proves
 	// the list is exhausted — a partial pull (the ELO-sync root cause) is
@@ -44,19 +31,31 @@ const (
 	challongePerPage = 250
 )
 
-// newHTTPAPI builds the production Challonge client from the environment.
-// It needs CHALLONGE_API_KEY (the Challonge account's v1 key, accepted by v2.1).
-// With none set the adapter fails fast with a clear domain.ErrChallonge so an
+// newHTTPAPI builds the production Challonge client from the environment. It
+// needs both CHALLONGE_API_KEY (the Challonge account's v1 key, accepted by
+// v2.1) and CHALLONGE_COMMUNITY (the club's community permalink — D56: a
+// community tournament is only reachable under /communities/<permalink>/…, so
+// without it nothing could be addressed). Missing either one makes the adapter
+// fail fast with a clear domain.ErrChallonge that names what is missing, so an
 // add never silently skips the real bracket (R6.3).
 func newHTTPAPI() API {
 	key := strings.TrimSpace(os.Getenv("CHALLONGE_API_KEY"))
+	community := strings.TrimSpace(os.Getenv("CHALLONGE_COMMUNITY"))
+	var missing []string
 	if key == "" {
-		return &unconfiguredAPI{}
+		missing = append(missing, "CHALLONGE_API_KEY")
+	}
+	if community == "" {
+		missing = append(missing, "CHALLONGE_COMMUNITY")
+	}
+	if len(missing) > 0 {
+		return unconfiguredAPI{missing: strings.Join(missing, ", ")}
 	}
 	return &httpAPI{
-		base: challongeEnvOr("CHALLONGE_BASE_URL", defaultChallongeBase),
-		key:  key,
-		hc:   &http.Client{Timeout: httpTimeout},
+		base:      challongeEnvOr("CHALLONGE_BASE_URL", defaultChallongeBase),
+		key:       key,
+		community: community,
+		hc:        &http.Client{Timeout: httpTimeout},
 	}
 }
 
@@ -67,34 +66,44 @@ func challongeEnvOr(key, fallback string) string {
 	return fallback
 }
 
-type unconfiguredAPI struct{}
+type unconfiguredAPI struct{ missing string }
 
-func (unconfiguredAPI) CreateTournament(context.Context, CreateTournamentInput) (Tournament, error) {
-	return Tournament{}, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+func (u unconfiguredAPI) err() error {
+	return fmt.Errorf("Challonge not configured — set %s: %w", u.missing, domain.ErrChallonge)
 }
 
-func (unconfiguredAPI) ResolveTournament(context.Context, string) (Tournament, error) {
-	return Tournament{}, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+func (u unconfiguredAPI) ResolveTournament(context.Context, string) (Tournament, error) {
+	return Tournament{}, u.err()
 }
 
-func (unconfiguredAPI) AddParticipant(context.Context, string, AddParticipantInput) (int64, error) {
-	return 0, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+func (u unconfiguredAPI) AddParticipant(context.Context, string, AddParticipantInput) (int64, error) {
+	return 0, u.err()
 }
 
-func (unconfiguredAPI) ListParticipants(context.Context, string) ([]Participant, error) {
-	return nil, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+func (u unconfiguredAPI) ListParticipants(context.Context, string) ([]Participant, error) {
+	return nil, u.err()
 }
 
-func (unconfiguredAPI) ListMatches(context.Context, string) ([]Match, error) {
-	return nil, fmt.Errorf("Challonge not configured — set CHALLONGE_API_KEY: %w", domain.ErrChallonge)
+func (u unconfiguredAPI) ListMatches(context.Context, string) ([]Match, error) {
+	return nil, u.err()
 }
 
 // httpAPI talks to the Challonge v2.1 (JSON:API) REST API. Authentication uses
-// the account's classic v1 API key via the documented headers (no OAuth).
+// the account's classic v1 API key via the documented headers (no OAuth), and
+// every bracket is addressed **inside the club's community** (D56): a community
+// tournament only exists under /communities/<permalink>/tournaments/…, so the
+// plain /tournaments/{id} path 404s.
 type httpAPI struct {
-	base string
-	key  string
-	hc   *http.Client
+	base      string
+	key       string
+	community string
+	hc        *http.Client
+}
+
+// tournamentPath addresses one tournament inside the community. idOrSlug is
+// either Challonge's numeric id (what we store) or the url slug an admin typed.
+func (c *httpAPI) tournamentPath(idOrSlug string) string {
+	return "/communities/" + url.PathEscape(c.community) + "/tournaments/" + url.PathEscape(idOrSlug)
 }
 
 // chTournament carries the JSON:API tournament fields we persist.
@@ -116,54 +125,22 @@ func (t chTournament) tournament() Tournament {
 	return Tournament{ID: t.Data.ID, URL: link}
 }
 
-// CreateTournament auto-creates the event's bracket as a Challonge two-stage
-// tournament (round-robin group stage → double-elimination top cut; closed
-// registration) — the format real Beytenzorg events use. url is omitted so
-// Challonge generates a unique slug; we store the returned id + full URL.
-func (c *httpAPI) CreateTournament(ctx context.Context, in CreateTournamentInput) (Tournament, error) {
-	payload := map[string]any{
-		"data": map[string]any{
-			"type": "tournaments",
-			"attributes": map[string]any{
-				"name":                 in.Name,
-				"tournament_type":      "double elimination",
-				"registration_options": map[string]any{"open_signup": false},
-				"group_stage_enabled":  true,
-				"group_stage_options": map[string]any{
-					"stage_type":                             "round robin",
-					"group_size":                             twoStageGroupSize,
-					"participant_count_to_advance_per_group": twoStageAdvancePerGroup,
-					"rr_iterations":                          1,
-					"ranked_by":                              "points scored",
-				},
-				"double_elimination_options": map[string]any{"split_participants": true},
-				"match_options":              map[string]any{"consolation_matches_target_rank": 3},
-			},
-		},
-	}
-	var resp chTournament
-	if err := c.do(ctx, http.MethodPost, "/tournaments", payload, &resp); err != nil {
-		return Tournament{}, err
-	}
-	return resp.tournament(), nil
-}
-
-// ResolveTournament looks up an existing bracket by its Challonge id or url slug
-// (used when an admin pre-linked an event before R6).
+// ResolveTournament looks up the bracket the admin linked to the event — by its
+// Challonge id or url slug — inside the club's community (D56).
 func (c *httpAPI) ResolveTournament(ctx context.Context, idOrSlug string) (Tournament, error) {
 	var resp chTournament
-	if err := c.do(ctx, http.MethodGet,
-		"/tournaments/"+url.PathEscape(idOrSlug), nil, &resp); err != nil {
+	if err := c.do(ctx, http.MethodGet, c.tournamentPath(idOrSlug), nil, &resp); err != nil {
 		return Tournament{}, err
 	}
 	return resp.tournament(), nil
 }
 
 // AddParticipant adds a player by name and returns the Challonge participant id
-// (AC-R6.1 stores it on the registration). Email is intentionally NOT sent:
-// Challonge v2.1 treats an email as an invitation ("(invitation pending)") and
-// the player would not be an active bracket participant until they accept — our
-// offline players are added directly by their username instead.
+// (AC-R6.1 stores it on the registration). The name is the player's **app
+// username** — the only name the app knows (D56). Email is intentionally NOT
+// sent: Challonge v2.1 treats an email as an invitation ("(invitation
+// pending)") and the player would not be an active bracket participant until
+// they accept; our offline players are added directly instead.
 func (c *httpAPI) AddParticipant(ctx context.Context, tournamentID string, in AddParticipantInput) (int64, error) {
 	payload := map[string]any{
 		"data": map[string]any{
@@ -176,8 +153,7 @@ func (c *httpAPI) AddParticipant(ctx context.Context, tournamentID string, in Ad
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := c.do(ctx, http.MethodPost,
-		"/tournaments/"+url.PathEscape(tournamentID)+"/participants", payload, &resp); err != nil {
+	if err := c.do(ctx, http.MethodPost, c.tournamentPath(tournamentID)+"/participants", payload, &resp); err != nil {
 		return 0, err
 	}
 	return strconv.ParseInt(resp.Data.ID, 10, 64)
@@ -198,8 +174,8 @@ func (c *httpAPI) ListParticipants(ctx context.Context, tournamentID string) ([]
 				} `json:"attributes"`
 			} `json:"data"`
 		}
-		path := fmt.Sprintf("/tournaments/%s/participants?page=%d&per_page=%d",
-			url.PathEscape(tournamentID), page, challongePerPage)
+		path := fmt.Sprintf("%s/participants?page=%d&per_page=%d",
+			c.tournamentPath(tournamentID), page, challongePerPage)
 		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 			return nil, err
 		}
@@ -254,8 +230,8 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 				} `json:"relationships"`
 			} `json:"data"`
 		}
-		path := fmt.Sprintf("/tournaments/%s/matches?page=%d&per_page=%d",
-			url.PathEscape(tournamentID), page, challongePerPage)
+		path := fmt.Sprintf("%s/matches?page=%d&per_page=%d",
+			c.tournamentPath(tournamentID), page, challongePerPage)
 		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 			return nil, err
 		}

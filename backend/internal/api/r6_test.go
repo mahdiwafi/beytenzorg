@@ -19,12 +19,9 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
 
-// fakeR6API is a Challonge double for the R6 HTTP tests.
+// fakeR6API is a Challonge double for the R6 HTTP tests. Only resolve + add are
+// modelled: the app never creates a tournament (D56).
 type fakeR6API struct {
-	createTour bracket.Tournament
-	createErr  error
-	createIn   []bracket.CreateTournamentInput
-
 	resolveTour bracket.Tournament
 	resolveErr  error
 	resolveSlug string
@@ -43,11 +40,6 @@ func (f *fakeR6API) ListParticipants(_ context.Context, _ string) ([]bracket.Par
 
 func (f *fakeR6API) ListMatches(_ context.Context, _ string) ([]bracket.Match, error) {
 	return f.matches, nil
-}
-
-func (f *fakeR6API) CreateTournament(_ context.Context, in bracket.CreateTournamentInput) (bracket.Tournament, error) {
-	f.createIn = append(f.createIn, in)
-	return f.createTour, f.createErr
 }
 
 func (f *fakeR6API) ResolveTournament(_ context.Context, slug string) (bracket.Tournament, error) {
@@ -159,52 +151,42 @@ func TestAC_R6_1_AddToBracket_ExistingLinkHTTP(t *testing.T) {
 	if fake.resolveSlug != "blaze-cup-s1" {
 		t.Fatalf("resolved slug = %q, want blaze-cup-s1", fake.resolveSlug)
 	}
-	if len(fake.addIn) != 1 || fake.addIn[0].Email != "player@example.com" || fake.addIn[0].Name != "blader_one" {
+	if len(fake.addIn) != 1 || fake.addIn[0].Name != "blader_one" {
 		t.Fatalf("participant input = %+v", fake.addIn)
 	}
 }
 
-// AC-R6.2 (HTTP): an event with no bracket gets a round-robin Stage 1 bracket
-// auto-created and linked before the participant is added.
-func TestAC_R6_2_AutoCreate_Stage1HTTP(t *testing.T) {
-	fake := &fakeR6API{
-		createTour: bracket.Tournament{ID: "99", URL: "https://challonge.com/blaze-cup-abcdef12-s1"},
-		addID:      601,
-	}
+// AC-R6.2 (HTTP): an event with no bracket linked is a 409 and nothing is
+// created — the admin builds the bracket in the club's community and links it
+// (D56).
+func TestAC_R6_2_NoLinkIs409HTTP(t *testing.T) {
+	fake := &fakeR6API{}
 	h, st, _ := newR6App(t, fake)
 	admin, _, evID, regID := seedR6Flow(t, h, st, "")
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("add to bracket: got %d; body=%v", rec.Code, body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("add without a link: got %d, want 409; body=%v", rec.Code, body)
 	}
-	if body["registration"].(map[string]any)["status"] != string(domain.RegStatusAddedToBracket) {
-		t.Fatalf("status = %v", body["registration"])
+	if len(fake.addIn) != 0 {
+		t.Fatalf("no Challonge call expected: %+v", fake.addIn)
 	}
-	if len(fake.createIn) != 1 {
-		t.Fatalf("create called %d times, want 1", len(fake.createIn))
-	}
-	in := fake.createIn[0]
-	if in.Name != "Blaze Cup · Groups → Double Elim" {
-		t.Fatalf("auto-create input wrong: %+v", in)
-	}
-
-	// The event now carries the auto-created bracket link.
 	ev, err := st.GetEvent(context.Background(), evID)
 	if err != nil {
 		t.Fatalf("get event: %v", err)
 	}
-	if ev.ChallongeTournamentID != "99" || ev.ChallongeURL == nil || *ev.ChallongeURL == "" {
-		t.Fatalf("event bracket not stored: %+v", ev)
+	if ev.ChallongeTournamentID != "" || ev.ChallongeURL != nil {
+		t.Fatalf("nothing should be linked/created: %+v", ev)
 	}
 }
 
 // AC-R6.3 (HTTP): Challonge failures return a clear 502 and the registration
 // stays confirmed (retryable); a retry succeeds.
 func TestAC_R6_3_ChallongeDownHTTP(t *testing.T) {
-	fake := &fakeR6API{createErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
+	const link = "https://challonge.com/blaze-cup-s1"
+	fake := &fakeR6API{resolveErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
 	h, st, _ := newR6App(t, fake)
-	admin, _, _, regID := seedR6Flow(t, h, st, "")
+	admin, _, _, regID := seedR6Flow(t, h, st, link)
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
 	if rec.Code != http.StatusBadGateway {
@@ -222,8 +204,8 @@ func TestAC_R6_3_ChallongeDownHTTP(t *testing.T) {
 	}
 
 	// Retry once Challonge is reachable again.
-	fake.createErr = nil
-	fake.createTour = bracket.Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-abcdef12-s1"}
+	fake.resolveErr = nil
+	fake.resolveTour = bracket.Tournament{ID: "123", URL: link}
 	fake.addID = 777
 	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
 	if rec.Code != http.StatusOK {
@@ -254,20 +236,18 @@ func TestAddToBracket_BeforeConfirmHTTP(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("add unconfirmed: got %d, want 422; body=%v", rec.Code, body)
 	}
-	if len(fake.addIn) != 0 && len(fake.createIn) != 0 {
+	if len(fake.addIn) != 0 {
 		t.Fatal("no Challonge calls should happen for an unconfirmed registration")
 	}
 }
 
-// Event-card sync (HTTP): the admin action creates the Stage 1 bracket when
-// the event has none and adds the confirmed registration; a non-admin is 403.
-func TestEventSync_CreatesBracketAndAddsConfirmedHTTP(t *testing.T) {
-	fake := &fakeR6API{
-		createTour: bracket.Tournament{ID: "99", URL: "https://challonge.com/blaze-cup-abcdef12-s1"},
-		addID:      601,
-	}
+// Event-card sync (HTTP): the admin action resolves the event's linked bracket
+// and adds the confirmed registration; a non-admin is 403.
+func TestEventSync_ResolvesLinkAndAddsConfirmedHTTP(t *testing.T) {
+	const link = "https://challonge.com/blaze-cup-s1"
+	fake := &fakeR6API{resolveTour: bracket.Tournament{ID: "99", URL: link}, addID: 601}
 	h, st, _ := newR6App(t, fake)
-	admin, player, evID, regID := seedR6Flow(t, h, st, "")
+	admin, player, evID, regID := seedR6Flow(t, h, st, link)
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", player)
 	if rec.Code != http.StatusForbidden {
@@ -278,11 +258,11 @@ func TestEventSync_CreatesBracketAndAddsConfirmedHTTP(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("sync: got %d; body=%v", rec.Code, body)
 	}
-	if body["created_bracket"] != true || body["added"] != float64(1) ||
+	if body["added"] != float64(1) ||
 		body["already_added"] != float64(0) || body["not_confirmed"] != float64(0) {
 		t.Fatalf("sync body = %v", body)
 	}
-	if url, _ := body["bracket_url"].(string); url != "https://challonge.com/blaze-cup-abcdef12-s1" {
+	if url, _ := body["bracket_url"].(string); url != link {
 		t.Fatalf("bracket_url = %v", body["bracket_url"])
 	}
 	reg, err := st.GetRegistrationByID(context.Background(), regID)
@@ -294,12 +274,13 @@ func TestEventSync_CreatesBracketAndAddsConfirmedHTTP(t *testing.T) {
 	}
 }
 
-// Event-card sync (HTTP, AC-R6.3): Challonge down at bracket creation -> clear
-// 502 and the registration stays confirmed; a retry succeeds.
+// Event-card sync (HTTP, AC-R6.3): Challonge down while resolving the bracket ->
+// clear 502 and the registration stays confirmed; a retry succeeds.
 func TestEventSync_ChallongeDownHTTP(t *testing.T) {
-	fake := &fakeR6API{createErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
+	const link = "https://challonge.com/blaze-cup-s1"
+	fake := &fakeR6API{resolveErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
 	h, st, _ := newR6App(t, fake)
-	admin, _, evID, regID := seedR6Flow(t, h, st, "")
+	admin, _, evID, regID := seedR6Flow(t, h, st, link)
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", admin)
 	if rec.Code != http.StatusBadGateway {
@@ -313,14 +294,14 @@ func TestEventSync_ChallongeDownHTTP(t *testing.T) {
 		t.Fatalf("status after failed sync = %s, want confirmed (retryable)", reg.Status)
 	}
 
-	fake.createErr = nil
-	fake.createTour = bracket.Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-abcdef12-s1"}
+	fake.resolveErr = nil
+	fake.resolveTour = bracket.Tournament{ID: "123", URL: link}
 	fake.addID = 777
 	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("retry sync: got %d; body=%v", rec.Code, body)
 	}
-	if body["created_bracket"] != true || body["added"] != float64(1) {
+	if body["added"] != float64(1) {
 		t.Fatalf("retry sync body = %v", body)
 	}
 }

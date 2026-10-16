@@ -11,12 +11,10 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 )
 
-// fakeAPI is an in-memory Challonge double for the R6 service tests.
+// fakeAPI is an in-memory Challonge double for the R6 service tests. It covers
+// only what the app actually does (D56): resolving the admin's linked bracket
+// and adding players to it — the app never creates a tournament.
 type fakeAPI struct {
-	createTour Tournament
-	createErr  error
-	createIn   []CreateTournamentInput
-
 	resolveTour Tournament
 	resolveErr  error
 	resolveSlug string
@@ -33,11 +31,6 @@ type fakeAPI struct {
 	matches    []Match
 	matchesErr error
 	matchesN   int
-}
-
-func (f *fakeAPI) CreateTournament(_ context.Context, in CreateTournamentInput) (Tournament, error) {
-	f.createIn = append(f.createIn, in)
-	return f.createTour, f.createErr
 }
 
 func (f *fakeAPI) ResolveTournament(_ context.Context, slug string) (Tournament, error) {
@@ -62,7 +55,8 @@ func (f *fakeAPI) ListMatches(_ context.Context, _ string) ([]Match, error) {
 }
 
 // seedFixture writes a season, a user and their confirmed registration for an
-// event (optionally with a pre-existing Challonge Stage 1 link) into the store.
+// event (optionally with the Challonge bracket link the admin set) into the
+// store.
 func seedFixture(t *testing.T, st store.Store, withLink bool) (regID string, user domain.User) {
 	t.Helper()
 	ctx := context.Background()
@@ -107,9 +101,9 @@ func newSvc(t *testing.T, st store.Store, f *fakeAPI) *Service {
 	return NewService(st, WithAPI(f), WithLogf(func(string, ...any) {}))
 }
 
-// AC-R6.1: a confirmed registration on an event with an existing Stage 1 link
-// is added by email + username; the Challonge participant id is stored and the
-// status becomes added_to_bracket.
+// AC-R6.1: a confirmed registration on an event with a linked bracket is added
+// by app username; the Challonge participant id is stored and the status
+// becomes added_to_bracket.
 func TestAC_R6_1_AddWithExistingStage1Link(t *testing.T) {
 	st := store.NewMemoryStore()
 	regID, user := seedFixture(t, st, true)
@@ -135,8 +129,8 @@ func TestAC_R6_1_AddWithExistingStage1Link(t *testing.T) {
 	if f.resolveSlug != "blaze-cup-s1" {
 		t.Fatalf("resolved slug %q, want blaze-cup-s1", f.resolveSlug)
 	}
-	if len(f.addIn) != 1 || f.addIn[0].Name != user.Username || f.addIn[0].Email != user.Email {
-		t.Fatalf("participant input = %+v, want username+email of %s", f.addIn, user.Username)
+	if len(f.addIn) != 1 || f.addIn[0].Name != user.Username {
+		t.Fatalf("participant input = %+v, want the app username of %s", f.addIn, user.Username)
 	}
 	// The resolved Challonge id is persisted on the event.
 	ev, err := st.GetEvent(context.Background(), reg.EventID)
@@ -148,43 +142,27 @@ func TestAC_R6_1_AddWithExistingStage1Link(t *testing.T) {
 	}
 }
 
-// AC-R6.2: an event without a Stage 1 bracket gets a round-robin bracket
-// auto-created and linked before the participant is added.
-func TestAC_R6_2_AutoCreateStage1Bracket(t *testing.T) {
+// AC-R6.2: an event with no bracket linked is ErrNoBracket and nothing is
+// created — the app never builds a tournament (D56).
+func TestAC_R6_2_NoLinkIsErrNoBracket(t *testing.T) {
 	st := store.NewMemoryStore()
 	regID, _ := seedFixture(t, st, false)
-	f := &fakeAPI{
-		createTour: Tournament{ID: "99", URL: "https://challonge.com/blaze-cup-12345678-s1"},
-		addID:      601,
-	}
+	f := &fakeAPI{}
 	svc := newSvc(t, st, f)
 
-	reg, err := svc.AddToBracket(context.Background(), regID)
-	if err != nil {
-		t.Fatalf("add to bracket: %v", err)
+	_, err := svc.AddToBracket(context.Background(), regID)
+	if !errors.Is(err, domain.ErrNoBracket) {
+		t.Fatalf("error = %v, want ErrNoBracket", err)
 	}
-	if reg.Status != domain.RegStatusAddedToBracket {
-		t.Fatalf("status = %s, want added_to_bracket", reg.Status)
+	if len(f.addIn) != 0 || f.resolveN != 0 {
+		t.Fatalf("no Challonge traffic expected without a link: add=%v resolve=%d", f.addIn, f.resolveN)
 	}
-	if len(f.createIn) != 1 {
-		t.Fatalf("create called %d times, want 1", len(f.createIn))
+	reg, gerr := st.GetRegistrationByID(context.Background(), regID)
+	if gerr != nil {
+		t.Fatalf("get registration: %v", gerr)
 	}
-	in := f.createIn[0]
-	if in.Name != "Blaze Cup · Groups → Double Elim" {
-		t.Fatalf("create input name = %q, want event name + two-stage suffix", in.Name)
-	}
-	if len(f.addIn) != 1 {
-		t.Fatalf("participant added %d times, want 1", len(f.addIn))
-	}
-	ev, err := st.GetEvent(context.Background(), reg.EventID)
-	if err != nil {
-		t.Fatalf("get event: %v", err)
-	}
-	if ev.ChallongeTournamentID != "99" {
-		t.Fatalf("event tournament id = %q, want 99", ev.ChallongeTournamentID)
-	}
-	if ev.ChallongeURL == nil || *ev.ChallongeURL == "" {
-		t.Fatal("auto-created bracket url was not stored on the event")
+	if reg.Status != domain.RegStatusConfirmed {
+		t.Fatalf("status = %s, want confirmed (nothing happened)", reg.Status)
 	}
 }
 
@@ -192,8 +170,8 @@ func TestAC_R6_2_AutoCreateStage1Bracket(t *testing.T) {
 // stays confirmed so the admin can retry successfully afterwards.
 func TestAC_R6_3_ChallongeDownStaysConfirmedThenRetrySucceeds(t *testing.T) {
 	st := store.NewMemoryStore()
-	regID, _ := seedFixture(t, st, false)
-	f := &fakeAPI{createErr: errors.New("Challonge 503: rate limited")}
+	regID, _ := seedFixture(t, st, true)
+	f := &fakeAPI{resolveErr: errors.New("Challonge 503: rate limited")}
 	svc := newSvc(t, st, f)
 
 	_, err := svc.AddToBracket(context.Background(), regID)
@@ -212,8 +190,8 @@ func TestAC_R6_3_ChallongeDownStaysConfirmedThenRetrySucceeds(t *testing.T) {
 	}
 
 	// Simulate the admin retrying once Challonge is back.
-	f.createErr = nil
-	f.createTour = Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-12345678-s1"}
+	f.resolveErr = nil
+	f.resolveTour = Tournament{ID: "123", URL: "https://challonge.com/blaze-cup-s1"}
 	f.addID = 777
 	if _, err := svc.AddToBracket(context.Background(), regID); err != nil {
 		t.Fatalf("retry add to bracket: %v", err)
@@ -257,9 +235,9 @@ func TestAddToBracket_AlreadyInBracket(t *testing.T) {
 }
 
 // seedSyncEvent writes an event (optionally already linked to a Challonge
-// bracket id + url) with three registrations: two confirmed, one still
-// registered (never confirmed).
-func seedSyncEvent(t *testing.T, st store.Store, bracketID string) (eventID string, confirmed []domain.Registration, pending domain.Registration) {
+// tournament id, and/or carrying the admin's bracket link) with three
+// registrations: two confirmed, one still registered (never confirmed).
+func seedSyncEvent(t *testing.T, st store.Store, bracketID, link string) (eventID string, confirmed []domain.Registration, pending domain.Registration) {
 	t.Helper()
 	ctx := context.Background()
 	sn, err := st.CreateSeason(ctx, domain.Season{
@@ -273,8 +251,8 @@ func seedSyncEvent(t *testing.T, st store.Store, bracketID string) (eventID stri
 		ID: id.New(), SeasonID: sn.ID, Name: "Sync Cup", Date: time.Now().Add(48 * time.Hour),
 		Status: domain.EventStatusOpen, DeckSize: 1, IsRated: true,
 	}
-	if bracketID != "" {
-		u := "https://challonge.com/existing"
+	if link != "" {
+		u := link
 		ev.ChallongeURL = &u
 		ev.ChallongeTournamentID = bracketID
 	}
@@ -307,24 +285,28 @@ func seedSyncEvent(t *testing.T, st store.Store, bracketID string) (eventID stri
 	return ev.ID, confirmed, pending
 }
 
-// Event-card sync: no bracket yet -> one is auto-created and only the two
+// Event-card sync: the event's linked bracket is resolved and only the two
 // confirmed registrations are added (the registered-only one is skipped).
-func TestSyncConfirmedToBracket_CreatesBracketAddsOnlyConfirmed(t *testing.T) {
+func TestSyncConfirmedToBracket_ResolvesLinkAddsOnlyConfirmed(t *testing.T) {
+	const link = "https://challonge.com/abc"
 	st := store.NewMemoryStore()
-	evID, confirmed, pending := seedSyncEvent(t, st, "")
-	f := &fakeAPI{createTour: Tournament{ID: "99", URL: "https://challonge.com/abc"}, addID: 701}
+	evID, confirmed, pending := seedSyncEvent(t, st, "", link)
+	f := &fakeAPI{resolveTour: Tournament{ID: "99", URL: link}, addID: 701}
 	svc := newSvc(t, st, f)
 
 	stats, err := svc.SyncConfirmedToBracket(context.Background(), evID)
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	if !stats.CreatedBracket || stats.Added != 2 || stats.NotConfirmed != 1 ||
+	if stats.Added != 2 || stats.NotConfirmed != 1 ||
 		stats.AlreadyAdded != 0 || len(stats.Failures) != 0 {
 		t.Fatalf("stats = %+v", stats)
 	}
-	if stats.BracketURL != "https://challonge.com/abc" {
+	if stats.BracketURL != link {
 		t.Fatalf("bracket url = %q", stats.BracketURL)
+	}
+	if f.resolveN != 1 || f.resolveSlug != "abc" {
+		t.Fatalf("resolve = %d/%q, want 1/abc", f.resolveN, f.resolveSlug)
 	}
 	for _, reg := range confirmed {
 		got, err := st.GetRegistrationByID(context.Background(), reg.ID)
@@ -357,11 +339,12 @@ func TestSyncConfirmedToBracket_CreatesBracketAddsOnlyConfirmed(t *testing.T) {
 	}
 }
 
-// Idempotency: an event that already has a bracket uses it (no create), and a
+// Idempotency: an event already linked to a bracket uses it (no resolve), and a
 // registration already added_to_bracket is skipped.
 func TestSyncConfirmedToBracket_IdempotentSkipsAlreadyAdded(t *testing.T) {
+	const link = "https://challonge.com/existing"
 	st := store.NewMemoryStore()
-	evID, confirmed, _ := seedSyncEvent(t, st, "55")
+	evID, confirmed, _ := seedSyncEvent(t, st, "55", link)
 	first := confirmed[0]
 	first.Status = domain.RegStatusAddedToBracket
 	first.ChallongeParticipantID = "100"
@@ -375,30 +358,47 @@ func TestSyncConfirmedToBracket_IdempotentSkipsAlreadyAdded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	if stats.CreatedBracket || stats.Added != 1 || stats.AlreadyAdded != 1 || stats.NotConfirmed != 1 {
+	if stats.Added != 1 || stats.AlreadyAdded != 1 || stats.NotConfirmed != 1 {
 		t.Fatalf("stats = %+v", stats)
 	}
-	if stats.BracketURL != "https://challonge.com/existing" {
+	if stats.BracketURL != link {
 		t.Fatalf("bracket url = %q", stats.BracketURL)
 	}
-	if len(f.createIn) != 0 {
-		t.Fatalf("must not auto-create when a bracket is already linked: %+v", f.createIn)
+	if f.resolveN != 0 {
+		t.Fatalf("must not re-resolve when the tournament id is already stored: %d", f.resolveN)
 	}
 	if len(f.addIn) != 1 || f.addIn[0].Name != "sync_two" {
 		t.Fatalf("added participants = %+v", f.addIn)
 	}
 }
 
-// AC-R6.3 for the event action: when Challonge is down the sync errors clearly
-// and confirmed registrations stay confirmed (retryable); a retry succeeds and
-// reuses the bracket created by the failed first attempt.
-func TestSyncConfirmedToBracket_ChallongeDownReturnsErrAndRetrySucceeds(t *testing.T) {
+// An event with no bracket link is ErrNoBracket — the sync creates nothing
+// (R6.2/D56) and no registration is touched.
+func TestSyncConfirmedToBracket_NoLinkIsErrNoBracket(t *testing.T) {
 	st := store.NewMemoryStore()
-	evID, confirmed, _ := seedSyncEvent(t, st, "")
-	f := &fakeAPI{
-		createTour: Tournament{ID: "99", URL: "https://challonge.com/abc"},
-		addErr:     errors.New("Challonge 503: down"),
+	evID, confirmed, _ := seedSyncEvent(t, st, "", "")
+	f := &fakeAPI{}
+	svc := newSvc(t, st, f)
+
+	if _, err := svc.SyncConfirmedToBracket(context.Background(), evID); !errors.Is(err, domain.ErrNoBracket) {
+		t.Fatalf("error = %v, want ErrNoBracket", err)
 	}
+	if len(f.addIn) != 0 {
+		t.Fatalf("no Challonge traffic expected without a link: %+v", f.addIn)
+	}
+	reg, _ := st.GetRegistrationByID(context.Background(), confirmed[0].ID)
+	if reg.Status != domain.RegStatusConfirmed {
+		t.Fatalf("confirmed reg changed: %+v", reg)
+	}
+}
+
+// AC-R6.3 for the event action: when Challonge is down the sync errors clearly
+// and confirmed registrations stay confirmed (retryable); a retry succeeds.
+func TestSyncConfirmedToBracket_ChallongeDownReturnsErrAndRetrySucceeds(t *testing.T) {
+	const link = "https://challonge.com/abc"
+	st := store.NewMemoryStore()
+	evID, confirmed, _ := seedSyncEvent(t, st, "", link)
+	f := &fakeAPI{resolveErr: errors.New("Challonge 503: down")}
 	svc := newSvc(t, st, f)
 
 	_, err := svc.SyncConfirmedToBracket(context.Background(), evID)
@@ -412,18 +412,15 @@ func TestSyncConfirmedToBracket_ChallongeDownReturnsErrAndRetrySucceeds(t *testi
 	if reg.Status != domain.RegStatusConfirmed {
 		t.Fatalf("confirmed reg changed after failed sync: %+v", reg)
 	}
-	ev, _ := st.GetEvent(context.Background(), evID)
-	if ev.ChallongeTournamentID != "99" {
-		t.Fatalf("auto-created bracket id should persist across the retry: %q", ev.ChallongeTournamentID)
-	}
 
-	f.addErr = nil
+	f.resolveErr = nil
+	f.resolveTour = Tournament{ID: "99", URL: link}
 	f.addID = 702
 	stats, err := svc.SyncConfirmedToBracket(context.Background(), evID)
 	if err != nil {
 		t.Fatalf("retry sync: %v", err)
 	}
-	if stats.CreatedBracket || stats.Added != 2 {
+	if stats.Added != 2 {
 		t.Fatalf("retry stats = %+v", stats)
 	}
 }

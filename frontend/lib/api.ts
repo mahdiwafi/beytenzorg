@@ -497,8 +497,9 @@ export async function authedImage(url: string, token: string): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
-// R6 — add a confirmed registration to the event's Challonge bracket
-// (auto-creates the two-stage bracket when the event has none). Errors keep the
+// R6 — add a confirmed registration to the event's Challonge bracket. The
+// bracket is the one the admin linked to the event (D56); an event with no link
+// is a 409 (the app never creates tournaments). Errors otherwise keep the
 // registration `confirmed` so the admin can retry.
 export function adminAddToBracket(token: string, registrationId: string) {
   return request<{ message: string }>(
@@ -508,13 +509,12 @@ export function adminAddToBracket(token: string, registrationId: string) {
   );
 }
 
-// R6 event-card action — create the event's two-stage Challonge bracket
-// (groups → double elim) when it doesn't exist yet, then add every CONFIRMED
-// participant to it. Idempotent: re-running only adds the ones not yet in the
-// bracket.
+// R6 event-card action — add every CONFIRMED participant to the event's linked
+// Challonge bracket. The admin builds the bracket in the club's community and
+// links it (D56); an event with no link is a 409. Idempotent: re-running only
+// adds the ones not yet in the bracket.
 export type BracketSyncResult = {
   bracket_url: string;
-  created_bracket: boolean;
   added: number;
   already_added: number;
   not_confirmed: number;

@@ -32,6 +32,7 @@ issue, or a commit):
 
 - `TOKEN_SECRET`
 - `CHALLONGE_API_KEY`
+- `CHALLONGE_COMMUNITY` (the club's community permalink — `Beytenzorg`; see D56)
 - (the old `DATABASE_URL` is **not** reusable — Neon issues a new one)
 
 ---
@@ -73,7 +74,9 @@ issue, or a commit):
      path `backend/Dockerfile`, Docker context `backend`, health check `/healthz`,
      region Singapore, instance type **Free**.
 3. When prompted, fill the three `sync: false` secrets: `DATABASE_URL` (Neon
-   string from step 1), `TOKEN_SECRET`, `CHALLONGE_API_KEY`.
+   string from step 1), `TOKEN_SECRET`, `CHALLONGE_API_KEY`. Add
+   `CHALLONGE_COMMUNITY` as the club's permalink (`Beytenzorg`) — without it
+   every Challonge call fails fast (D56).
    - **Do not set `PORT`** — Render injects it and `cmd/api/main.go` reads it.
 4. Deploy, then confirm the health check:
 
@@ -168,4 +171,4 @@ fresh — the catalog seed means only real user/event data is lost.
 Nothing here touches the Azure resources, and `infra/deploy.sh` is unchanged.
 If the Azure subscription is reactivated you can redeploy there whenever — the
 app reads the same three env vars (`DATABASE_URL`, `TOKEN_SECRET`,
-`CHALLONGE_API_KEY`) plus `PORT`.
+`CHALLONGE_API_KEY`) plus `CHALLONGE_COMMUNITY` and `PORT`.
