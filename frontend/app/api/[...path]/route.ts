@@ -22,7 +22,12 @@ async function proxy(request: Request, path: string[]) {
 
   // Forward only the headers the backend cares about (host is re-derived,
   // content-length is recomputed by fetch from the body).
-  const fwdHeaders = ["authorization", "content-type", "x-requested-with"];
+  //
+  // x-forwarded-for is forwarded so the backend's per-IP rate limit (R1.8) sees
+  // the real caller: without it every request would arrive from this proxy, and
+  // one busy minute would lock out the whole club. The platform's edge puts the
+  // client address on the incoming request; the backend reads the last entry.
+  const fwdHeaders = ["authorization", "content-type", "x-requested-with", "x-forwarded-for"];
   const headers = new Headers();
   for (const name of fwdHeaders) {
     const v = request.headers.get(name);

@@ -21,6 +21,13 @@ import (
 
 func newTestServer(t *testing.T) http.Handler {
 	t.Helper()
+	return newServerInstance(t).Handler()
+}
+
+// newServerInstance is newTestServer with the Server itself in hand, so a test
+// can reach the rate limiter it was built with (R1.8).
+func newServerInstance(t *testing.T) *Server {
+	t.Helper()
 	st := store.NewMemoryStore()
 	issuer := auth.NewTokenIssuer([]byte("test-secret-32-bytes-minimum!!"), time.Hour)
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
@@ -29,10 +36,17 @@ func newTestServer(t *testing.T) http.Handler {
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st)
 	standingsSvc := standings.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler()
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc))
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path, body string, token string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	return doJSONFrom(t, h, method, path, body, token, "")
+}
+
+// doJSONFrom is doJSON with the caller's IP set through X-Forwarded-For, which
+// is how the app's proxy presents a client to the rate limiter (R1.8).
+func doJSONFrom(t *testing.T, h http.Handler, method, path, body, token, ip string) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	var rdr *bytes.Reader
 	if body == "" {
@@ -44,6 +58,9 @@ func doJSON(t *testing.T, h http.Handler, method, path, body string, token strin
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if ip != "" {
+		req.Header.Set("X-Forwarded-For", ip)
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

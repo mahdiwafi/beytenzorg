@@ -347,10 +347,19 @@ export type AdminUser = {
   created_at: string;
   // R1.7 — the account asked for a password reset.
   password_reset_requested: boolean;
+  // R1.8 — what the account has actually done, and whether an admin switched
+  // it off. A row with zeros in both counts is what the never-played filter
+  // hunts for.
+  games: number;
+  registrations: number;
+  disabled: boolean;
 };
 
-export function listUsers(token: string) {
-  return request<{ users: AdminUser[] }>("/api/admin/users", token);
+// `neverPlayed` narrows the list to accounts with no rated games and no
+// registrations — the one-click shortlist for a spam account (R1.8).
+export function listUsers(token: string, neverPlayed = false) {
+  const q = neverPlayed ? "?filter=never_played" : "";
+  return request<{ users: AdminUser[] }>(`/api/admin/users${q}`, token);
 }
 
 // R1.7 — password recovery. No email service, so: the account asks, an admin
@@ -386,6 +395,16 @@ export function setUserRole(token: string, userId: string, role: AdminUser["role
   return request<{ user: AdminUser; message: string }>(`/api/admin/users/${userId}`, token, {
     method: "PATCH",
     body: JSON.stringify({ role }),
+  });
+}
+
+// R1.8 — switch an account off (or back on). A disabled account cannot sign in
+// or register for an event; its registrations and matches are left alone, so
+// the switch is reversible. The last enabled admin cannot be disabled (409).
+export function setUserDisabled(token: string, userId: string, disabled: boolean) {
+  return request<{ user: AdminUser; message: string }>(`/api/admin/users/${userId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ disabled }),
   });
 }
 

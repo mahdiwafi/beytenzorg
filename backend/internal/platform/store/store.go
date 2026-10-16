@@ -19,6 +19,11 @@ type Store interface {
 	CountAdmins(ctx context.Context) (int, error)
 	ListUsers(ctx context.Context) ([]domain.User, error) // admin user administration (R1.6)
 	UpdateUser(ctx context.Context, u domain.User) error
+	// CountUserActivity reports, per account id, how many rated matches and how
+	// many registrations it has (R1.8). Accounts with neither are the
+	// never-played shortlist, so this is one read for the whole list rather than
+	// a query per row. Ids with no activity are absent from the map.
+	CountUserActivity(ctx context.Context) (map[string]domain.UserActivity, error)
 
 	// Seasons (R2)
 	CreateSeason(ctx context.Context, s domain.Season) (domain.Season, error)

@@ -38,8 +38,15 @@ func (s *Server) handleIssuePasswordReset(w http.ResponseWriter, r *http.Request
 		writeDomainError(w, err)
 		return
 	}
+	// The activity counts ride along so the row the admin is looking at keeps
+	// them (R1.8) — the response replaces that row in the list.
+	activity, err := s.authSvc.UserActivity(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user":     adminUserView(u),
+		"user":     adminUserView(u, activity[u.ID]),
 		"password": temp,
 		"message":  "Temporary password for " + u.Username + " — give it to them; they sign in and change it.",
 	})

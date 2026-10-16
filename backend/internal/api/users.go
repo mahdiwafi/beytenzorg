@@ -8,46 +8,104 @@ import (
 
 // R1.6 — user administration. An existing admin grants or revokes the admin
 // role in-app, so the league is never owned by whoever happened to register
-// first and never needs database access to hand over the keys.
+// first and never needs database access to hand over the keys. R1.8 adds the
+// other two things the same screen needs: an account's activity, so a spam
+// account is findable, and the disable switch itself.
 
-// handleListUsers returns every account for the admin's user list.
+// handleListUsers returns every account for the admin's user list, each with
+// its activity counts (R1.8). `?filter=never_played` narrows the list to the
+// accounts that have never played a rated game and never registered for an
+// event — the one-click shortlist for a dummy account.
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.authSvc.ListUsers(r.Context())
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
+	activity, err := s.authSvc.UserActivity(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	filter := r.URL.Query().Get("filter")
+	if filter != "" && filter != "never_played" {
+		writeError(w, http.StatusBadRequest, "unknown filter")
+		return
+	}
 	out := make([]map[string]any, 0, len(users))
 	for _, u := range users {
-		out = append(out, adminUserView(u))
+		act := activity[u.ID]
+		if filter == "never_played" && (act.Games > 0 || act.Registrations > 0) {
+			continue
+		}
+		out = append(out, adminUserView(u, act))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})
 }
 
-// handleSetUserRole promotes or demotes one account. The role lives in the
-// token, so a promoted user keeps their current session until they sign in
-// again — the response says so rather than leaving it as a surprise.
-func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request) {
+// handlePatchUser applies an admin action to one account. Today that is a role
+// change (R1.6) or the disable switch (R1.8). The disable is applied last, so
+// locking an admin out and taking their role away in one request works in the
+// only order that can succeed.
+//
+// The role lives in the token, so a demoted user keeps their current session
+// until they sign in again — the response says so rather than leaving it as a
+// surprise. A disabled user keeps an already-issued token until it expires too
+// (the honest limit D60 states); what the switch stops at once is signing in
+// and registering.
+func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Role string `json:"role"`
+		Role     *string `json:"role"`
+		Disabled *bool   `json:"disabled"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	u, err := s.authSvc.SetRole(r.Context(), r.PathValue("id"), domain.Role(in.Role))
+	if in.Role == nil && in.Disabled == nil {
+		writeError(w, http.StatusBadRequest, "nothing to change")
+		return
+	}
+	id := r.PathValue("id")
+	var u domain.User
+	var err error
+	msg := ""
+	if in.Role != nil {
+		u, err = s.authSvc.SetRole(r.Context(), id, domain.Role(*in.Role))
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if u.Role == domain.RoleAdmin {
+			msg = u.Username + " is an admin now — they may need to sign in again."
+		} else {
+			msg = u.Username + " is a participant now."
+		}
+	}
+	if in.Disabled != nil {
+		u, err = s.authSvc.SetDisabled(r.Context(), id, *in.Disabled)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if *in.Disabled {
+			msg = u.Username + " is disabled — they cannot sign in or register."
+		} else {
+			msg = u.Username + " can sign in again."
+		}
+	}
+	activity, err := s.authSvc.UserActivity(r.Context())
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	msg := u.Username + " is an admin now — they may need to sign in again."
-	if u.Role == domain.RoleParticipant {
-		msg = u.Username + " is a participant now."
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": adminUserView(u), "message": msg})
+	writeJSON(w, http.StatusOK, map[string]any{"user": adminUserView(u, activity[u.ID]), "message": msg})
 }
 
-func adminUserView(u domain.User) map[string]any {
+// adminUserView is one row of the admin user list. The activity numbers ride
+// along (R1.8) because the never-played shortlist is a filter over them and the
+// row shows a real player's games before an admin reaches for the switch.
+func adminUserView(u domain.User, act domain.UserActivity) map[string]any {
 	return map[string]any{
 		"id":         u.ID,
 		"email":      u.Email,
@@ -56,5 +114,8 @@ func adminUserView(u domain.User) map[string]any {
 		"created_at": u.CreatedAt,
 		// R1.7 — set when the account asked for a password reset.
 		"password_reset_requested": u.PasswordResetRequestedAt != nil,
+		"games":                    act.Games,
+		"registrations":            act.Registrations,
+		"disabled":                 u.DisabledAt != nil,
 	}
 }

@@ -605,6 +605,22 @@ input[type="datetime-local"].input {
   background: var(--lime);
   color: var(--on-brand);
 }
+/* R1.8 — a disabled account's row is marked, not hidden: its history is still
+   there, so the row has to say why it is switched off. */
+.chip--err {
+  border-color: rgba(255, 90, 104, 0.45);
+  background: var(--danger-soft);
+  color: #ffb3ba;
+}
+
+/* R1.8 — the never-played shortlist toggle above the account list. */
+.user-filter {
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
 
 /* status pill — colour arrives as the --dot custom property */
 .status {
@@ -1112,6 +1128,10 @@ input[type="datetime-local"].input {
   border-color: rgba(44, 106, 42, 0.35);
 }
 :is(.panel--cream, .card, .auth-card) .alert--err {
+  color: var(--danger);
+  border-color: rgba(163, 39, 31, 0.35);
+}
+:is(.panel--cream, .card, .auth-card) .chip--err {
   color: var(--danger);
   border-color: rgba(163, 39, 31, 0.35);
 }

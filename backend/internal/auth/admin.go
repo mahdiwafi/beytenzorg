@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
@@ -13,6 +14,13 @@ import (
 // HTTP layer enforces that; this layer has no notion of "who is asking".
 func (s *AccountService) ListUsers(ctx context.Context) ([]domain.User, error) {
 	return s.st.ListUsers(ctx)
+}
+
+// UserActivity reports each account's rated games and registrations (R1.8) —
+// the numbers behind the admin list's activity column and its never-played
+// filter. One read for the whole list, not a query per row.
+func (s *AccountService) UserActivity(ctx context.Context) (map[string]domain.UserActivity, error) {
+	return s.st.CountUserActivity(ctx)
 }
 
 // SetRole grants or revokes the admin role (R1.6). It is idempotent, and it
@@ -44,6 +52,50 @@ func (s *AccountService) SetRole(ctx context.Context, userID string, role domain
 		}
 	}
 	u.Role = role
+	if err := s.st.UpdateUser(ctx, u); err != nil {
+		return domain.User{}, err
+	}
+	return u, nil
+}
+
+// SetDisabled turns an admin's switch on (disable) or off (re-enable) for one
+// account (R1.8/D60). A disabled account cannot sign in or register for an
+// event, but nothing it did is removed: its registrations and matches stay
+// exactly as they are, because deleting them would break the Challonge
+// participant link (R6) and erase history the leaderboard already reflects.
+//
+// Disabling the last enabled admin is refused for the same reason demotion is
+// (R1.6): it would lock everyone out of administration with no way back but
+// direct database access. Enabling is never refused.
+func (s *AccountService) SetDisabled(ctx context.Context, userID string, disabled bool) (domain.User, error) {
+	u, err := s.st.GetUserByID(ctx, userID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if disabled == (u.DisabledAt != nil) {
+		return u, nil // already in the requested state — idempotent
+	}
+	if disabled && u.Role == domain.RoleAdmin {
+		users, err := s.st.ListUsers(ctx)
+		if err != nil {
+			return domain.User{}, err
+		}
+		enabled := 0
+		for _, x := range users {
+			if x.Role == domain.RoleAdmin && x.DisabledAt == nil {
+				enabled++
+			}
+		}
+		if enabled <= 1 {
+			return domain.User{}, domain.ErrLastAdmin
+		}
+	}
+	if disabled {
+		now := time.Now().UTC()
+		u.DisabledAt = &now
+	} else {
+		u.DisabledAt = nil
+	}
 	if err := s.st.UpdateUser(ctx, u); err != nil {
 		return domain.User{}, err
 	}

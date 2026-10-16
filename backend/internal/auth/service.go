@@ -115,6 +115,12 @@ func (s *AccountService) LoginWithPassword(ctx context.Context, email, password 
 	if u.PasswordHash == "" || !verifyPassword(u.PasswordHash, password) {
 		return domain.User{}, "", domain.ErrWrongPassword
 	}
+	// R1.8 — a disabled account cannot sign in. The check is after the password
+	// so a wrong password is still just "wrong password", never a hint that the
+	// account exists and is disabled.
+	if u.DisabledAt != nil {
+		return domain.User{}, "", domain.ErrAccountDisabled
+	}
 	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
 	return u, tok, err
 }
@@ -131,6 +137,12 @@ func (s *AccountService) LoginWithGoogle(ctx context.Context, code string) (doma
 	existing, err := s.st.GetUserByEmail(ctx, email)
 	switch {
 	case err == nil:
+		// R1.8 — Google is a second door into the same account, so it has to be
+		// locked too: disabling an account would mean nothing if the owner could
+		// walk back in through OAuth.
+		if existing.DisabledAt != nil {
+			return domain.User{}, "", domain.ErrAccountDisabled
+		}
 		if existing.GoogleSub == nil {
 			existing.GoogleSub = &profile.Sub
 			if err := s.st.UpdateUser(ctx, existing); err != nil {

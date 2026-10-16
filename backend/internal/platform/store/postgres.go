@@ -54,6 +54,9 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// R1.7 — the account asked for a password reset (no email: the admin
 		// list is where it surfaces).
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_requested_at TIMESTAMPTZ;`,
+		// R1.8/D60 — an admin disabled the account. NULL means active; the
+		// account's registrations and matches are never touched.
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ;`,
 		// R11.3 — one avatar per account, in its own table so the user rows a
 		// scan reads never drag an image along (the deck-photo pattern, D18).
 		// The image is public: the leaderboard draws it.
@@ -233,7 +236,7 @@ func (p *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 // ListUsers returns every account, oldest first (the bootstrap admin leads).
 func (p *PostgresStore) ListUsers(ctx context.Context) ([]domain.User, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, email, username, password_hash, google_sub, role, created_at, password_reset_requested_at
+SELECT id, email, username, password_hash, google_sub, role, created_at, password_reset_requested_at, disabled_at
 FROM users ORDER BY created_at, username`)
 	if err != nil {
 		return nil, err
@@ -243,11 +246,60 @@ FROM users ORDER BY created_at, username`)
 	for rows.Next() {
 		var u domain.User
 		var googleSub *string
-		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt, &u.PasswordResetRequestedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt, &u.PasswordResetRequestedAt, &u.DisabledAt); err != nil {
 			return nil, err
 		}
 		u.GoogleSub = googleSub
 		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// CountUserActivity reports each account's rated games and registrations
+// (R1.8). Two grouped reads rather than a per-row query: a match counts for
+// both sides that are accounts (a guest has no id, D34), and every registration
+// counts — including cancelled ones, since the account did register.
+func (p *PostgresStore) CountUserActivity(ctx context.Context) (map[string]domain.UserActivity, error) {
+	out := map[string]domain.UserActivity{}
+	rows, err := p.pool.Query(ctx, `
+SELECT side, count(*) FROM (
+    SELECT a_user_id AS side FROM matches WHERE a_user_id <> ''
+    UNION ALL
+    SELECT b_user_id AS side FROM matches WHERE b_user_id <> ''
+) t GROUP BY side`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		a := out[id]
+		a.Games = n
+		out[id] = a
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	rows, err = p.pool.Query(ctx, `SELECT user_id, count(*) FROM registrations GROUP BY user_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		a := out[id]
+		a.Registrations = n
+		out[id] = a
 	}
 	return out, rows.Err()
 }
@@ -260,8 +312,8 @@ func (p *PostgresStore) CountAdmins(ctx context.Context) (int, error) {
 
 func (p *PostgresStore) UpdateUser(ctx context.Context, u domain.User) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE users SET google_sub = $2, role = $3, password_hash = $4, password_reset_requested_at = $5 WHERE id = $1`,
-		u.ID, u.GoogleSub, string(u.Role), u.PasswordHash, u.PasswordResetRequestedAt)
+UPDATE users SET google_sub = $2, role = $3, password_hash = $4, password_reset_requested_at = $5, disabled_at = $6 WHERE id = $1`,
+		u.ID, u.GoogleSub, string(u.Role), u.PasswordHash, u.PasswordResetRequestedAt, u.DisabledAt)
 	if err != nil {
 		return err
 	}
@@ -273,7 +325,7 @@ UPDATE users SET google_sub = $2, role = $3, password_hash = $4, password_reset_
 
 func (p *PostgresStore) get(ctx context.Context, where string, arg any) (domain.User, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, email, username, password_hash, google_sub, role, created_at, password_reset_requested_at
+SELECT id, email, username, password_hash, google_sub, role, created_at, password_reset_requested_at, disabled_at
 FROM users WHERE `+where, arg)
 	return scanUser(row)
 }
@@ -281,7 +333,7 @@ FROM users WHERE `+where, arg)
 func scanUser(row pgx.Row) (domain.User, error) {
 	var u domain.User
 	var googleSub *string
-	if err := row.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt, &u.PasswordResetRequestedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &googleSub, &u.Role, &u.CreatedAt, &u.PasswordResetRequestedAt, &u.DisabledAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.User{}, domain.ErrNotFound
 		}

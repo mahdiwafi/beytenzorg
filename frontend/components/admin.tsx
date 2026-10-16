@@ -20,6 +20,7 @@ import {
   gFormat,
   listUsers,
   Season,
+  setUserDisabled,
   setUserRole,
 } from "@/lib/api";
 import { EventMatchesPanel } from "@/components/events";
@@ -174,10 +175,16 @@ export function AdminReviewModal(props: { token: string; eventId: string; onClos
   return <AdminReview token={props.token} eventId={props.eventId} onClose={props.onClose} />;
 }
 
-// R1.6 — an existing admin grants the admin role in-app, so the league is never
-// owned by whoever registered first.
+// R1.6/R1.8 — the switchboard: an existing admin grants the admin role in-app,
+// sees what each account has actually done, and can switch an abusive account
+// off without deleting the history it accumulated.
 export function UsersCard(props: { token: string }) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [neverPlayed, setNeverPlayed] = useState(false);
+  // Which filter the loaded rows belong to: flipping the checkbox makes the
+  // rows stale until the fetch for the new filter lands, and *that* is what
+  // draws the skeleton — not a second piece of loading state.
+  const [loadedFilter, setLoadedFilter] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -186,11 +193,17 @@ export function UsersCard(props: { token: string }) {
 
   useEffect(() => {
     let alive = true;
-    listUsers(props.token)
-      .then((res) => { if (alive) setUsers(res.users); })
+    listUsers(props.token, neverPlayed)
+      .then((res) => {
+        if (!alive) return;
+        setUsers(res.users);
+        setLoadedFilter(neverPlayed);
+      })
       .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : "Could not load users"); });
     return () => { alive = false; };
-  }, [props.token]);
+  }, [props.token, neverPlayed]);
+
+  const fresh = users !== null && loadedFilter === neverPlayed;
 
   async function toggle(u: AdminUser) {
     setBusy(u.id);
@@ -203,6 +216,23 @@ export function UsersCard(props: { token: string }) {
       setMsg(res.message);
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Could not change the role");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Disabling is not deleting: the account stops being able to sign in or
+  // register, and every registration and match it already has stays where it is.
+  async function toggleDisabled(u: AdminUser) {
+    setBusy(u.id);
+    setErr("");
+    setMsg("");
+    try {
+      const res = await setUserDisabled(props.token, u.id, !u.disabled);
+      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      setMsg(res.message);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not change the account");
     } finally {
       setBusy(null);
     }
@@ -227,24 +257,40 @@ export function UsersCard(props: { token: string }) {
 
   return (
     <section className="card">
-      <h3 className="card-title">Admins</h3>
+      <h3 className="card-title">Accounts</h3>
       <p className="muted">
         Promote a participant here. They sign in again and see the admin tab.
-        If someone is locked out, issue them a temporary password.
+        Disabling an account keeps its registrations and matches — it only stops
+        the sign-in. If someone is locked out, issue them a temporary password.
       </p>
-      {users === null ? (
+      <label className="row user-filter">
+        <input
+          type="checkbox"
+          checked={neverPlayed}
+          onChange={(e) => setNeverPlayed(e.target.checked)}
+        />
+        <span>Never played — no rated games and no registrations</span>
+      </label>
+      {!fresh ? (
         err ? <p className="alert alert--err">{err}</p> : <div className="skeleton" style={{ height: 52 }} />
+      ) : (users ?? []).length === 0 ? (
+        <p className="muted">No accounts match this filter.</p>
       ) : (
         <div className="stack" style={{ gap: 6 }}>
-          {users.map((u) => (
+          {(users ?? []).map((u) => (
             <div key={u.id} className="user-row">
               <span className="user-who">
                 <span className="board-name">
                   {u.username}
                   <em className="chip chip--lime">{u.role}</em>
+                  {u.disabled && <em className="chip chip--err">disabled</em>}
                   {u.password_reset_requested && <em className="chip chip--warn">wants reset</em>}
                 </span>
                 <span className="board-record">{u.email}</span>
+                <span className="board-record">
+                  {u.games} {u.games === 1 ? "game" : "games"} · {u.registrations}{" "}
+                  {u.registrations === 1 ? "registration" : "registrations"}
+                </span>
               </span>
               <span className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
                 <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
@@ -252,6 +298,9 @@ export function UsersCard(props: { token: string }) {
                 </button>
                 <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
                   {busy === u.id ? "Working…" : u.role === "admin" ? "Make participant" : "Make admin"}
+                </button>
+                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggleDisabled(u)}>
+                  {busy === u.id ? "Working…" : u.disabled ? "Enable" : "Disable"}
                 </button>
               </span>
             </div>
@@ -267,7 +316,7 @@ export function UsersCard(props: { token: string }) {
         </p>
       )}
       {msg && <p className="alert alert--ok">{msg}</p>}
-      {users !== null && err && <p className="alert alert--err">{err}</p>}
+      {fresh && err && <p className="alert alert--err">{err}</p>}
     </section>
   );
 }

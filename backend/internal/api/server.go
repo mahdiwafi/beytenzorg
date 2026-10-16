@@ -15,6 +15,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/ratelimit"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
@@ -32,6 +33,8 @@ type Server struct {
 	profileSvc   *profile.Service
 	// boards memoizes the rendered leaderboard per season (R9.6/D59).
 	boards *boardCache
+	// limiter bounds the unauthenticated endpoints a bot hammers (R1.8/D60).
+	limiter *ratelimit.Limiter
 }
 
 // NewServer wires the HTTP handlers.
@@ -40,25 +43,34 @@ func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *
 		authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc,
 		bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync,
 		profileSvc: profileSvc, boards: newBoardCache(),
+		limiter: ratelimit.New(rateLimitPerMinute, time.Minute),
 	}
 }
+
+// rateLimitPerMinute is how many unauthenticated attempts one IP gets in a
+// minute on register/login/reset (R1.8). Ten is the balance: a person mistyping
+// a password a few times never notices it, and a script brute-forcing accounts
+// is stopped cold. It is a per-key bucket, so each IP has its own ten.
+const rateLimitPerMinute = 10
 
 // Handler returns the root HTTP handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 
-	// R1 auth
-	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
-	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	// R1 auth. The three endpoints a stranger can reach without a token are
+	// rate-limited per IP (R1.8/D60); Google's code exchange is not, because it
+	// is not something a bot can hammer the same way.
+	mux.HandleFunc("POST /api/auth/register", s.limited("register", s.handleRegister))
+	mux.HandleFunc("POST /api/auth/login", s.limited("login", s.handleLogin))
 	mux.HandleFunc("POST /api/auth/google", s.handleGoogleLogin)
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
 	// R1.7 password recovery (no email service: ask → admin issues → change).
-	mux.HandleFunc("POST /api/auth/password-reset/request", s.handlePasswordResetRequest)
+	mux.HandleFunc("POST /api/auth/password-reset/request", s.limited("reset", s.handlePasswordResetRequest))
 	mux.HandleFunc("POST /api/me/password", s.requireAuth(s.handleChangePassword))
 	// R1.6 user administration — an existing admin grants the role in-app.
 	mux.HandleFunc("GET /api/admin/users", s.requireAdmin(s.handleListUsers))
-	mux.HandleFunc("PATCH /api/admin/users/{id}", s.requireAdmin(s.handleSetUserRole))
+	mux.HandleFunc("PATCH /api/admin/users/{id}", s.requireAdmin(s.handlePatchUser))
 	mux.HandleFunc("POST /api/admin/users/{id}/reset-password", s.requireAdmin(s.handleIssuePasswordReset))
 
 	// R2 seasons & events
@@ -545,6 +557,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, domain.ErrAccountDisabled):
+		// R1.8 — losing access is 403, not 401: the credentials were fine, the
+		// account is switched off. Recovering means an admin re-enabling it.
+		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrNotConfirmed):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrChallonge):

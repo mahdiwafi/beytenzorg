@@ -149,6 +149,35 @@ func (m *MemoryStore) ListUsers(_ context.Context) ([]domain.User, error) {
 	return out, nil
 }
 
+// CountUserActivity counts each account's rated games and registrations (R1.8).
+// A match counts for both sides when both are accounts; a guest side has no id
+// to credit (D34). Cancelled registrations still count — the account did
+// register, which is the engagement the spam shortlist is looking for.
+func (m *MemoryStore) CountUserActivity(_ context.Context) (map[string]domain.UserActivity, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := map[string]domain.UserActivity{}
+	for _, match := range m.matchesByID {
+		for _, side := range [2]string{match.A.UserID, match.B.UserID} {
+			if side == "" {
+				continue
+			}
+			a := out[side]
+			a.Games++
+			out[side] = a
+		}
+	}
+	for _, r := range m.regsByID {
+		if r.UserID == "" {
+			continue
+		}
+		a := out[r.UserID]
+		a.Registrations++
+		out[r.UserID] = a
+	}
+	return out, nil
+}
+
 func (m *MemoryStore) CountAdmins(_ context.Context) (int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

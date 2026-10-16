@@ -27,6 +27,20 @@ type User struct {
 	// and cleared once an admin issues one. There is no email service, so this
 	// is the only notification channel: the request shows up in the admin list.
 	PasswordResetRequestedAt *time.Time
+	// DisabledAt is set when an admin disables the account (R1.8/D60). A
+	// disabled account cannot sign in or register for an event, but nothing it
+	// did is removed: its registrations and match history stay exactly as they
+	// were, because deleting them would break the Challonge participant link
+	// (R6) and the leaderboard's past. Disabling is reversible.
+	DisabledAt *time.Time
+}
+
+// UserActivity is what the admin user list reports per account (R1.8/D60): the
+// two numbers that separate a real player from a spam account. An account with
+// no rated games and no registrations is the never-played shortlist.
+type UserActivity struct {
+	Games         int // rated matches the account appears on either side of
+	Registrations int // event registrations, cancelled ones included
 }
 
 // Domain-level sentinel errors. The API layer maps these to HTTP status codes.
@@ -40,4 +54,8 @@ var (
 
 	// R1.6 — user administration.
 	ErrLastAdmin = errors.New("cannot remove the last admin")
+	// R1.8 — the account was disabled by an admin: sign-in and re-registration
+	// are refused, though an already-issued token keeps working until it expires
+	// (the honest limit D60 states).
+	ErrAccountDisabled = errors.New("this account is disabled")
 )

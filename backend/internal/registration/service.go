@@ -46,6 +46,13 @@ func newProofCode() string { return id.Code(proofCodeLen) }
 // Register signs the participant up for an open event (AC-R3.1) and refuses
 // duplicates (AC-R3.2) and draft/closed events (AC-R2.3).
 func (s *Service) Register(ctx context.Context, userID, eventID string) (domain.Registration, error) {
+	// R1.8 — a disabled account cannot register, even holding a token issued
+	// before the disable: the switch has to mean something to the one caller
+	// who is already signed in (D60's honest limit is only that it cannot
+	// pre-empt a token, not that it cannot stop this).
+	if u, err := s.st.GetUserByID(ctx, userID); err == nil && u.DisabledAt != nil {
+		return domain.Registration{}, domain.ErrAccountDisabled
+	}
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
 		return domain.Registration{}, err
