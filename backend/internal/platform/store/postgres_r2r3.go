@@ -155,9 +155,9 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 
 func (p *PostgresStore) CreateRegistration(ctx context.Context, r domain.Registration) (domain.Registration, error) {
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		r.ID, r.EventID, r.UserID, string(r.Status), r.ProofCode, r.AdminNote,
+INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		r.ID, r.EventID, r.UserID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark),
 		r.ChallongeParticipantID, r.CreatedAt, r.ConfirmedAt)
 	if isUniqueViolation(err) {
 		// Either the (event,user) pair or the proof code already exists.
@@ -174,21 +174,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 
 func (p *PostgresStore) GetRegistrationByID(ctx context.Context, id string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE id = $1`, id)
 	return scanRegistration(row)
 }
 
 func (p *PostgresStore) GetRegistrationByEventUser(ctx context.Context, eventID, userID string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE event_id = $1 AND user_id = $2`, eventID, userID)
 	return scanRegistration(row)
 }
 
 func (p *PostgresStore) ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 	if err != nil {
 		return nil, err
@@ -207,9 +207,9 @@ FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 
 func (p *PostgresStore) UpdateRegistration(ctx context.Context, r domain.Registration) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, confirmed_at = $5, challonge_participant_id = $6
+UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, checkin_mark = $5, confirmed_at = $6, challonge_participant_id = $7
 WHERE id = $1`,
-		r.ID, string(r.Status), r.ProofCode, r.AdminNote, r.ConfirmedAt, r.ChallongeParticipantID)
+		r.ID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark), r.ConfirmedAt, r.ChallongeParticipantID)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,7 @@ WHERE id = $1`,
 // The code is unique (uq_reg_proof), so this can never be ambiguous.
 func (p *PostgresStore) GetRegistrationByProofCode(ctx context.Context, code string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
+SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
 FROM registrations WHERE proof_code = $1`, code)
 	return scanRegistration(row)
 }
@@ -231,7 +231,7 @@ FROM registrations WHERE proof_code = $1`, code)
 func scanRegistration(row pgx.Row) (domain.Registration, error) {
 	var r domain.Registration
 	if err := row.Scan(&r.ID, &r.EventID, &r.UserID, &r.Status, &r.ProofCode,
-		&r.AdminNote, &r.ChallongeParticipantID, &r.CreatedAt, &r.ConfirmedAt); err != nil {
+		&r.AdminNote, &r.CheckinMark, &r.ChallongeParticipantID, &r.CreatedAt, &r.ConfirmedAt); err != nil {
 		return domain.Registration{}, mapNoRows(err)
 	}
 	return r, nil

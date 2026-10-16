@@ -44,7 +44,15 @@ export type RegistrationView = {
   created_at: string;
   confirmed_at?: string;
   proof_code?: string;
+  // The name the desk QR stands for (D62): the code alone cannot tell the
+  // admin whose registration they are about to verify.
+  username?: string;
 };
+
+// The desk's verify mark (D55). Both mean paid + verified; the mark only
+// records whether the player was at the table. It upgrades in one direction
+// (R5.3) — an Arriving Late player can be marked Verified when they turn up.
+export type CheckinMark = "" | "verified" | "arriving_late";
 
 // --- bey check-in (R4/R5) ---
 // A bey slot (D49). "blade" is the Basic/Unique Blade; "main_blade" and
@@ -115,6 +123,8 @@ export type AdminRegRow = {
   confirmed_at?: string;
   bey_count: number;
   has_photo: boolean;
+  mark: CheckinMark;
+  arriving_late: boolean;
 };
 
 export type AdminQueue = { event: EventView; registrations: AdminRegRow[] };
@@ -130,6 +140,8 @@ export type AdminRegDetail = {
   created_at: string;
   confirmed_at?: string;
   proof_code: string;
+  mark: CheckinMark;
+  arriving_late: boolean;
   event: EventView;
   beys: AdminBey[];
   has_deck_photo: boolean;
@@ -437,8 +449,11 @@ export function deleteBey(token: string, registrationId: string, beyId: string) 
   });
 }
 
-export function adminQueue(token: string, eventId: string) {
-  return request<AdminQueue>(`/api/admin/events/${eventId}/registrations`, token);
+// R5.6 — the per-event queue. lateOnly filters to exactly the players still
+// marked Arriving Late (the chase list); the unfiltered queue lists them first.
+export function adminQueue(token: string, eventId: string, lateOnly = false) {
+  const q = lateOnly ? "?mark=arriving_late" : "";
+  return request<AdminQueue>(`/api/admin/events/${eventId}/registrations${q}`, token);
 }
 
 // R5.5 — resolve the proof code a participant shows at the desk (the QR encodes
@@ -454,11 +469,15 @@ export function adminRegistration(token: string, registrationId: string) {
   return request<{ registration: AdminRegDetail }>(`/api/admin/registrations/${registrationId}`, token);
 }
 
-export function adminConfirm(token: string, registrationId: string) {
-  return request<{ registration: AdminRegDetail; message: string }>(
+// R5.2/D55 — the desk press. The mark is which button the admin pressed
+// ("verified" = at the table, "arriving_late" = verified without being there);
+// both record paid + verified and add the player to the bracket (R6.1), and the
+// mark only ever upgrades, so pressing the same one again changes nothing.
+export function adminConfirm(token: string, registrationId: string, mark: CheckinMark) {
+  return request<{ registration: AdminRegDetail; mark: CheckinMark; message: string }>(
     `/api/admin/registrations/${registrationId}/confirm`,
     token,
-    { method: "POST" },
+    { method: "POST", body: JSON.stringify({ mark }) },
   );
 }
 

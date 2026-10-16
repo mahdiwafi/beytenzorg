@@ -268,7 +268,7 @@ func TestAC_R5_2_ConfirmNeedsNoDeck(t *testing.T) {
 	svc := newSvc(st)
 	ctx := context.Background()
 
-	got, err := svc.Confirm(ctx, reg.ID)
+	got, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified)
 	if err != nil {
 		t.Fatalf("confirm with no deck at all: %v", err)
 	}
@@ -279,13 +279,109 @@ func TestAC_R5_2_ConfirmNeedsNoDeck(t *testing.T) {
 	if stored.Status != domain.RegStatusConfirmed {
 		t.Fatalf("stored status = %q, want confirmed", stored.Status)
 	}
-	// A confirmed registration is no longer editable at the participant's end,
-	// and confirming again is not a second confirmation.
+	// A confirmed registration is no longer editable at the participant's end.
 	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{}); !errors.Is(err, domain.ErrBeyNotEditable) {
 		t.Fatalf("submit bey after confirm: got %v, want ErrBeyNotEditable", err)
 	}
-	if _, err := svc.Confirm(ctx, reg.ID); !errors.Is(err, domain.ErrBeyNotEditable) {
-		t.Fatalf("re-confirm: got %v, want ErrBeyNotEditable", err)
+	// Pressing the mark again is not a second confirmation either — it verifies
+	// nothing new and leaves the record alone (R5.3).
+	again, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified)
+	if err != nil {
+		t.Fatalf("re-confirm: %v", err)
+	}
+	if again.Status != domain.RegStatusConfirmed || again.CheckinMark != domain.MarkVerified {
+		t.Fatalf("re-confirm changed the record: %+v", again)
+	}
+	if again.ConfirmedAt == nil || !again.ConfirmedAt.Equal(*got.ConfirmedAt) {
+		t.Fatalf("re-confirm re-stamped confirmed_at: %v → %v", got.ConfirmedAt, again.ConfirmedAt)
+	}
+}
+
+// AC-R5.3/AC-R5.6 (D55): the mark moves in the upgrade direction only. A player
+// the desk verified as Arriving Late is flipped to Verified when they turn up —
+// the status does not change — and a later Arriving Late press cannot undo it.
+func TestAC_R5_6_MarkOnlyUpgrades(t *testing.T) {
+	st, _, reg := seedCheckin(t)
+	svc := newSvc(st)
+	ctx := context.Background()
+
+	got, err := svc.Confirm(ctx, reg.ID, domain.MarkArrivingLate)
+	if err != nil {
+		t.Fatalf("confirm arriving late: %v", err)
+	}
+	if got.CheckinMark != domain.MarkArrivingLate || got.Status != domain.RegStatusConfirmed {
+		t.Fatalf("arriving-late confirm = %+v", got)
+	}
+	// The player turns up: the same registration comes back and is marked Verified.
+	up, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified)
+	if err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if up.CheckinMark != domain.MarkVerified || up.Status != domain.RegStatusConfirmed {
+		t.Fatalf("upgrade = %+v", up)
+	}
+	// Already in the bracket by then (the desk action adds — R6.1): an upgrade
+	// must not touch the status or mint a second participant.
+	inBracket := up
+	inBracket.Status = domain.RegStatusAddedToBracket
+	inBracket.ChallongeParticipantID = "501"
+	if err := st.UpdateRegistration(ctx, inBracket); err != nil {
+		t.Fatalf("mark in bracket: %v", err)
+	}
+	if _, err := svc.Confirm(ctx, reg.ID, domain.MarkArrivingLate); err != nil {
+		t.Fatalf("late press on a verified player: %v", err)
+	}
+	stored, _ := st.GetRegistrationByID(ctx, reg.ID)
+	if stored.CheckinMark != domain.MarkVerified {
+		t.Fatalf("mark downgraded to %q, want it to stay verified", stored.CheckinMark)
+	}
+	if stored.Status != domain.RegStatusAddedToBracket || stored.ChallongeParticipantID != "501" {
+		t.Fatalf("upgrade disturbed the bracket link: %+v", stored)
+	}
+}
+
+// AC-R5.6: the queue flags Arriving Late players, lists them first, and can be
+// filtered to exactly them — the short list of people to chase.
+func TestAC_R5_6_QueueFlagsAndFiltersLate(t *testing.T) {
+	st, _, reg := seedCheckin(t)
+	svc := newSvc(st)
+	ctx := context.Background()
+
+	// A second registration on the same event, verified at the table.
+	u := domain.User{ID: "user-2", Email: "two@example.com", Username: "blader_two", Role: domain.RoleParticipant}
+	if err := st.CreateUser(ctx, u); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	second, err := st.CreateRegistration(ctx, domain.Registration{
+		ID: "reg-2", EventID: reg.EventID, UserID: u.ID, Status: domain.RegStatusRegistered,
+		ProofCode: "SECOND01", CreatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("create registration: %v", err)
+	}
+	if _, err := svc.Confirm(ctx, reg.ID, domain.MarkArrivingLate); err != nil {
+		t.Fatalf("confirm late: %v", err)
+	}
+	if _, err := svc.Confirm(ctx, second.ID, domain.MarkVerified); err != nil {
+		t.Fatalf("confirm verified: %v", err)
+	}
+
+	all, _, err := svc.EventQueue(ctx, reg.EventID, false)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("queue = %d rows, want 2", len(all))
+	}
+	if !all[0].Registration.CheckinMark.ArrivingLate() {
+		t.Fatalf("the late player should come first: %+v", all[0].Registration)
+	}
+	late, _, err := svc.EventQueue(ctx, reg.EventID, true)
+	if err != nil {
+		t.Fatalf("filtered queue: %v", err)
+	}
+	if len(late) != 1 || late[0].Registration.ID != reg.ID {
+		t.Fatalf("lateOnly queue = %+v, want just the arriving-late player", late)
 	}
 }
 
@@ -305,7 +401,7 @@ func TestAC_R5_3_RetakeAttachesNote(t *testing.T) {
 
 	// Retake only makes sense while submitted (e.g. after a confirm it fails).
 	uploadDeck(t, svc, reg.ID)
-	confirm, err := svc.Confirm(context.Background(), reg.ID)
+	confirm, err := svc.Confirm(context.Background(), reg.ID, domain.MarkVerified)
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -323,7 +419,7 @@ func TestAC_R5_4_ConfirmSendsWhatsAppRecord(t *testing.T) {
 	submitOne(t, svc, reg.ID)
 	uploadDeck(t, svc, reg.ID)
 
-	got, err := svc.Confirm(context.Background(), reg.ID)
+	got, err := svc.Confirm(context.Background(), reg.ID, domain.MarkVerified)
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -348,7 +444,7 @@ func TestAC_R5_4_ConfirmSendsWhatsAppRecord(t *testing.T) {
 	svc2 := newSvc(st2, WithSender(failSender{}), WithLogf(func(string, ...any) {}))
 	submitOne(t, svc2, reg2.ID)
 	uploadDeck(t, svc2, reg2.ID)
-	if _, err := svc2.Confirm(context.Background(), reg2.ID); err != nil {
+	if _, err := svc2.Confirm(context.Background(), reg2.ID, domain.MarkVerified); err != nil {
 		t.Fatalf("confirm with failing sender should not error, got %v", err)
 	}
 	check, _ := st2.GetRegistrationByID(context.Background(), reg2.ID)
@@ -378,7 +474,7 @@ func TestAdminBeyAndDeckPhoto(t *testing.T) {
 	}
 	// The deck photo is optional, so the admin's own bey is enough to confirm
 	// once the player is at the desk (D58).
-	if _, err := svc.Confirm(context.Background(), reg.ID); err != nil {
+	if _, err := svc.Confirm(context.Background(), reg.ID, domain.MarkVerified); err != nil {
 		t.Fatalf("confirm after admin bey: %v", err)
 	}
 	// An admin may still capture the photo of a deck the participant never
@@ -386,7 +482,7 @@ func TestAdminBeyAndDeckPhoto(t *testing.T) {
 	st2, _, reg2 := seedCheckin(t)
 	svc2 := newSvc(st2)
 	adminDeck(t, svc2, reg2.ID)
-	if _, err := svc2.Confirm(context.Background(), reg2.ID); err != nil {
+	if _, err := svc2.Confirm(context.Background(), reg2.ID, domain.MarkVerified); err != nil {
 		t.Fatalf("confirm after admin deck photo alone: %v", err)
 	}
 }

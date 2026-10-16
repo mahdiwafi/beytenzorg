@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,60 @@ const (
 	RegStatusCancelled      RegistrationStatus = "cancelled"
 )
 
+// CheckinMark is the desk's verify mark (D55). Both marks mean *paid and
+// verified* and both put the player in the bracket — the difference is only
+// whether the player was at the table when it happened, which is why this is a
+// field on the registration and not a status. It moves in one direction only:
+// a player marked Arriving Late can be upgraded to Verified at the desk, never
+// the other way round (R5.3).
+type CheckinMark string
+
+const (
+	MarkVerified     CheckinMark = "verified"
+	MarkArrivingLate CheckinMark = "arriving_late"
+)
+
+// ParseCheckinMark reads a mark off the wire (the desk buttons' request body).
+// The empty string is Verified: the desk's default action is the player in
+// front of the admin, and it keeps older callers working.
+func ParseCheckinMark(s string) (CheckinMark, error) {
+	switch strings.TrimSpace(s) {
+	case "", string(MarkVerified):
+		return MarkVerified, nil
+	case string(MarkArrivingLate):
+		return MarkArrivingLate, nil
+	}
+	return "", ErrInvalidInput
+}
+
+// rank orders the marks for the upgrade rule. Verified outranks Arriving Late,
+// so a press only ever moves the stored mark upward (or leaves it alone).
+func (m CheckinMark) rank() int {
+	if m == MarkVerified {
+		return 2
+	}
+	if m == MarkArrivingLate {
+		return 1
+	}
+	return 0
+}
+
+// Upgrade returns the mark to store when `pressed` is applied to the mark a
+// registration already carries. A press can only move it upward (R5.3):
+// re-pressing the mark a player already has changes nothing, and a late press
+// on an already-verified player is ignored rather than downgrading them — which
+// also makes a retried desk action safe to replay.
+func (m CheckinMark) Upgrade(pressed CheckinMark) CheckinMark {
+	if pressed.rank() > m.rank() {
+		return pressed
+	}
+	return m
+}
+
+// ArrivingLate reports whether the player is still flagged as not-yet-arrived
+// (D55) — the queue shows them first and can filter to exactly them.
+func (m CheckinMark) ArrivingLate() bool { return m == MarkArrivingLate }
+
 // Registration is a participant's sign-up for one event. The proof code is
 // generated at registration time and surfaced to the participant from then on
 // (SPEC R3.2, D58): the deck is optional, so it cannot be what gates the desk QR.
@@ -27,7 +82,8 @@ type Registration struct {
 	Status                 RegistrationStatus
 	ProofCode              string
 	AdminNote              string
-	ChallongeParticipantID string // Challonge participant id once added to the bracket (R6)
+	CheckinMark            CheckinMark // Verified / Arriving Late at the desk (D55); empty before the desk
+	ChallongeParticipantID string      // Challonge participant id once added to the bracket (R6)
 	CreatedAt              time.Time
 	ConfirmedAt            *time.Time
 }

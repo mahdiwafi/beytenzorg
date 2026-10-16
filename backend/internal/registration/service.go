@@ -28,11 +28,14 @@ func NewService(st store.Store) *Service {
 }
 
 // View is a registration joined with its event, plus whether the proof code is
-// visible to the participant yet (SPEC R3.2: from registration onward — D58).
+// visible to the participant yet (SPEC R3.2: from registration onward — D58)
+// and the owner's username, which the desk QR is labelled with (D62): a code
+// with no name on it cannot answer "is this the right player?".
 type View struct {
 	Registration domain.Registration
 	Event        domain.Event
 	ShowProof    bool
+	Username     string
 }
 
 // proofChars omits visually ambiguous characters.
@@ -115,24 +118,46 @@ func (s *Service) OwnRegistration(ctx context.Context, userID, regID string) (Vi
 	if r.UserID != userID {
 		return View{}, domain.ErrNotFound
 	}
-	return s.view(ctx, r)
+	return s.view(ctx, r, "")
 }
 
-// ListOwn returns all registrations belonging to the participant.
+// ListOwn returns all registrations belonging to the participant. They all
+// belong to one account, so the username the desk card is labelled with (D62)
+// is read once rather than per row.
 func (s *Service) ListOwn(ctx context.Context, userID string) ([]View, error) {
 	regs, err := s.st.ListRegistrationsByUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
+	name := ""
+	if u, err := s.st.GetUserByID(ctx, userID); err == nil {
+		name = u.Username
+	}
 	out := make([]View, 0, len(regs))
 	for _, r := range regs {
-		v, err := s.view(ctx, r)
+		v, err := s.view(ctx, r, name)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// view builds the participant-facing view of one registration. name is the
+// owner's username when the caller already has it (ListOwn reads it once);
+// empty means look it up.
+func (s *Service) view(ctx context.Context, r domain.Registration, name string) (View, error) {
+	ev, err := s.st.GetEvent(ctx, r.EventID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return View{}, err
+	}
+	if name == "" {
+		if u, err := s.st.GetUserByID(ctx, r.UserID); err == nil {
+			name = u.Username
+		}
+	}
+	return View{Registration: r, Event: ev, ShowProof: showProof(r.Status), Username: name}, nil
 }
 
 // showProof reports whether the participant may see their desk QR. The deck can
@@ -143,12 +168,4 @@ func (s *Service) ListOwn(ctx context.Context, userID string) ([]View, error) {
 // nothing to show.
 func showProof(s domain.RegistrationStatus) bool {
 	return s != domain.RegStatusCancelled
-}
-
-func (s *Service) view(ctx context.Context, r domain.Registration) (View, error) {
-	ev, err := s.st.GetEvent(ctx, r.EventID)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		return View{}, err
-	}
-	return View{Registration: r, Event: ev, ShowProof: showProof(r.Status)}, nil
 }

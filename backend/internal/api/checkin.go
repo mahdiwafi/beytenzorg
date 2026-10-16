@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -138,7 +140,19 @@ func (s *Server) handleDeckPhoto(w http.ResponseWriter, r *http.Request) {
 // --- admin queue & actions (R5) ---
 
 func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
-	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"))
+	// R5.6 — `?mark=arriving_late` is the chase list: exactly the players the
+	// desk verified without them being there. With no filter the same players
+	// are listed first, so the short list is also the top of the full one.
+	lateOnly := false
+	switch mark := strings.TrimSpace(r.URL.Query().Get("mark")); mark {
+	case "":
+	case string(domain.MarkArrivingLate):
+		lateOnly = true
+	default:
+		writeError(w, http.StatusBadRequest, `mark filter must be "arriving_late"`)
+		return
+	}
+	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"), lateOnly)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -150,7 +164,8 @@ func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
 			"username": it.Username, "email": it.UserEmail,
 			"status": it.Registration.Status, "admin_note": it.Registration.AdminNote,
 			"created_at": it.Registration.CreatedAt, "bey_count": it.BeyCount,
-			"has_photo": it.HasPhoto,
+			"has_photo": it.HasPhoto, "mark": it.Registration.CheckinMark,
+			"arriving_late": it.Registration.CheckinMark.ArrivingLate(),
 		}
 		if it.Registration.ConfirmedAt != nil {
 			m["confirmed_at"] = it.Registration.ConfirmedAt
@@ -182,20 +197,92 @@ func (s *Server) handleRegistrationByProof(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d)})
 }
 
+// handleConfirm is the desk action (R5.2, D55): one press records paid +
+// verified with its mark, and puts the player in the event's bracket (R6.1).
+// The two halves fail independently, and neither undoes the other:
+//   - no bracket linked yet -> the player is verified and confirmed, and the
+//     event-card sync adds them once a bracket is linked (AC-R6.2);
+//   - Challonge erroring -> 502 with a message that says the player *is*
+//     verified, and the registration stays confirmed and retryable (AC-R6.3).
 func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.checkSvc.Confirm(r.Context(), r.PathValue("id")); err != nil {
+	mark, ok := readCheckinMark(w, r)
+	if !ok {
+		return
+	}
+	regID := r.PathValue("id")
+	reg, err := s.checkSvc.Confirm(r.Context(), regID, mark)
+	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	d, err := s.checkSvc.AdminDetail(r.Context(), r.PathValue("id"))
+	label := "Verified"
+	if reg.CheckinMark.ArrivingLate() {
+		label = "Arriving late"
+	}
+	brErr := s.addToBracketAtDesk(r.Context(), regID)
+	if brErr != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf(
+			"%s ✓ — payment marked paid, but the Challonge add failed (%v). The player is confirmed; run the event sync to retry.",
+			label, brErr))
+		return
+	}
+	d, err := s.checkSvc.AdminDetail(r.Context(), regID)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"registration": adminRegistrationView(d),
-		"message":      "confirmed — payment marked paid and deck verified",
+		"mark":         reg.CheckinMark,
+		"message":      confirmMessage(label, reg),
 	})
+}
+
+// confirmMessage explains what the desk press did to the bracket as well as to
+// the registration — the two are separate steps in the store, and the admin
+// should not have to guess which one happened (AC-R5.1/AC-R6.2).
+func confirmMessage(label string, reg domain.Registration) string {
+	switch {
+	case reg.Status == domain.RegStatusAddedToBracket:
+		return label + " ✓ — payment marked paid and the player is in the Challonge bracket."
+	case reg.ChallongeParticipantID != "":
+		return label + " ✓ — payment marked paid (already in the bracket)."
+	default:
+		return label + " ✓ — payment marked paid. No bracket is linked to this event yet, so the player will be added on the next sync."
+	}
+}
+
+// addToBracketAtDesk runs the R6.1 bracket add that follows a desk press. The
+// three expected outcomes (added, already in, no link) are all successes of the
+// verification; only a Challonge failure is returned, so the caller can report
+// it without touching the verification that already happened (AC-R6.2/6.3).
+func (s *Server) addToBracketAtDesk(ctx context.Context, regID string) error {
+	_, err := s.bracketSvc.AddToBracket(ctx, regID)
+	switch {
+	case err == nil, errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrNoBracket):
+		return nil
+	default:
+		return err
+	}
+}
+
+// readCheckinMark reads the desk button's mark from the request body. The body
+// is optional — absent (or an empty field) is Verified, the desk's default
+// press — so a caller that predates the two buttons still verifies.
+func readCheckinMark(w http.ResponseWriter, r *http.Request) (domain.CheckinMark, bool) {
+	var in struct {
+		Mark string `json:"mark"`
+	}
+	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return "", false
+	}
+	mark, err := domain.ParseCheckinMark(in.Mark)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, `mark must be "verified" or "arriving_late"`)
+		return "", false
+	}
+	return mark, true
 }
 
 func (s *Server) handleRetake(w http.ResponseWriter, r *http.Request) {
@@ -380,6 +467,8 @@ func adminRegistrationView(d checkin.AdminDetailView) map[string]any {
 		"username":       d.Username,
 		"email":          d.UserEmail,
 		"status":         d.Registration.Status,
+		"mark":           d.Registration.CheckinMark,
+		"arriving_late":  d.Registration.CheckinMark.ArrivingLate(),
 		"admin_note":     d.Registration.AdminNote,
 		"created_at":     d.Registration.CreatedAt,
 		"event":          eventView(d.Event),

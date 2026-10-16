@@ -97,7 +97,7 @@ func TestDeckSize3G_CapsSubmissionsButConfirmNeedsNoDeck(t *testing.T) {
 
 	// 2 of 3 beys is not a full deck, no photo has been uploaded, and the desk
 	// verifies the player anyway (D58/AC-R5.2).
-	confirmed, err := svc.Confirm(ctx, reg.ID)
+	confirmed, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified)
 	if err != nil {
 		t.Fatalf("confirm with 2/3 beys and no photo: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestDeckSize1G_DefaultSingleBeyBehaviour(t *testing.T) {
 		t.Fatalf("2nd bey err = %v, want ErrDeckFull", err)
 	}
 	uploadDeck(t, svc, reg.ID)
-	if _, err := svc.Confirm(ctx, reg.ID); err != nil {
+	if _, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified); err != nil {
 		t.Fatalf("confirm single-bey deck: %v", err)
 	}
 }
@@ -168,7 +168,7 @@ func TestDeckSize3G_AdminFillsDeck(t *testing.T) {
 		t.Fatalf("overflow bey err = %v, want ErrDeckFull", err)
 	}
 	adminDeck(t, svc, reg.ID)
-	if _, err := svc.Confirm(ctx, reg.ID); err != nil {
+	if _, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified); err != nil {
 		t.Fatalf("confirm full deck: %v", err)
 	}
 }

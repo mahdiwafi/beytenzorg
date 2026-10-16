@@ -401,6 +401,9 @@ func registrationView(v registration.View) map[string]any {
 	}
 	if v.ShowProof {
 		m["proof_code"] = v.Registration.ProofCode
+		// The desk QR is labelled with the name it stands for (D62): the code
+		// alone cannot tell the admin whose registration they are scanning.
+		m["username"] = v.Username
 	}
 	return m
 }

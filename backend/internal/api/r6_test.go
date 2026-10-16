@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,7 +69,9 @@ func newR6App(t *testing.T, fake *fakeR6API) (http.Handler, *store.MemoryStore, 
 
 // seedR6Flow creates an open event (with an optional Challonge link), registers
 // a participant, declares one bey (1G) and uploads the deck photo, then the
-// admin confirms. Returns admin token, player token, event id, registration id.
+// admin verifies them at the desk (R5.2 — the same press that adds to the
+// bracket when the event has a link). Returns admin token, player token, event
+// id, registration id.
 func seedR6Flow(t *testing.T, h http.Handler, st *store.MemoryStore, link string) (admin, player, evID, regID string) {
 	t.Helper()
 	seedAPICatalog(t, st)
@@ -105,9 +108,23 @@ func seedR6Flow(t *testing.T, h http.Handler, st *store.MemoryStore, link string
 	return admin, player, evID, regID
 }
 
-// AC-R6.1 (HTTP): a confirmed registration on an event with an existing Stage 1
-// link is added by email + username; participant id stored; status becomes
-// added_to_bracket.
+// linkBracket sets the event's Challonge link the way the admin would after the
+// fact — the desk already verified people, and the event-card sync (or the
+// manual add) is what fills the bracket now that it exists.
+func linkBracket(t *testing.T, st *store.MemoryStore, evID, link string) {
+	t.Helper()
+	ev, err := st.GetEvent(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	ev.ChallongeURL = &link
+	if err := st.UpdateEvent(context.Background(), ev); err != nil {
+		t.Fatalf("link bracket: %v", err)
+	}
+}
+
+// AC-R6.1 (HTTP): a verified registration on an event with a bracket link is
+// added by app username; participant id stored; status becomes added_to_bracket.
 func TestAC_R6_1_AddToBracket_ExistingLinkHTTP(t *testing.T) {
 	const link = "https://challonge.com/blaze-cup-s1"
 	fake := &fakeR6API{
@@ -115,7 +132,9 @@ func TestAC_R6_1_AddToBracket_ExistingLinkHTTP(t *testing.T) {
 		addID:       501,
 	}
 	h, st, _ := newR6App(t, fake)
-	admin, player, _, regID := seedR6Flow(t, h, st, link)
+	// Verified with no bracket linked yet: the desk still verifies (AC-R6.2).
+	admin, player, evID, regID := seedR6Flow(t, h, st, "")
+	linkBracket(t, st, evID, link)
 
 	// Non-admin cannot add (R6 is an admin action).
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", player)
@@ -180,39 +199,49 @@ func TestAC_R6_2_NoLinkIs409HTTP(t *testing.T) {
 	}
 }
 
-// AC-R6.3 (HTTP): Challonge failures return a clear 502 and the registration
-// stays confirmed (retryable); a retry succeeds.
+// AC-R6.3 (HTTP): a Challonge failure during a desk press returns a clear 502
+// that says the player *is* verified, the registration stays confirmed with its
+// mark intact (retryable), and pressing it again once Challonge is back adds
+// the player (AC-R6.3/R5.2).
 func TestAC_R6_3_ChallongeDownHTTP(t *testing.T) {
 	const link = "https://challonge.com/blaze-cup-s1"
 	fake := &fakeR6API{resolveErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
 	h, st, _ := newR6App(t, fake)
-	admin, _, _, regID := seedR6Flow(t, h, st, link)
+	admin, _, evID, regID := seedR6Flow(t, h, st, "")
+	linkBracket(t, st, evID, link)
 
-	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	// The desk press is the retryable step: verification lands, the bracket add
+	// inside that press is what fails.
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"verified"}`, admin)
 	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("add when Challonge down: got %d, want 502; body=%v", rec.Code, body)
+		t.Fatalf("desk press when Challonge down: got %d, want 502; body=%v", rec.Code, body)
 	}
-	if errMsg, _ := body["error"].(string); errMsg == "" {
-		t.Fatal("expected a clear error message")
+	errMsg, _ := body["error"].(string)
+	if !strings.Contains(errMsg, "Verified") || !strings.Contains(errMsg, "event sync") {
+		t.Fatalf("error should say the player is verified and how to retry: %q", errMsg)
 	}
 	reg, err := st.GetRegistrationByID(context.Background(), regID)
 	if err != nil {
 		t.Fatalf("get registration: %v", err)
 	}
-	if reg.Status != domain.RegStatusConfirmed {
-		t.Fatalf("status after failed add = %s, want confirmed (retryable)", reg.Status)
+	if reg.Status != domain.RegStatusConfirmed || reg.CheckinMark != domain.MarkVerified {
+		t.Fatalf("verification was lost: %+v", reg)
 	}
 
-	// Retry once Challonge is reachable again.
+	// Retry once Challonge is reachable again — same press, now it completes.
 	fake.resolveErr = nil
 	fake.resolveTour = bracket.Tournament{ID: "123", URL: link}
 	fake.addID = 777
-	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"verified"}`, admin)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("retry add: got %d; body=%v", rec.Code, body)
+		t.Fatalf("retry desk press: got %d; body=%v", rec.Code, body)
 	}
-	if body["registration"].(map[string]any)["status"] != string(domain.RegStatusAddedToBracket) {
-		t.Fatalf("status after retry = %v", body["registration"])
+	stored, _ := st.GetRegistrationByID(context.Background(), regID)
+	if stored.Status != domain.RegStatusAddedToBracket || stored.ChallongeParticipantID != "777" {
+		t.Fatalf("retry did not add the player: %+v", stored)
+	}
+	if ev, _ := st.GetEvent(context.Background(), evID); ev.ChallongeTournamentID != "123" {
+		t.Fatalf("resolved bracket id not stored: %+v", ev)
 	}
 }
 
@@ -247,7 +276,10 @@ func TestEventSync_ResolvesLinkAndAddsConfirmedHTTP(t *testing.T) {
 	const link = "https://challonge.com/blaze-cup-s1"
 	fake := &fakeR6API{resolveTour: bracket.Tournament{ID: "99", URL: link}, addID: 601}
 	h, st, _ := newR6App(t, fake)
-	admin, player, evID, regID := seedR6Flow(t, h, st, link)
+	// The desk verified them before the bracket existed (D56 linker's rule):
+	// verification is done, the bracket is filled by the sync.
+	admin, player, evID, regID := seedR6Flow(t, h, st, "")
+	linkBracket(t, st, evID, link)
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", player)
 	if rec.Code != http.StatusForbidden {
@@ -280,7 +312,8 @@ func TestEventSync_ChallongeDownHTTP(t *testing.T) {
 	const link = "https://challonge.com/blaze-cup-s1"
 	fake := &fakeR6API{resolveErr: fmt.Errorf("Challonge 503: %w", domain.ErrChallonge)}
 	h, st, _ := newR6App(t, fake)
-	admin, _, evID, regID := seedR6Flow(t, h, st, link)
+	admin, _, evID, regID := seedR6Flow(t, h, st, "")
+	linkBracket(t, st, evID, link)
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+evID+"/sync-to-bracket", "", admin)
 	if rec.Code != http.StatusBadGateway {

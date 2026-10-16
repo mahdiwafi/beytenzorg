@@ -22,6 +22,7 @@ import {
   BeyParts,
   BeyView,
   CatalogPart,
+  CheckinMark,
   deleteBey,
   gFormat,
   listCatalog,
@@ -298,6 +299,10 @@ export function ParticipantBeyCard({
               Encoded as a link so the phone's own camera app reads it: no
               scanner, no permission prompt. */}
           <div className="kicker">Your desk QR</div>
+          {/* The QR is labelled with the name it stands for (D62): the desk
+              check is "is this the right player?", and a code alone can't answer
+              that — the admin sees the username above the code they scan. */}
+          {reg.username && <div className="proof-name">{reg.username}</div>}
           <div className="proof-code">{reg.proof_code}</div>
           {origin && (
             <div className="qr-wrap">
@@ -752,10 +757,12 @@ export function AdminReview({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
+  // R5.6 — the chase list: only the players still marked Arriving Late.
+  const [lateOnly, setLateOnly] = useState(false);
 
   async function refreshQueue() {
     try {
-      const q = await adminQueue(token, eventId);
+      const q = await adminQueue(token, eventId, lateOnly);
       setQueue(q);
       setNotice("");
       setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
@@ -784,16 +791,21 @@ export function AdminReview({
     await refreshQueue();
   }
 
-  async function confirm() {
+  // R5.2/D55 — the desk press. Both marks record paid + verified and put the
+  // player in the bracket; only the mark differs, and it only upgrades (R5.3).
+  async function confirm(mark: CheckinMark) {
     if (!selectedId) return;
     setBusy(true);
     setNotice("");
     try {
-      await adminConfirm(token, selectedId);
-      setNotice("Confirmed ✓ — payment marked paid and the player verified at the desk.");
+      const res = await adminConfirm(token, selectedId, mark);
+      setNotice(res.message);
       await refreshDetailAndQueue();
     } catch (ex) {
+      // A 502 here means the player *is* verified but the Challonge add failed
+      // (AC-R6.3): the message says so, and the event-card sync retries it.
       setNotice(ex instanceof Error ? ex.message : "Confirm failed");
+      await refreshDetailAndQueue().catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -835,14 +847,15 @@ export function AdminReview({
 
   useEffect(() => {
     let alive = true;
-    adminQueue(token, eventId)
+    adminQueue(token, eventId, lateOnly)
       .then((q) => {
         if (!alive) return;
         setQueue(q);
         setNotice("");
         // A scanned QR (R5.5) says exactly who the admin is standing in front
         // of, so open that registration instead of making them hunt the queue.
-        const focus = q.registrations.some((r) => r.id === initialRegistrationId)
+        // (Skipped while filtered — the scan target may not be in the list.)
+        const focus = !lateOnly && q.registrations.some((r) => r.id === initialRegistrationId)
           ? initialRegistrationId!
           : null;
         if (focus) {
@@ -863,11 +876,12 @@ export function AdminReview({
     return () => {
       alive = false;
     };
-  }, [eventId, token, initialRegistrationId, initialDetail]);
+  }, [eventId, token, lateOnly, initialRegistrationId, initialDetail]);
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
   const deck = Math.max(1, ev?.deck_size ?? 1);
+  const lateCount = rows.filter((r) => r.arriving_late).length;
 
   return (
     <section className="panel panel--cream rise" style={{ marginTop: 14 }}>
@@ -880,9 +894,24 @@ export function AdminReview({
           {closeLabel}
         </button>
       </div>
-      <button className="btn btn--ghost btn--sm" style={{ marginTop: 8 }} onClick={refreshQueue}>Refresh queue</button>
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn btn--ghost btn--sm" onClick={refreshQueue}>Refresh queue</button>
+        {/* R5.6 — the chase list. The unfiltered queue already lists these
+            players first, so this is "and only these" when the admin is working
+            through them. */}
+        <button
+          className={`btn btn--sm ${lateOnly ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setLateOnly((v) => !v)}
+        >
+          🕒 {lateOnly ? "Showing arriving late" : `Arriving late${lateCount ? ` (${lateCount})` : ""}`}
+        </button>
+      </div>
       {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
-      {queue && rows.length === 0 && <p className="muted" style={{ marginTop: 10 }}>No registrations yet.</p>}
+      {queue && rows.length === 0 && (
+        <p className="muted" style={{ marginTop: 10 }}>
+          {lateOnly ? "Everyone who was marked Arriving Late has arrived." : "No registrations yet."}
+        </p>
+      )}
 
       <div className="review-grid">
         <div>
@@ -897,6 +926,8 @@ export function AdminReview({
                 <div style={{ fontWeight: 700 }}>{r.username}</div>
                 <div className="muted">{r.email}</div>
               </div>
+              {/* Who has not turned up yet, at a glance (D55). */}
+              {r.arriving_late && <span className="chip chip--warn">Late</span>}
               <StatusPill status={r.status} />
               <span className="muted" style={{ whiteSpace: "nowrap" }}>
                 {r.has_photo ? `📷 ${r.bey_count}/${deck}` : `no photo · ${r.bey_count}/${deck}`}
@@ -916,6 +947,9 @@ export function AdminReview({
             </div>
             <p className="muted">
               Proof code: <strong className="tnum" style={{ letterSpacing: 1 }}>{detail.proof_code}</strong>
+              {/* The mark the desk left (D55) — who still has not turned up. */}
+              {detail.mark === "verified" && <span className="chip chip--lime" style={{ marginLeft: 8 }}>Verified at desk</span>}
+              {detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>Arriving late</span>}
             </p>
             <p className="muted">
               Format: <strong>{gFormat(deck)}</strong> · {detail.beys.length}/{deck} beys declared · deck photo{" "}
@@ -981,21 +1015,45 @@ export function AdminReview({
                   <button className="btn btn--ghost" onClick={retake} disabled={busy}>
                     Request retake
                   </button>
-                  {/* The desk verifies whoever is standing in front of it: the
-                      deck is optional (D58), so a missing bey or a missing photo
-                      never blocks the button. */}
-                  <button className="btn btn--primary" onClick={confirm} disabled={busy}>
-                    ✓ Confirm — paid &amp; verified
+                </div>
+                {/* The desk verifies whoever is standing in front of it: the
+                    deck is optional (D58), so a missing bey or a missing photo
+                    never blocks either button. Both are the same verification
+                    (paid + verified + in the bracket); the second says the
+                    player is not physically here yet (D55). */}
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="btn btn--primary" onClick={() => confirm("verified")} disabled={busy}>
+                    {busy ? "Working…" : "✓ Verified — at the table"}
+                  </button>
+                  <button className="btn btn--ghost" onClick={() => confirm("arriving_late")} disabled={busy}>
+                    🕒 Arriving late
                   </button>
                 </div>
               </>
             )}
+            {/* R5.3 — the late list empties one player at a time: a player
+                verified as Arriving Late who turns up is re-scanned and marked
+                Verified, with no second Challonge participant created. */}
+            {!editable(detail.status) && detail.arriving_late && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="btn btn--primary" onClick={() => confirm("verified")} disabled={busy}>
+                  {busy ? "Working…" : "✓ They arrived — mark Verified"}
+                </button>
+              </div>
+            )}
             {detail.status === "confirmed" && (
               <div className="bracket-box">
-                <p className="alert alert--ok" style={{ margin: 0 }}>Confirmed ✓ — payment marked paid and deck verified.</p>
-                <button className="btn btn--primary" onClick={addToBracket} disabled={busy}>
-                  {busy ? "Working…" : "＋ Add to Challonge bracket"}
-                </button>
+                <p className="alert alert--ok" style={{ margin: 0 }}>
+                  {detail.mark === "arriving_late" ? "Arriving late ✓" : "Verified ✓"} — payment marked paid.
+                  {detail.event.challonge_url
+                    ? " Not in the bracket yet."
+                    : " No bracket is linked to this event yet."}
+                </p>
+                {detail.event.challonge_url && (
+                  <button className="btn btn--primary" onClick={addToBracket} disabled={busy}>
+                    {busy ? "Working…" : "＋ Add to Challonge bracket"}
+                  </button>
+                )}
                 {detail.event.challonge_url ? (
                   <p className="muted">
                     <a className="link" href={detail.event.challonge_url} target="_blank" rel="noreferrer">
@@ -1003,13 +1061,13 @@ export function AdminReview({
                     </a>
                   </p>
                 ) : (
-                  <p className="muted">No bracket linked yet — build it in the club&apos;s Challonge community and set its URL on this event, then adding players fills it.</p>
+                  <p className="muted">Build it in the club&apos;s Challonge community and set its URL on this event — the event-card sync then adds everyone verified.</p>
                 )}
               </div>
             )}
             {detail.status === "added_to_bracket" && (
               <div className="bracket-box">
-                <p className="alert alert--ok" style={{ margin: 0 }}>✓ In the Challonge bracket (groups → double elim).</p>
+                <p className="alert alert--ok" style={{ margin: 0 }}>✓ In the Challonge bracket.</p>
                 {detail.event.challonge_url && (
                   <p className="muted">
                     <a className="link" href={detail.event.challonge_url} target="_blank" rel="noreferrer">

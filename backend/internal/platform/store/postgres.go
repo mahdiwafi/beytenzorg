@@ -96,12 +96,15 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    status                  TEXT NOT NULL,
 		    proof_code              TEXT NOT NULL,
 		    admin_note              TEXT NOT NULL DEFAULT '',
+		    checkin_mark            TEXT NOT NULL DEFAULT '',
 		    challonge_participant_id TEXT NOT NULL DEFAULT '',
 		    created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
 		    confirmed_at            TIMESTAMPTZ,
 		    CONSTRAINT uq_reg_event_user UNIQUE (event_id, user_id),
 		    CONSTRAINT uq_reg_proof    UNIQUE (proof_code)
 		);`,
+		// D55 stores the desk's verify mark (verified / arriving_late) here.
+		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS checkin_mark TEXT NOT NULL DEFAULT '';`,
 		// R6 stores the Challonge participant id on the registration.
 		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS challonge_participant_id TEXT NOT NULL DEFAULT '';`,
 		`CREATE TABLE IF NOT EXISTS parts (

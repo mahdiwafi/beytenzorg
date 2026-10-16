@@ -291,6 +291,94 @@ func TestAC_R5_2_ConfirmEmptyRegistrationHTTP(t *testing.T) {
 	}
 }
 
+// AC-R5.6 / D55 (HTTP): the desk press carries a mark. Both marks mean paid +
+// verified and both need no deck (D58), "arriving_late" is the lesser one, the
+// queue can be filtered to it (and lists it first when it is not), and a later
+// "verified" press upgrades it — the same mark is a no-op and nothing ever
+// downgrades (mark-only upgrades, AC-R5.6).
+func TestAC_R5_6_DeskMarksHTTP(t *testing.T) {
+	h, _, admin, player, evID, regID := setupFlow(t, true)
+	late, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm",
+		`{"mark":"arriving_late"}`, admin)
+	if late.Code != http.StatusOK {
+		t.Fatalf("late confirm: got %d; body=%v", late.Code, body)
+	}
+	if body["mark"] != string(domain.MarkArrivingLate) {
+		t.Fatalf("mark = %v, want arriving_late", body["mark"])
+	}
+	d := body["registration"].(map[string]any)
+	if d["status"] != string(domain.RegStatusConfirmed) || d["arriving_late"] != true {
+		t.Fatalf("late reg = %v", d)
+	}
+
+	// A bad mark is refused before anything is written.
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm",
+		`{"mark":"maybe"}`, admin); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad mark: got %d, want 400", rec.Code)
+	}
+
+	// A second player verified at the table, plus the mark on their own view:
+	// every QR carries the name it stands for (D62).
+	other := registerToken(t, h, "other@example.com", "blader_two")
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+evID+"/register", "", other)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("second register: got %d; body=%v", rec.Code, regBody)
+	}
+	reg2 := regBody["registration"].(map[string]any)["id"].(string)
+	if rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+reg2+"/confirm", "", admin); rec.Code != http.StatusOK {
+		t.Fatalf("confirm at table: got %d; body=%v", rec.Code, body)
+	}
+
+	rec, mine := doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
+	if rec.Code != http.StatusOK || mine["registration"].(map[string]any)["username"] != "blader_one" {
+		t.Fatalf("own registration should carry the username the QR stands for: %v", mine)
+	}
+
+	// R5.6 — the queue lists the late players first, and filters to exactly them.
+	rec, queue := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queue: got %d", rec.Code)
+	}
+	rows := queue["registrations"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("queue has %d rows, want 2", len(rows))
+	}
+	first := rows[0].(map[string]any)
+	if first["username"] != "blader_one" || first["arriving_late"] != true || first["mark"] != string(domain.MarkArrivingLate) {
+		t.Fatalf("late player should lead the queue: %v", first)
+	}
+	if last := rows[1].(map[string]any); last["username"] != "blader_two" || last["arriving_late"] != false {
+		t.Fatalf("verified player should follow: %v", last)
+	}
+
+	rec, chase := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?mark=arriving_late", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("chase list: got %d", rec.Code)
+	}
+	if got := chase["registrations"].([]any); len(got) != 1 || got[0].(map[string]any)["username"] != "blader_one" {
+		t.Fatalf("chase list = %v, want only blader_one", got)
+	}
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?mark=who", "", admin); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad mark filter: got %d, want 400", rec.Code)
+	}
+
+	// The mark only ever upgrades: a "verified" press lifts them to the table,
+	// and a later "arriving_late" press cannot push them back down.
+	if _, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"verified"}`, admin); body["mark"] != string(domain.MarkVerified) {
+		t.Fatalf("upgrade mark = %v, want verified", body["mark"])
+	}
+	if _, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"arriving_late"}`, admin); body["mark"] != string(domain.MarkVerified) {
+		t.Fatalf("press should not downgrade the mark: %v", body["mark"])
+	}
+	rec, detail := doJSON(t, h, http.MethodGet, "/api/admin/registrations/"+regID, "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail: got %d", rec.Code)
+	}
+	if dd := detail["registration"].(map[string]any); dd["mark"] != string(domain.MarkVerified) || dd["arriving_late"] != false {
+		t.Fatalf("detail mark = %v / arriving_late = %v", dd["mark"], dd["arriving_late"])
+	}
+}
+
 // D17 + D18/D58 (HTTP): a 3G event caps the deck at three beys — a 4th is
 // refused (AC-R4.3) — and the single deck photo uploads, while the desk
 // verification itself waits on neither.

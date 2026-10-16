@@ -681,6 +681,11 @@ input[type="datetime-local"].input {
   color: var(--brand);
   margin: 2px 0 4px;
 }
+/* The name the QR stands for (D62), above the code the admin scans. */
+.proof-name {
+  font-weight: 700;
+  font-size: 15px;
+}
 .qr-box {
   display: inline-block;
   padding: 9px;

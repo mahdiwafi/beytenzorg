@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -313,12 +314,24 @@ func (s *Service) AdminDeckPhoto(ctx context.Context, regID string, photo []byte
 // and no photo are required, so a player who declared nothing verifies exactly
 // as a full deck does (AC-R5.2). WhatsApp failures are logged, never fatal
 // (AC-R5.1/5.4).
-func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registration, error) {
+//
+// mark is the desk button that was pressed (D55) — Verified or Arriving Late.
+// Both mean paid + verified; the mark only records whether the player was at
+// the table, and it only ever moves upward (R5.3), so re-running the action is
+// safe: an already-verified player stays verified even if a late press arrives.
+func (s *Service) Confirm(ctx context.Context, regID string, mark domain.CheckinMark) (domain.Registration, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		return domain.Registration{}, err
 	}
-	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
+	switch reg.Status {
+	case domain.RegStatusRegistered, domain.RegStatusSubmitted:
+		// The desk action itself: verify + mark paid.
+	case domain.RegStatusConfirmed, domain.RegStatusAddedToBracket:
+		// Already verified — a re-scan can still upgrade the mark (R5.3), and
+		// re-pressing the same one changes nothing.
+		return s.upgradeMark(ctx, reg, mark)
+	default:
 		return domain.Registration{}, domain.ErrBeyNotEditable
 	}
 	beys, err := s.st.ListBeysByRegistration(ctx, reg.ID)
@@ -327,11 +340,29 @@ func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registratio
 	}
 	now := s.now().UTC()
 	reg.Status = domain.RegStatusConfirmed
+	reg.CheckinMark = reg.CheckinMark.Upgrade(mark)
 	reg.ConfirmedAt = &now
 	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
 		return domain.Registration{}, err
 	}
 	s.forward(ctx, reg, beys)
+	return reg, nil
+}
+
+// upgradeMark applies a desk press to a registration that is already verified
+// (R5.3/AC-R5.6) — the late-list path. Only an upgrade is written, so a second
+// scan of an arriving-late player gets them marked Verified, and nothing at all
+// happens if the admin re-presses the mark they already have. The record is not
+// forwarded again: verification already happened (R5.7).
+func (s *Service) upgradeMark(ctx context.Context, reg domain.Registration, mark domain.CheckinMark) (domain.Registration, error) {
+	next := reg.CheckinMark.Upgrade(mark)
+	if next == reg.CheckinMark {
+		return reg, nil
+	}
+	reg.CheckinMark = next
+	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
+		return domain.Registration{}, err
+	}
 	return reg, nil
 }
 
@@ -431,9 +462,12 @@ func (s *Service) becomeSubmitted(ctx context.Context, reg domain.Registration) 
 	return nil
 }
 
-// EventQueue builds the R5.1 review queue for one event, plus the event itself
-// (so a queue with no registrations still renders the header).
-func (s *Service) EventQueue(ctx context.Context, eventID string) ([]QueueItem, domain.Event, error) {
+// EventQueue builds the R5.1/R5.6 review queue for one event, plus the event
+// itself (so a queue with no registrations still renders the header). lateOnly
+// returns exactly the players still marked Arriving Late — the short list of
+// people to chase; either way those players come first in the unfiltered queue,
+// so the list the admin sees without a filter already leads with them.
+func (s *Service) EventQueue(ctx context.Context, eventID string, lateOnly bool) ([]QueueItem, domain.Event, error) {
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
 		return nil, domain.Event{}, err
@@ -444,6 +478,9 @@ func (s *Service) EventQueue(ctx context.Context, eventID string) ([]QueueItem, 
 	}
 	out := make([]QueueItem, 0, len(regs))
 	for _, r := range regs {
+		if lateOnly && !r.CheckinMark.ArrivingLate() {
+			continue
+		}
 		item := QueueItem{Registration: r, Event: ev}
 		if u, err := s.st.GetUserByID(ctx, r.UserID); err == nil {
 			item.Username = u.Username
@@ -461,6 +498,11 @@ func (s *Service) EventQueue(ctx context.Context, eventID string) ([]QueueItem, 
 		item.HasPhoto = hasPhoto
 		out = append(out, item)
 	}
+	// Stable, so the store's own order (creation order in Postgres) is kept
+	// among the players who are not flagged.
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Registration.CheckinMark.ArrivingLate() && !out[j].Registration.CheckinMark.ArrivingLate()
+	})
 	return out, ev, nil
 }
 
