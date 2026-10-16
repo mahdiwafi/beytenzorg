@@ -7,7 +7,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -271,32 +270,30 @@ func TestAC_R5_3_RetakeHTTP(t *testing.T) {
 	}
 }
 
-// R5.2 (HTTP): confirming a registration with no bey -> 422, unchanged; with
-// beys but no deck photo -> 422 ErrDeckPhotoRequired (D18).
+// AC-R5.2 (HTTP, D58): the desk verifies a registration that declared nothing
+// at all — no beys, no photo — and non-admins cannot reach the button.
 func TestAC_R5_2_ConfirmEmptyRegistrationHTTP(t *testing.T) {
-	h, st, admin, player, _, regID := setupFlow(t, false)
+	h, _, admin, player, _, regID := setupFlow(t, false)
 
-	// No beys at all.
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", player); rec.Code != http.StatusForbidden {
+		t.Fatalf("player confirm: got %d, want 403", rec.Code)
+	}
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("confirm empty: got %d, want 422; body=%v", rec.Code, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirm with no deck at all: got %d, want 200; body=%v", rec.Code, body)
 	}
-
-	// Bey declared but no deck photo yet → deck photo required.
-	b, r, bit := apiParts(t, st)
-	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("submit bey: got %d", rec.Code)
+	d := body["registration"].(map[string]any)
+	if d["status"] != string(domain.RegStatusConfirmed) || d["confirmed_at"] == nil {
+		t.Fatalf("after confirm: status=%v confirmed_at=%v", d["status"], d["confirmed_at"])
 	}
-	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body["error"].(string), "deck") {
-		t.Fatalf("confirm no photo: got %d body=%v, want 422 mentioning the deck", rec.Code, body)
+	if beys, _ := d["beys"].([]any); len(beys) != 0 {
+		t.Fatalf("beys = %v, want none declared", beys)
 	}
 }
 
-// D17 + D18 (HTTP): a 3G event requires exactly 3 beys AND the single deck
-// photo — an incomplete deck cannot be confirmed (AC-R5.6), a 4th bey is
-// refused (AC-R4.3), and confirm stays blocked until the photo is uploaded.
+// D17 + D18/D58 (HTTP): a 3G event caps the deck at three beys — a 4th is
+// refused (AC-R4.3) — and the single deck photo uploads, while the desk
+// verification itself waits on neither.
 func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 	h, st := newApp(t)
 	seedAPICatalog(t, st)
@@ -324,46 +321,27 @@ func TestDeckSize3G_HTTP_Flow(t *testing.T) {
 	}
 	regID := regBody["registration"].(map[string]any)["id"].(string)
 
-	// Two beys then confirm → 422 count mismatch (mentions the 3G format). Each
-	// bey uses different parts (D51).
-	for i := 0; i < 2; i++ {
+	// Three beys fill a 3G deck; each uses different parts (D51).
+	for i := 0; i < 3; i++ {
 		b, r, bit := apiPartsN(t, st, i)
 		rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b, r, bit)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("submit bey %d: got %d", i+1, rec.Code)
 		}
 	}
-	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("confirm 2/3: got %d, want 422; body=%v", rec.Code, body)
-	}
-	if msg := body["error"]; !strings.Contains(msg.(string), "3G") {
-		t.Fatalf("mismatch message = %v, want it to mention 3G", msg)
-	}
-
-	// Third bey fills the deck; a 4th is refused (AC-R4.3).
-	b3, r3, bit3 := apiPartsN(t, st, 2)
-	rec, _ = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b3, r3, bit3)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("submit bey 3: got %d", rec.Code)
-	}
+	// A 4th bey is refused: the event's format caps the deck (AC-R4.3).
 	b4, r4, bit4 := apiPartsN(t, st, 3)
-	rec, body = doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b4, r4, bit4)
+	rec, body := doBeyJSON(t, h, "/api/registrations/"+regID+"/beys", player, b4, r4, bit4)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("4th bey: got %d, want 422; body=%v", rec.Code, body)
 	}
 
-	// A full parts deck with no photo cannot confirm yet (D18)…
-	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body["error"].(string), "deck") {
-		t.Fatalf("confirm no photo: got %d body=%v, want 422 mentioning the deck", rec.Code, body)
-	}
-
-	// …upload the single deck photo, then confirm succeeds.
+	// The single deck photo still uploads (D18)…
 	rec, _ = doDeckPhotoUpload(t, h, "/api/registrations/"+regID+"/deck-photo", player, pngBytes())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("deck photo upload: got %d", rec.Code)
 	}
+	// …and the desk verifies the player (D58).
 	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("confirm full deck: got %d; body=%v", rec.Code, body)

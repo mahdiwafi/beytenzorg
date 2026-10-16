@@ -507,9 +507,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrInvalidInput):
 		writeError(w, http.StatusUnprocessableEntity, "invalid input")
 	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
-		errors.Is(err, domain.ErrInvalidImage), errors.Is(err, domain.ErrBeyRequired),
+		errors.Is(err, domain.ErrInvalidImage),
 		errors.Is(err, domain.ErrBeyNotEditable), errors.Is(err, domain.ErrDeckFull),
-		errors.Is(err, domain.ErrBeyCountMismatch), errors.Is(err, domain.ErrDeckPhotoRequired),
 		// Bey composition (D49) — each error names the rule that was broken.
 		errors.Is(err, domain.ErrBeyComposition), errors.Is(err, domain.ErrOverBladeNeedsExpand),
 		errors.Is(err, domain.ErrRatchetRestricted), errors.Is(err, domain.ErrPartRepeated):

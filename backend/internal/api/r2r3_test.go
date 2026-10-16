@@ -192,8 +192,10 @@ func TestAC_R2_3_And_R3_DraftRefused_OpenAccepted_Duplicate409(t *testing.T) {
 	if regMap["status"] != string(domain.RegStatusRegistered) {
 		t.Fatalf("status = %v, want registered", regMap["status"])
 	}
-	if _, present := regMap["proof_code"]; present {
-		t.Fatal("proof_code must be hidden right after registering")
+	// The desk QR is on the card from registration onward (D58), because the
+	// deck is optional and the code is what starts the desk check.
+	if code, _ := regMap["proof_code"].(string); code == "" {
+		t.Fatal("proof_code must be visible right after registering")
 	}
 
 	// Duplicate registration -> 409 (AC-R3.2).
@@ -203,10 +205,11 @@ func TestAC_R2_3_And_R3_DraftRefused_OpenAccepted_Duplicate409(t *testing.T) {
 	}
 }
 
-// AC-R3.3 + AC-R3.4 (HTTP): the proof code is hidden while the registration is
-// only `registered`, and the participant's own fetch returns it from deck
-// submission onward (D47) — the desk QR must exist before the admin accepts.
-func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
+// AC-R3.3 (HTTP): the proof code is on the participant's own card from
+// registration onward and keeps its value through submission and verification
+// (D58) — the desk QR must exist before the admin scans it, and the deck is
+// optional so it cannot be the gate.
+func TestAC_R3_3_ProofCodeLifecycle(t *testing.T) {
 	h, st := newApp(t)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
 	player := registerToken(t, h, "player@example.com", "blader_one")
@@ -222,15 +225,16 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 	regMap := regBody["registration"].(map[string]any)
 	regID := regMap["id"].(string)
 
-	// List + single fetch hide the code before the deck exists (AC-R3.3).
+	// List + single both carry the code while the registration is only
+	// `registered` (AC-R3.3, D58).
 	rec, list := doJSON(t, h, http.MethodGet, "/api/me/registrations", "", player)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list: got %d", rec.Code)
 	}
 	regs := list["registrations"].([]any)
 	first := regs[0].(map[string]any)
-	if _, present := first["proof_code"]; present {
-		t.Fatal("list must hide proof_code before the deck is submitted")
+	if code, _ := first["proof_code"].(string); code == "" {
+		t.Fatal("list must show proof_code from registration onward")
 	}
 
 	rec, single := doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", player)
@@ -238,12 +242,13 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 		t.Fatalf("single: got %d", rec.Code)
 	}
 	singleReg := single["registration"].(map[string]any)
-	if _, present := singleReg["proof_code"]; present {
-		t.Fatal("single must hide proof_code before the deck is submitted")
+	code, present := singleReg["proof_code"].(string)
+	if !present || code == "" {
+		t.Fatal("single must show proof_code from registration onward")
 	}
 
-	// Submitting the deck (R4 sets this) surfaces the code — before any
-	// confirmation — so the admin can scan it at the desk (AC-R3.4, D47).
+	// An unchanged code survives the flow: a deck submission (R4) does not
+	// re-issue it, because a player may already be holding the QR.
 	ctx := context.Background()
 	reg, err := st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -259,9 +264,8 @@ func TestAC_R3_3_And_R3_4_ProofCodeLifecycle(t *testing.T) {
 		t.Fatalf("single after submit: got %d", rec.Code)
 	}
 	singleReg = single["registration"].(map[string]any)
-	code, present := singleReg["proof_code"].(string)
-	if !present || code == "" {
-		t.Fatal("expected proof_code once the deck is submitted")
+	if got, _ := singleReg["proof_code"].(string); got != code {
+		t.Fatalf("proof_code after submit = %q, want %q", got, code)
 	}
 
 	// The admin confirms; the code is unchanged and still visible.

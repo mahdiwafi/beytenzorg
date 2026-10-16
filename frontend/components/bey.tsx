@@ -227,17 +227,18 @@ export function ParticipantBeyCard({
     }
   }
 
+  // The deck is offered, never required (D58): these lines are an invitation to
+  // finish it, not a list of things blocking the desk check.
   const deckReady = deckFull && hasDeckPhoto;
-  // Short guidance when the deck is not ready yet.
   const left = Math.max(0, deck - count);
   let hint = "";
   if (canEdit && beys !== null && !deckReady) {
     if (count >= deck) {
-      hint = "Deck parts full — add ONE photo of your whole deck to finish.";
+      hint = "Deck parts full — add ONE photo of your whole deck if you want it on record.";
     } else if (!hasDeckPhoto) {
-      hint = `${count}/${deck} beys declared — fill the rest below, then add one photo of your whole deck.`;
+      hint = `${count}/${deck} beys declared — fill the rest below, or leave them out: your deck is optional.`;
     } else {
-      hint = `${count}/${deck} beys declared — ${left === 1 ? "declare your last bey" : `declare the other ${left} beys`} below.`;
+      hint = `${count}/${deck} beys declared — ${left === 1 ? "declare your last bey" : `declare the other ${left} beys`} below, or leave them out.`;
     }
   }
 
@@ -273,13 +274,15 @@ export function ParticipantBeyCard({
         )}
       </p>
 
-      {/* What is still missing, while the deck can change (R4). */}
+      {/* What is left of the deck, while it can still change (R4/D58) — said as
+          an invitation, because leaving it empty is a valid registration. */}
       {canEdit && beys !== null && !deckReady && (
         <p className="muted">
           {count === 0 && !hasDeckPhoto ? (
             <>
-              Declare your bey parts below, then take <strong>one photo of your whole deck</strong>{" "}
-              {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`} so the admin can check it at the desk.
+              Declaring your deck is <strong>optional</strong> — if you want it on record, add your bey parts
+              below and <strong>one photo of your whole deck</strong>{" "}
+              {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`}.
             </>
           ) : (
             hint
@@ -289,11 +292,11 @@ export function ParticipantBeyCard({
 
       {reg.proof_code ? (
         <div className="proof">
-          {/* The desk QR is here from <em>deck submission</em>, not from
-              acceptance (D47): the admin scans it to pull up this exact
-              registration and run the deck check and the payment, so waiting for
-              the confirm would leave them nothing to scan. Encoded as a link so
-              the phone's own camera app reads it — no scanner, no permission. */}
+          {/* The desk QR is here from registration onward (D58, superseding
+              D47): the deck is optional, so the deck cannot be what gates it —
+              and this scan is how the desk check starts in the first place.
+              Encoded as a link so the phone's own camera app reads it: no
+              scanner, no permission prompt. */}
           <div className="kicker">Your desk QR</div>
           <div className="proof-code">{reg.proof_code}</div>
           {origin && (
@@ -302,19 +305,14 @@ export function ParticipantBeyCard({
                 <QRCodeSVG value={`${origin}/scan?code=${reg.proof_code}`} size={128} level="M" />
               </div>
               <p className="muted">
-                {canEdit && !deckReady
-                  ? "Finish your deck above, then show this at the desk — the admin scans it and your deck photo and payment come up for checking."
-                  : "Show this at the desk — the admin scans it and your deck photo and payment come up for checking, with no queue searching."}
+                Show this at the desk — the admin scans it and your registration comes up for checking,
+                with no queue searching.
               </p>
             </div>
           )}
         </div>
-      ) : reg.status === "cancelled" ? (
-        <p className="muted">This registration was cancelled.</p>
-      ) : canEdit ? (
-        <p className="muted">Your desk QR appears here as soon as your deck is submitted.</p>
       ) : (
-        <p className="muted">Your desk QR appears once the admin confirms your payment &amp; deck.</p>
+        <p className="muted">This registration was cancelled.</p>
       )}
 
       {beys && beys.length > 0 && (
@@ -792,7 +790,7 @@ export function AdminReview({
     setNotice("");
     try {
       await adminConfirm(token, selectedId);
-      setNotice("Confirmed ✓ (payment paid + deck verified; deck photo forwarded to WhatsApp record).");
+      setNotice("Confirmed ✓ — payment marked paid and the player verified at the desk.");
       await refreshDetailAndQueue();
     } catch (ex) {
       setNotice(ex instanceof Error ? ex.message : "Confirm failed");
@@ -973,11 +971,6 @@ export function AdminReview({
                     taken={new Set(detail.beys.flatMap(beyViewIDs))}
                   />
                 )}
-                {detail.beys.length < deck && detail.beys.length > 0 && (
-                  <p className="alert alert--err">
-                    {gFormat(deck)} event — needs {deck} declared beys before confirming, currently {detail.beys.length}.
-                  </p>
-                )}
                 <div className="row" style={{ marginTop: 8 }}>
                   <input
                     className="input"
@@ -988,14 +981,12 @@ export function AdminReview({
                   <button className="btn btn--ghost" onClick={retake} disabled={busy}>
                     Request retake
                   </button>
-                  {/* The confirm button only appears once the deck is confirmable:
-                      full bey deck AND the deck photo present (D17/D18). Before
-                      that the steps above say exactly what is missing. */}
-                  {detail.beys.length >= deck && detail.has_deck_photo && (
-                    <button className="btn btn--primary" onClick={confirm} disabled={busy}>
-                      ✓ Confirm — paid &amp; verified
-                    </button>
-                  )}
+                  {/* The desk verifies whoever is standing in front of it: the
+                      deck is optional (D58), so a missing bey or a missing photo
+                      never blocks the button. */}
+                  <button className="btn btn--primary" onClick={confirm} disabled={busy}>
+                    ✓ Confirm — paid &amp; verified
+                  </button>
                 </div>
               </>
             )}

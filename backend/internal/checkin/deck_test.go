@@ -74,9 +74,10 @@ func deckParts(t *testing.T, st store.Store, i int) BeyInput {
 	}
 }
 
-// Deck-size behaviour: the event format (1G/3G/…) caps submissions and confirm
-// requires exactly that many beys plus the single deck photo.
-func TestDeckSize3G_ConfirmRequiresThreeBeysAndPhoto(t *testing.T) {
+// Deck-size behaviour: the event format (1G/3G/…) caps submissions, while
+// confirm asks for no deck at all — the first bey already submits the
+// registration and the desk verifies it whenever the player turns up (D58).
+func TestDeckSize3G_CapsSubmissionsButConfirmNeedsNoDeck(t *testing.T) {
 	st, _, reg := seedCheckinDeck(t, 3)
 	svc := newSvc(st)
 	ctx := context.Background()
@@ -94,22 +95,14 @@ func TestDeckSize3G_ConfirmRequiresThreeBeysAndPhoto(t *testing.T) {
 		t.Fatalf("status = %q, want submitted after first bey", got.Status)
 	}
 
-	// 2 of 3 beys is NOT a full deck → confirm must refuse (AC-D17).
-	if _, err := svc.Confirm(ctx, reg.ID); !errors.Is(err, domain.ErrBeyCountMismatch) {
-		t.Fatalf("confirm with 2/3 beys err = %v, want ErrBeyCountMismatch", err)
+	// 2 of 3 beys is not a full deck, no photo has been uploaded, and the desk
+	// verifies the player anyway (D58/AC-R5.2).
+	confirmed, err := svc.Confirm(ctx, reg.ID)
+	if err != nil {
+		t.Fatalf("confirm with 2/3 beys and no photo: %v", err)
 	}
-
-	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, deckParts(t, st, 2)); err != nil {
-		t.Fatalf("submit bey 3: %v", err)
-	}
-	// Full parts deck but still no deck photo → refuse (D18).
-	if _, err := svc.Confirm(ctx, reg.ID); !errors.Is(err, domain.ErrDeckPhotoRequired) {
-		t.Fatalf("confirm without deck photo err = %v, want ErrDeckPhotoRequired", err)
-	}
-	// With the deck photo the full 3G deck confirms.
-	uploadDeck(t, svc, reg.ID)
-	if _, err := svc.Confirm(ctx, reg.ID); err != nil {
-		t.Fatalf("confirm with full deck: %v", err)
+	if confirmed.Status != domain.RegStatusConfirmed || confirmed.ConfirmedAt == nil {
+		t.Fatalf("confirm result = %+v, want confirmed with a timestamp", confirmed)
 	}
 }
 

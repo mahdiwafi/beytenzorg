@@ -308,9 +308,11 @@ func (s *Service) AdminDeckPhoto(ctx context.Context, regID string, photo []byte
 	return s.becomeSubmitted(ctx, reg)
 }
 
-// Confirm transitions a full-deck registration (all its beys' parts declared +
-// a deck photo present) to `confirmed` and forwards the record to the WhatsApp
-// adapter. WhatsApp failures are logged, never fatal (AC-R5.1/5.2/5.4).
+// Confirm marks a registration paid + verified at the desk and forwards the
+// record to the WhatsApp adapter. The deck is **optional** (D58): no bey count
+// and no photo are required, so a player who declared nothing verifies exactly
+// as a full deck does (AC-R5.2). WhatsApp failures are logged, never fatal
+// (AC-R5.1/5.4).
 func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registration, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -322,26 +324,6 @@ func (s *Service) Confirm(ctx context.Context, regID string) (domain.Registratio
 	beys, err := s.st.ListBeysByRegistration(ctx, reg.ID)
 	if err != nil {
 		return domain.Registration{}, err
-	}
-	if len(beys) == 0 {
-		return domain.Registration{}, domain.ErrBeyRequired
-	}
-	// The event's format dictates the deck size; confirm requires a full deck.
-	deck, err := s.deckSize(ctx, reg)
-	if err != nil {
-		return domain.Registration{}, err
-	}
-	if len(beys) != deck {
-		return domain.Registration{}, fmt.Errorf("this event is %dG — exactly %d beys must be registered, found %d: %w",
-			deck, deck, len(beys), domain.ErrBeyCountMismatch)
-	}
-	// A single photo of the whole deck must be present (D18).
-	hasPhoto, err := s.st.RegistrationHasPhoto(ctx, reg.ID)
-	if err != nil {
-		return domain.Registration{}, err
-	}
-	if !hasPhoto {
-		return domain.Registration{}, domain.ErrDeckPhotoRequired
 	}
 	now := s.now().UTC()
 	reg.Status = domain.RegStatusConfirmed

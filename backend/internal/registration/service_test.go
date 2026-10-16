@@ -99,11 +99,11 @@ func TestAC_R3_2_Service_DuplicateRefused(t *testing.T) {
 	}
 }
 
-// AC-R3.3 / AC-R3.4 (service): the proof code is hidden while the registration
-// is only `registered`, and shown from `submitted` onward (D47) — the desk QR is
-// what the admin scans to run the deck check and take payment, so it cannot wait
-// for the admin's acceptance.
-func TestAC_R3_3_And_R3_4_ProofFromDeckSubmission(t *testing.T) {
+// AC-R3.3 (service): the proof code is shown from the moment the registration
+// exists, through `submitted`, `confirmed` and `added_to_bracket` (D58) — the
+// deck is optional, so it cannot be the gate, and the desk QR is what the admin
+// scans to start the check in the first place.
+func TestAC_R3_3_ProofFromRegistrationOnward(t *testing.T) {
 	st, svc := newTestService(t)
 	_, ev := seedSeasonAndEvent(t, st, domain.EventStatusOpen)
 	reg, err := svc.Register(context.Background(), "user-1", ev.ID)
@@ -111,16 +111,16 @@ func TestAC_R3_3_And_R3_4_ProofFromDeckSubmission(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	// Nothing to show at the desk yet: no deck (AC-R3.3).
+	// The card shows the code while the player has declared nothing at all.
 	view, err := svc.OwnRegistration(context.Background(), "user-1", reg.ID)
 	if err != nil {
 		t.Fatalf("own registration: %v", err)
 	}
-	if view.ShowProof {
-		t.Fatal("expected proof hidden before the deck is submitted")
+	if !view.ShowProof {
+		t.Fatal("expected proof visible from registration onward")
 	}
 
-	// Submitting the deck — not the admin's acceptance — is the gate (AC-R3.4).
+	// Submitting a deck does not change that.
 	reg.Status = domain.RegStatusSubmitted
 	if err := st.UpdateRegistration(context.Background(), reg); err != nil {
 		t.Fatalf("submit deck: %v", err)

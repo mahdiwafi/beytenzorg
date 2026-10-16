@@ -260,28 +260,32 @@ func TestAC_R5_1_AdminDetailShowsBeys(t *testing.T) {
 	}
 }
 
-// AC-R5.2: confirming without any bey returns ErrBeyRequired; with beys but no
-// deck photo returns ErrDeckPhotoRequired (D18). Both leave status unchanged.
-func TestAC_R5_2_ConfirmRequiresBeyAndDeckPhoto(t *testing.T) {
+// AC-R5.2 (D58): the deck is optional, so a registration with **nothing**
+// declared — no beys, no photo — is verified at the desk exactly as a full deck
+// is. What the desk records is paid + verified, and neither waits on the deck.
+func TestAC_R5_2_ConfirmNeedsNoDeck(t *testing.T) {
 	st, _, reg := seedCheckin(t)
 	svc := newSvc(st)
 	ctx := context.Background()
 
-	// No beys at all.
-	_, err := svc.Confirm(ctx, reg.ID)
-	if !errors.Is(err, domain.ErrBeyRequired) {
-		t.Fatalf("empty confirm: got %v, want ErrBeyRequired", err)
+	got, err := svc.Confirm(ctx, reg.ID)
+	if err != nil {
+		t.Fatalf("confirm with no deck at all: %v", err)
 	}
-
-	// Beys present but no deck photo yet.
-	submitOne(t, svc, reg.ID)
-	_, err = svc.Confirm(ctx, reg.ID)
-	if !errors.Is(err, domain.ErrDeckPhotoRequired) {
-		t.Fatalf("no-photo confirm: got %v, want ErrDeckPhotoRequired", err)
+	if got.Status != domain.RegStatusConfirmed || got.ConfirmedAt == nil {
+		t.Fatalf("confirm result = %+v, want confirmed with a timestamp", got)
 	}
-	got, _ := st.GetRegistrationByID(ctx, reg.ID)
-	if got.Status != domain.RegStatusSubmitted {
-		t.Fatalf("status changed: %q", got.Status)
+	stored, _ := st.GetRegistrationByID(ctx, reg.ID)
+	if stored.Status != domain.RegStatusConfirmed {
+		t.Fatalf("stored status = %q, want confirmed", stored.Status)
+	}
+	// A confirmed registration is no longer editable at the participant's end,
+	// and confirming again is not a second confirmation.
+	if _, err := svc.SubmitBey(ctx, "user-1", reg.ID, BeyInput{}); !errors.Is(err, domain.ErrBeyNotEditable) {
+		t.Fatalf("submit bey after confirm: got %v, want ErrBeyNotEditable", err)
+	}
+	if _, err := svc.Confirm(ctx, reg.ID); !errors.Is(err, domain.ErrBeyNotEditable) {
+		t.Fatalf("re-confirm: got %v, want ErrBeyNotEditable", err)
 	}
 }
 
@@ -372,13 +376,18 @@ func TestAdminBeyAndDeckPhoto(t *testing.T) {
 	if got.Status != domain.RegStatusSubmitted {
 		t.Fatalf("status after admin bey = %q, want submitted", got.Status)
 	}
-	// Parts alone don't confirm — the deck photo is required too.
-	if _, err := svc.Confirm(context.Background(), reg.ID); !errors.Is(err, domain.ErrDeckPhotoRequired) {
-		t.Fatalf("confirm before deck photo err = %v, want ErrDeckPhotoRequired", err)
-	}
-	adminDeck(t, svc, reg.ID)
+	// The deck photo is optional, so the admin's own bey is enough to confirm
+	// once the player is at the desk (D58).
 	if _, err := svc.Confirm(context.Background(), reg.ID); err != nil {
-		t.Fatalf("confirm after admin bey + deck photo: %v", err)
+		t.Fatalf("confirm after admin bey: %v", err)
+	}
+	// An admin may still capture the photo of a deck the participant never
+	// uploaded — for a player who brought one and cannot photograph it.
+	st2, _, reg2 := seedCheckin(t)
+	svc2 := newSvc(st2)
+	adminDeck(t, svc2, reg2.ID)
+	if _, err := svc2.Confirm(context.Background(), reg2.ID); err != nil {
+		t.Fatalf("confirm after admin deck photo alone: %v", err)
 	}
 }
 

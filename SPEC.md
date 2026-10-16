@@ -473,7 +473,7 @@ same day: **yes, avatars are public** (D63), because the board draws them.
 | **Desk marks** | **Verified / Arriving Late** on the desk buttons, the username carried with the QR, the late list and filter (R5, D55/D62) | **this revision** |
 | **Community Challonge** | `CHALLONGE_COMMUNITY`, admin-linked brackets, username push, no auto-create (R6, D56) | **this revision** |
 | **Reverse-order RP** | Per-event newest-match-first fold, constant K, refuse an unfinished bracket, rebuild + stored ±RP (R9.5/R10, D57/D59) | **done** — `Rebuild(season)` replays the season's stored matches into ±RP, and only a finished bracket moved the board (AC-R10.2 pins A 1201 / B 1199) |
-| **Optional deck** | Parts + photo optional; proof code gated on registration (R4/D58) | **this revision** |
+| **Optional deck** | Parts + photo optional; proof code gated on registration (R4/D58) | **done** — no bey count and no photo gate the desk, and the QR is on the card from registration onward (D47's gate retired) |
 | **Join link/QR** | Event join code, `/join/<code>`, public resolver, an event-labelled QR (R2.4/D62) | **this revision** |
 | **Profiles & history** | Avatar, win %, RP-or-calibrating, match history with ±RP (R11, D61/D64) | **done** — `internal/profile` and the pages at `/me`, `/me/matches`, `/players/<id>` |
 | **App URLs** | The signed-in screens as real URLs — events, my registrations, admin, account — under the one navbar (R2.3/R5/R1.7, D63/D65) | **done** — `/events`, `/me/registrations`, `/admin`, `/account` |
