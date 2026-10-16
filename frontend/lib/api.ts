@@ -198,6 +198,9 @@ export type LeaderboardPlayer = {
   rank: number;
   user_id: string;
   username: string;
+  // R11.3 — where this player's avatar is served, empty when they have none.
+  // The image is the one public per-player one, so the board can draw it.
+  avatar_url: string;
   rating: number;
   wins: number;
   losses: number;
@@ -222,6 +225,71 @@ export type Leaderboard = {
 export function leaderboard(seasonId?: string) {
   const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";
   return request<Leaderboard>(`/api/leaderboard${query}`, null);
+}
+
+// --- player profile & match history (R11) ---
+
+// One player's identity card. Rank, band and RP are the board's own numbers —
+// the profile reads the standings rather than computing its own — and an
+// uncalibrated player has no RP at all: `rating`/`rank` are null and
+// `games_needed` says how many rated matches are still in front of them (R11.5).
+export type PlayerProfile = {
+  user_id: string;
+  username: string;
+  avatar_url: string; // "" when they have none — the client draws its placeholder
+  season: Season;
+  calibrated: boolean;
+  rating: number | null;
+  rank: number | null;
+  band: string;
+  games_needed: number;
+  games: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  win_percent: number;
+};
+
+// One line of a match history (R11.2). `rp_delta` is null for a side that was a
+// guest (D34) and for a match recorded before the ±RP was stored — the row then
+// shows a dash rather than a zero.
+export type HistoryMatch = {
+  id: string;
+  opponent: string;
+  opponent_user_id: string;
+  result: "win" | "loss" | "draw";
+  rp_delta: number | null;
+  event_id: string;
+  event_name: string;
+  date: string;
+};
+
+// Any player's card and history — your own and everyone else's are the same
+// call (R11.1). Both are login-only (R11.4).
+export function playerProfile(token: string, userId: string, seasonId?: string) {
+  const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";
+  return request<{ profile: PlayerProfile }>(
+    `/api/users/${encodeURIComponent(userId)}/profile${query}`,
+    token,
+  );
+}
+
+export function playerMatches(token: string, userId: string, seasonId?: string) {
+  const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";
+  return request<{ matches: HistoryMatch[] }>(
+    `/api/users/${encodeURIComponent(userId)}/matches${query}`,
+    token,
+  );
+}
+
+// R11.3 — set (or replace) your own avatar. Same image rules as a deck photo.
+export function uploadAvatar(token: string, file: File) {
+  const fd = new FormData();
+  fd.append("photo", file);
+  return request<{ message: string; avatar_url: string }>("/api/me/avatar", token, {
+    method: "PUT",
+    body: fd,
+  });
 }
 
 export function createEvent(

@@ -54,6 +54,15 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// R1.7 — the account asked for a password reset (no email: the admin
 		// list is where it surfaces).
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_requested_at TIMESTAMPTZ;`,
+		// R11.3 — one avatar per account, in its own table so the user rows a
+		// scan reads never drag an image along (the deck-photo pattern, D18).
+		// The image is public: the leaderboard draws it.
+		`CREATE TABLE IF NOT EXISTS user_avatars (
+		    user_id      TEXT PRIMARY KEY REFERENCES users(id),
+		    photo        BYTEA NOT NULL,
+		    content_type TEXT NOT NULL,
+		    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+		);`,
 		`CREATE TABLE IF NOT EXISTS seasons (
 		    id         TEXT PRIMARY KEY,
 		    name       TEXT NOT NULL UNIQUE,
@@ -165,6 +174,11 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    a_score     DOUBLE PRECISION NOT NULL,
 		    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
+		// R11.2 — the ±RP each side moved, as the player sees it (the rounded
+		// difference), written when the ratings are applied and rewritten by a
+		// rebuild (R9.5). NULL for a guest side (D34).
+		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS a_rp_delta BIGINT;`,
+		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS b_rp_delta BIGINT;`,
 		// Idempotent sync: a match reported twice by the same source is one row.
 		// Partial, so matches with no external id are never deduplicated.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external

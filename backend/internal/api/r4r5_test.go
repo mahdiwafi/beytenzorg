@@ -65,13 +65,20 @@ func doBeyJSON(t *testing.T, h http.Handler, path, token, blade, ratchet, bit st
 // doDeckPhotoUpload posts a multipart deck photo and parses the JSON response.
 func doDeckPhotoUpload(t *testing.T, h http.Handler, path, token string, photo []byte) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
+	return doPhotoUpload(t, h, http.MethodPost, path, token, photo)
+}
+
+// doPhotoUpload sends one multipart `photo` field to any method/path that takes
+// one — a deck photo (R4) or an avatar (R11.3) — and parses the JSON response.
+func doPhotoUpload(t *testing.T, h http.Handler, method, path, token string, photo []byte) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, _ := mw.CreateFormFile("photo", "deck.png")
 	_, _ = fw.Write(photo)
 	_ = mw.Close()
 
-	req := httptest.NewRequest(http.MethodPost, path, &buf)
+	req := httptest.NewRequest(method, path, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)

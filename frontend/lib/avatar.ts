@@ -1,5 +1,6 @@
-// Avatar placeholders. There is no avatar image yet (R11 adds one), so a player
-// is drawn as their initials on a colour pair derived from their username — the
+// Avatar placeholders. A player with an uploaded avatar is drawn from it
+// (/api/users/{id}/avatar); everyone else — and the instant before an image
+// loads — is their initials on a colour pair derived from their username: the
 // same player looks the same on the board, in the navbar and on their profile,
 // with nothing stored server-side. The two-stop gradient matches the club kit's
 // lime→green so the fallback still reads as the brand.

@@ -16,18 +16,25 @@ import { signOut, useSession } from "@/lib/session";
 
 // `auth: true` = only shown to a signed-in visitor.
 //
-// Events and Admin are absent on purpose: their pages are still the tabs inside
-// /me, and a nav entry that 404s is worse than a shorter nav. They appear here
-// as the panels move to their own URLs.
+// Events and Admin are absent on purpose: they are still the tabs inside
+// /me/registrations, and a nav entry that 404s is worse than a shorter nav. They
+// appear here as the panels move to their own URLs.
 const TABS = [
   { href: "/", label: "Leaderboard", auth: false },
   { href: "/me", label: "Me", auth: true },
+  { href: "/me/registrations", label: "Registrations", auth: true },
 ];
 
 export function Navbar() {
   const { token, account, ready } = useSession();
   const pathname = usePathname();
   const router = useRouter();
+
+  // The longest tab whose URL contains the current path wins, so
+  // /me/registrations lights "Registrations" and not also "Me".
+  const current = TABS.filter(
+    (t) => pathname === t.href || (t.href !== "/" && pathname.startsWith(t.href + "/")),
+  ).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   function logOut() {
     signOut();
@@ -47,7 +54,7 @@ export function Navbar() {
 
         <nav className="nav-tabs" aria-label="Sections">
           {TABS.filter((t) => !t.auth || ready).map((t) => {
-            const active = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
+            const active = t.href === current;
             return (
               <Link
                 key={t.href}

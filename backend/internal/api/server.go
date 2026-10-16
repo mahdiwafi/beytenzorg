@@ -14,6 +14,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
@@ -28,11 +29,12 @@ type Server struct {
 	bracketSvc   *bracket.Service
 	standingsSvc *standings.Service
 	ratingSync   *ratingsync.Service
+	profileSvc   *profile.Service
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service, ratingSync *ratingsync.Service) *Server {
-	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync}
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service, ratingSync *ratingsync.Service, profileSvc *profile.Service) *Server {
+	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync, profileSvc: profileSvc}
 }
 
 // Handler returns the root HTTP handler.
@@ -100,6 +102,14 @@ func (s *Server) Handler() http.Handler {
 
 	// R9 leaderboard (public homepage — no token; D20)
 	mux.HandleFunc("GET /api/leaderboard", s.handleLeaderboard)
+
+	// R11 player profile, match history and avatar. The profile and the history
+	// are login-only (D40/D54); the avatar image alone is public, because the
+	// public board draws it (R11.3/D63).
+	mux.HandleFunc("GET /api/users/{id}/profile", s.requireAuth(s.handleProfile))
+	mux.HandleFunc("GET /api/users/{id}/matches", s.requireAuth(s.handlePlayerMatches))
+	mux.HandleFunc("PUT /api/me/avatar", s.requireAuth(s.handleUploadAvatar))
+	mux.HandleFunc("GET /api/users/{id}/avatar", s.handleAvatar)
 
 	return withCORS(logRequests(mux))
 }
@@ -441,6 +451,20 @@ func bearerToken(r *http.Request) string {
 }
 
 // --- helpers ---
+
+// seasonID resolves ?season_id=, falling back to the current season — the same
+// resolution the public board and the event list use, so every read of a season
+// agrees on which one it means.
+func (s *Server) seasonID(r *http.Request) (string, error) {
+	if id := r.URL.Query().Get("season_id"); id != "" {
+		return id, nil
+	}
+	cur, err := s.eventsSvc.CurrentSeason(r.Context())
+	if err != nil {
+		return "", err
+	}
+	return cur.ID, nil
+}
 
 func userView(u domain.User) map[string]any {
 	return map[string]any{

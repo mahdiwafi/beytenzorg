@@ -15,6 +15,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
@@ -61,7 +62,8 @@ func main() {
 	bracketSvc := bracket.NewService(st)                              // Challonge v2.1 via CHALLONGE_API_KEY (Authorization-Type: v1); unset -> clear retryable error (R6.3)
 	standingsSvc := standings.NewService(st)                          // R9 leaderboard: season Rank Points + percentile bands
 	ratingSync := ratingsync.NewService(st, bracketSvc, standingsSvc) // R10 Challonge results -> RP
-	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingSync)
+	profileSvc := profile.NewService(st, standingsSvc)                // R11 profile, match history, avatar
+	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingSync, profileSvc)
 
 	addr := ":" + port
 	log.Printf("beytenzorg api listening on %s", addr)

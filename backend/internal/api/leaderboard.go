@@ -14,14 +14,10 @@ import (
 // `?season_id=` selects a season; omitted, it serves the current one (the same
 // resolution the public event list uses).
 func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
-	seasonID := r.URL.Query().Get("season_id")
-	if seasonID == "" {
-		cur, err := s.eventsSvc.CurrentSeason(r.Context())
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		seasonID = cur.ID
+	seasonID, err := s.seasonID(r)
+	if err != nil {
+		writeDomainError(w, err)
+		return
 	}
 	board, err := s.standingsSvc.Leaderboard(r.Context(), seasonID)
 	if err != nil {
@@ -39,15 +35,16 @@ func leaderboardView(b standings.Leaderboard) map[string]any {
 		players := make([]map[string]any, 0, len(band.Players))
 		for _, p := range band.Players {
 			players = append(players, map[string]any{
-				"rank":     p.Rank,
-				"user_id":  p.UserID,
-				"username": p.Username,
-				"rating":   rating.DisplayRating(p.Rating),
-				"wins":     p.Wins,
-				"losses":   p.Losses,
-				"draws":    p.Draws,
-				"games":    p.Games,
-				"top10":    p.Top10,
+				"rank":       p.Rank,
+				"user_id":    p.UserID,
+				"username":   p.Username,
+				"avatar_url": p.AvatarPath, // "" when the player has none (R9.3)
+				"rating":     rating.DisplayRating(p.Rating),
+				"wins":       p.Wins,
+				"losses":     p.Losses,
+				"draws":      p.Draws,
+				"games":      p.Games,
+				"top10":      p.Top10,
 			})
 		}
 		bands = append(bands, map[string]any{

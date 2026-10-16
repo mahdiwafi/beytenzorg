@@ -12,6 +12,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
@@ -29,7 +30,7 @@ func newApp(t *testing.T) (http.Handler, *store.MemoryStore) {
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st)
 	standingsSvc := standings.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc)).Handler(), st
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler(), st
 }
 
 func registerToken(t *testing.T, h http.Handler, email, username string) string {

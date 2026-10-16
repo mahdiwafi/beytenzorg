@@ -24,7 +24,7 @@ func (m *MemoryStore) GetPlayerRating(_ context.Context, seasonID, userID string
 	if !ok {
 		return domain.PlayerRating{}, domain.ErrNotFound
 	}
-	return m.withUsername(r), nil
+	return m.withJoins(r), nil
 }
 
 func (m *MemoryStore) ListSeasonRatings(_ context.Context, seasonID string) ([]domain.PlayerRating, error) {
@@ -33,7 +33,7 @@ func (m *MemoryStore) ListSeasonRatings(_ context.Context, seasonID string) ([]d
 	out := []domain.PlayerRating{}
 	for _, r := range m.ratingsByKey {
 		if r.SeasonID == seasonID {
-			out = append(out, m.withUsername(r))
+			out = append(out, m.withJoins(r))
 		}
 	}
 	// Deterministic order; the leaderboard re-sorts by rating anyway.
@@ -46,11 +46,13 @@ func (m *MemoryStore) ListSeasonRatings(_ context.Context, seasonID string) ([]d
 	return out, nil
 }
 
-// withUsername fills the read-only join field. Callers hold the lock.
-func (m *MemoryStore) withUsername(r domain.PlayerRating) domain.PlayerRating {
+// withJoins fills the read-only join fields — the username and whether an
+// avatar exists. Callers hold the lock.
+func (m *MemoryStore) withJoins(r domain.PlayerRating) domain.PlayerRating {
 	if u, ok := m.byID[r.UserID]; ok {
 		r.Username = u.Username
 	}
+	_, r.HasAvatar = m.avatarByID[r.UserID]
 	return r
 }
 
@@ -76,7 +78,7 @@ func (m *MemoryStore) RecordMatch(_ context.Context, match domain.MatchResult, r
 		m.matchByExt[matchExtKey(match.Source, match.ExternalID)] = match.ID
 	}
 	for _, r := range ratings {
-		r.Username = "" // read-only join field; never persisted
+		r.Username, r.HasAvatar = "", false // read-only join fields; never persisted
 		m.ratingsByKey[ratingKey(r.SeasonID, r.UserID)] = r
 	}
 	return nil

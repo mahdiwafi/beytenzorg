@@ -13,6 +13,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
@@ -28,7 +29,7 @@ func newTestServer(t *testing.T) http.Handler {
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st)
 	standingsSvc := standings.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc)).Handler()
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler()
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path, body string, token string) (*httptest.ResponseRecorder, map[string]any) {

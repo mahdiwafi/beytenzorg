@@ -57,7 +57,19 @@ type Row struct {
 	Losses   int
 	Draws    int
 	Games    int
-	Top10    bool
+	// AvatarPath is where this player's avatar is served, or "" when they have
+	// none — the client then draws its own placeholder (R9.3/R11.3).
+	AvatarPath string
+	Top10      bool
+}
+
+// AvatarPath is the one public per-player image (R11.3). It is a path, not an
+// absolute URL: the same host serves the app and the API.
+func AvatarPath(userID string, hasAvatar bool) string {
+	if !hasAvatar {
+		return ""
+	}
+	return "/api/users/" + userID + "/avatar"
 }
 
 // Band is one percentile group of the leaderboard.
@@ -100,7 +112,8 @@ func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard
 		rows[i] = Row{
 			Rank: i + 1, UserID: r.UserID, Username: r.Username, Rating: r.Rating,
 			Wins: r.Wins, Losses: r.Losses, Draws: r.Draws, Games: r.Games,
-			Top10: i+1 <= TopHighlight,
+			AvatarPath: AvatarPath(r.UserID, r.HasAvatar),
+			Top10:      i+1 <= TopHighlight,
 		}
 	}
 	top20 := percentileCount(bandTop20Percent, len(rows))
@@ -152,16 +165,18 @@ func (s *Service) ApplyResult(ctx context.Context, in ApplyInput) (domain.MatchR
 		}
 	}
 
-	updated, err := s.rateSides(ctx, in, scoreA)
+	aEffect, bEffect, err := s.rateSides(ctx, in, scoreA)
 	if err != nil {
 		return domain.MatchResult{}, false, err
 	}
+	ratings, aDelta, bDelta := effects(aEffect, bEffect)
 	match := domain.MatchResult{
 		ID: id.New(), SeasonID: in.SeasonID, EventID: in.EventID,
 		Source: in.Source, ExternalID: in.ExternalID,
-		A: in.A, B: in.B, ScoreA: scoreA, CreatedAt: s.now().UTC(),
+		A: in.A, B: in.B, ScoreA: scoreA,
+		ARPDelta: aDelta, BRPDelta: bDelta, CreatedAt: s.now().UTC(),
 	}
-	if err := s.st.RecordMatch(ctx, match, updated); err != nil {
+	if err := s.st.RecordMatch(ctx, match, ratings); err != nil {
 		if errors.Is(err, domain.ErrMatchExists) {
 			// Lost a race with a concurrent sync: the other call already scored it.
 			if existing, gErr := s.st.GetMatchByExternalID(ctx, in.Source, in.ExternalID); gErr == nil {
@@ -173,30 +188,63 @@ func (s *Service) ApplyResult(ctx context.Context, in ApplyInput) (domain.MatchR
 	return match, true, nil
 }
 
-// rateSides returns the post-match rating rows for the tracked sides. A guest
-// side is scored against the anchor rating and yields no row (D34).
-func (s *Service) rateSides(ctx context.Context, in ApplyInput, scoreA float64) ([]domain.PlayerRating, error) {
+// sideEffect is one tracked side's outcome of a match: the rating row to
+// persist, and the ±RP the match moved that player as they see it (R11.2).
+// The delta is the difference of the two ROUNDED ratings, so the numbers a
+// player reads add up to the RP they gained or lost (AC-R11.2).
+type sideEffect struct {
+	rating domain.PlayerRating
+	delta  int
+}
+
+// effects splits the two sides into the rows a match writes and the ±RP stamped
+// on it. A guest side is nil and contributes neither (D34).
+func effects(a, b *sideEffect) (rows []domain.PlayerRating, aDelta, bDelta *int) {
+	if a != nil {
+		rows = append(rows, a.rating)
+		d := a.delta
+		aDelta = &d
+	}
+	if b != nil {
+		rows = append(rows, b.rating)
+		d := b.delta
+		bDelta = &d
+	}
+	return rows, aDelta, bDelta
+}
+
+// rateSides returns the post-match outcome for each tracked side. A guest side
+// is scored against the anchor rating and yields nothing (D34).
+func (s *Service) rateSides(ctx context.Context, in ApplyInput, scoreA float64) (*sideEffect, *sideEffect, error) {
 	aTracked, bTracked := in.A.UserID != "", in.B.UserID != ""
 	var aState, bState rating.State
 	var err error
 	if aTracked {
 		if aState, err = s.stateOf(ctx, in.SeasonID, in.A.UserID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if bTracked {
 		if bState, err = s.stateOf(ctx, in.SeasonID, in.B.UserID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	switch {
 	case aTracked && bTracked:
 		na, nb := rating.ApplyPair(aState, bState, scoreA)
-		return []domain.PlayerRating{s.playerRating(in.SeasonID, na), s.playerRating(in.SeasonID, nb)}, nil
+		return s.effect(in.SeasonID, aState, na), s.effect(in.SeasonID, bState, nb), nil
 	case aTracked:
-		return []domain.PlayerRating{s.playerRating(in.SeasonID, rating.Apply(aState, rating.GuestRating, scoreA))}, nil
+		return s.effect(in.SeasonID, aState, rating.Apply(aState, rating.GuestRating, scoreA)), nil, nil
 	default:
-		return []domain.PlayerRating{s.playerRating(in.SeasonID, rating.Apply(bState, rating.GuestRating, 1-scoreA))}, nil
+		return nil, s.effect(in.SeasonID, bState, rating.Apply(bState, rating.GuestRating, 1-scoreA)), nil
+	}
+}
+
+// effect pairs the state a player held before a match with the state after it.
+func (s *Service) effect(seasonID string, before, after rating.State) *sideEffect {
+	return &sideEffect{
+		rating: s.playerRating(seasonID, after),
+		delta:  rating.DisplayRating(after.Rating) - rating.DisplayRating(before.Rating),
 	}
 }
 

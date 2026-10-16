@@ -13,6 +13,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/registration"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
@@ -70,7 +71,7 @@ func newR6App(t *testing.T, fake *fakeR6API) (http.Handler, *store.MemoryStore, 
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st, bracket.WithAPI(fake), bracket.WithLogf(func(string, ...any) {}))
 	standingsSvc := standings.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc)).Handler(), st, fake
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler(), st, fake
 }
 
 // seedR6Flow creates an open event (with an optional Challonge link), registers

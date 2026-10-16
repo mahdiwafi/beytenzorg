@@ -1,0 +1,288 @@
+// Package profile implements a player's identity card (SPEC R11): the summary
+// behind the profile page, the match history under it, and the avatar image.
+//
+// It owns no numbers of its own. The rank, the band and the RP come from the
+// standings board, the ±RP comes from the match row the rebuild wrote, and the
+// avatar is validated with the same rule a deck photo is (internal/media) — so
+// a profile can never disagree with the board it belongs to.
+package profile
+
+import (
+	"context"
+	"errors"
+	"math"
+	"sort"
+	"time"
+
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/media"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
+)
+
+// Board is the slice of the standings service a profile needs: the season's
+// ranked board, which is what turns a rating into a rank and a band.
+type Board interface {
+	Leaderboard(ctx context.Context, seasonID string) (standings.Leaderboard, error)
+}
+
+// Service contains the R11 use-cases.
+type Service struct {
+	st    store.Store
+	board Board
+}
+
+// NewService wires a profile Service.
+func NewService(st store.Store, board Board) *Service {
+	return &Service{st: st, board: board}
+}
+
+// Result is a player's own outcome in one match, as the profile shows it.
+type Result string
+
+const (
+	ResultWin  Result = "win"
+	ResultLoss Result = "loss"
+	ResultDraw Result = "draw"
+)
+
+// Profile is one player's identity card (R11.1).
+type Profile struct {
+	UserID   string
+	Username string
+	// AvatarPath is where the avatar is served, or "" when there is none and the
+	// client draws its placeholder (R11.3).
+	AvatarPath string
+	Season     domain.Season
+
+	// Calibrated is false until the player has played enough rated games. Until
+	// then the page shows GameNeeded instead of RP, rank and band (R11.1).
+	Calibrated  bool
+	Rating      float64
+	Rank        int
+	Band        string
+	GamesNeeded int
+
+	Games      int
+	Wins       int
+	Losses     int
+	Draws      int
+	WinPercent int
+}
+
+// Profile assembles one player's card. An unknown player is ErrNotFound, and an
+// unknown season surfaces from the board. Rank, band and RP are read off the
+// board rather than recomputed, so the profile and the leaderboard agree by
+// construction.
+func (s *Service) Profile(ctx context.Context, seasonID, userID string) (Profile, error) {
+	u, err := s.st.GetUserByID(ctx, userID)
+	if err != nil {
+		return Profile{}, err
+	}
+	hasAvatar, err := s.st.HasUserAvatar(ctx, userID)
+	if err != nil {
+		return Profile{}, err
+	}
+	board, err := s.board.Leaderboard(ctx, seasonID)
+	if err != nil {
+		return Profile{}, err
+	}
+
+	p := Profile{
+		UserID: userID, Username: u.Username,
+		AvatarPath: standings.AvatarPath(userID, hasAvatar),
+		Season:     board.Season,
+	}
+	r, err := s.st.GetPlayerRating(ctx, seasonID, userID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return Profile{}, err
+	}
+	if err == nil {
+		p.Games, p.Wins, p.Losses, p.Draws = r.Games, r.Wins, r.Losses, r.Draws
+		p.Calibrated = r.Calibrated()
+		// An uncalibrated player's RP is nobody's business yet — not even their
+		// own profile's: a half-calibrated card shows games to go instead (D25).
+		if p.Calibrated {
+			p.Rating = r.Rating
+		}
+	}
+	if p.Games > 0 {
+		p.WinPercent = int(math.Round(100 * float64(p.Wins) / float64(p.Games)))
+	}
+	if !p.Calibrated {
+		p.GamesNeeded = rating.CalibrationGames - p.Games
+		return p, nil
+	}
+	if row, band, ok := ranked(board, userID); ok {
+		p.Rating, p.Rank, p.Band = row.Rating, row.Rank, band
+	}
+	return p, nil
+}
+
+// ranked looks a player up on the board. A calibrated player is always there
+// (D25), so this is also what says a profile's numbers are trustworthy.
+func ranked(board standings.Leaderboard, userID string) (standings.Row, string, bool) {
+	for _, band := range board.Bands {
+		for _, row := range band.Players {
+			if row.UserID == userID {
+				return row, band.Label, true
+			}
+		}
+	}
+	return standings.Row{}, "", false
+}
+
+// HistoryEntry is one line of a player's match history (R11.2).
+type HistoryEntry struct {
+	MatchID string
+	// Opponent is the other side as the page should name them: a tracked
+	// opponent's current username, or — for a guest (D34) — the bracket name
+	// they were entered under, which is all anyone knows about them.
+	Opponent       string
+	OpponentUserID string
+	Result         Result
+	// RPDelta is the ±RP this match moved the player, as stored when the match
+	// was recorded; nil when the match predates that (R11.2).
+	RPDelta   *int
+	EventID   string
+	EventName string
+	Date      time.Time
+}
+
+// History returns a player's rated matches, newest first. A match the player was
+// not in is not theirs, and a match against a guest still counts (R11.2).
+func (s *Service) History(ctx context.Context, seasonID, userID string) ([]HistoryEntry, error) {
+	if _, err := s.st.GetUserByID(ctx, userID); err != nil {
+		return nil, err
+	}
+	if _, err := s.st.GetSeason(ctx, seasonID); err != nil {
+		return nil, err
+	}
+	matches, err := s.st.ListMatchesBySeason(ctx, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	names := newNamer(s.st)
+	out := []HistoryEntry{}
+	for _, m := range matches {
+		e, ok := names.entry(ctx, m, userID)
+		if !ok {
+			continue
+		}
+		out = append(out, e)
+	}
+	// Newest first. The id breaks a tie so the page cannot reshuffle between
+	// two reads of matches recorded in the same instant.
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].Date.Equal(out[j].Date) {
+			return out[i].Date.After(out[j].Date)
+		}
+		return out[i].MatchID > out[j].MatchID
+	})
+	return out, nil
+}
+
+// namer resolves the names a history needs — one account, one event — at most
+// once per read. A name that cannot be resolved stays empty rather than failing
+// the whole page.
+type namer struct {
+	st     store.Store
+	users  map[string]string
+	events map[string]string
+}
+
+func newNamer(st store.Store) *namer {
+	return &namer{st: st, users: map[string]string{}, events: map[string]string{}}
+}
+
+// entry renders one match from userID's side, or reports false when the player
+// was not in it.
+func (n *namer) entry(ctx context.Context, m domain.MatchResult, userID string) (HistoryEntry, bool) {
+	var opponent domain.MatchSide
+	var delta *int
+	var score float64
+	switch {
+	case m.A.UserID == userID:
+		opponent, delta, score = m.B, m.ARPDelta, m.ScoreA
+	case m.B.UserID == userID:
+		opponent, delta, score = m.A, m.BRPDelta, 1-m.ScoreA
+	default:
+		return HistoryEntry{}, false
+	}
+	e := HistoryEntry{
+		MatchID: m.ID, OpponentUserID: opponent.UserID, RPDelta: delta,
+		Result:    resultOf(score),
+		EventID:   m.EventID,
+		EventName: n.eventName(ctx, m.EventID),
+		Date:      m.CreatedAt,
+	}
+	if opponent.UserID != "" {
+		e.Opponent = n.username(ctx, opponent.UserID)
+	}
+	if e.Opponent == "" {
+		e.Opponent = opponent.Name // a guest's bracket name is the only name there is
+	}
+	return e, true
+}
+
+func (n *namer) username(ctx context.Context, userID string) string {
+	if name, ok := n.users[userID]; ok {
+		return name
+	}
+	name := ""
+	if u, err := n.st.GetUserByID(ctx, userID); err == nil {
+		name = u.Username
+	}
+	n.users[userID] = name
+	return name
+}
+
+func (n *namer) eventName(ctx context.Context, eventID string) string {
+	if eventID == "" {
+		return ""
+	}
+	if name, ok := n.events[eventID]; ok {
+		return name
+	}
+	name := ""
+	if ev, err := n.st.GetEvent(ctx, eventID); err == nil {
+		name = ev.Name
+	}
+	n.events[eventID] = name
+	return name
+}
+
+// resultOf reads a score from the player's own side of the match.
+func resultOf(score float64) Result {
+	switch {
+	case score > rating.ScoreDraw:
+		return ResultWin
+	case score < rating.ScoreDraw:
+		return ResultLoss
+	default:
+		return ResultDraw
+	}
+}
+
+// SetAvatar stores a player's avatar, replacing any previous one (R11.3). The
+// image is held to the same rule as a deck photo, and a rejected upload leaves
+// the previous avatar untouched.
+func (s *Service) SetAvatar(ctx context.Context, userID string, photo []byte) error {
+	if _, err := s.st.GetUserByID(ctx, userID); err != nil {
+		return err
+	}
+	ct, err := media.SniffImage(photo)
+	if err != nil {
+		return err
+	}
+	return s.st.SetUserAvatar(ctx, userID, photo, ct)
+}
+
+// Avatar returns an avatar's bytes for anyone who asks: the leaderboard is
+// public and draws them, so this is the one public per-player image (R11.3,
+// D61/D63). A player who has never uploaded one has none — ErrNotFound, which
+// the API serves as 404 and the client answers with its placeholder.
+func (s *Service) Avatar(ctx context.Context, userID string) ([]byte, string, error) {
+	return s.st.UserAvatar(ctx, userID)
+}

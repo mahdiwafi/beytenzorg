@@ -6,12 +6,14 @@
 > Where the two disagree, `SPEC.md` wins.
 >
 > Status tags: **[live]** built · **[split]** exists today as a tab of the signed-in
-> app (`/me`) and becomes its own URL · **[new]** not built yet.
+> app (`/me/registrations`) and becomes its own URL · **[new]** not built yet.
 
-> **Built so far:** the board at `/` (podium, bands, the visitor's own line), `/leaderboard`
-> as a redirect, the three auth screens, the navbar, and `/me` holding the existing
-> signed-in app. The routes marked **[split]** are still tabs inside `/me` — they move to
-> their own URLs next, which is also when the navbar grows its Events and Admin tabs.
+> **Built so far:** the board at `/` (podium, bands, the visitor's own line, every row a
+> link to its player), `/leaderboard` as a redirect, the three auth screens, the navbar,
+> and the profiles — `/me` (your card, avatar upload, last five, history preview),
+> `/me/matches` and `/players/<id>`. The signed-in app now lives at `/me/registrations`;
+> the routes marked **[split]** are still tabs inside it and move to their own URLs next,
+> which is also when the navbar grows its Events and Admin tabs.
 
 ---
 
@@ -42,12 +44,12 @@ Two constraints drive almost every layout decision:
 | `/login`, `/register`, `/forgot` | Auth | public | **[live]** |
 | `/events` | Event list, current season | signed-in | **[split]** |
 | `/events/<id>` | Event detail + "all matches" | signed-in | **[split]** |
-| `/players/<id>` | Another player's profile + history | signed-in | **[new]** |
-| `/me` | My profile — for now, the signed-in app (events · my registrations · admin) | signed-in | **[live]** |
-| `/me/matches` | My match history | signed-in | **[new]** |
-| `/me/registrations` | My events + my desk QR card | signed-in | **[split]** |
+| `/players/<id>` | Another player's profile + history | signed-in | **[live]** |
+| `/me` | My profile — card, avatar, last five, history preview | signed-in | **[live]** |
+| `/me/matches` | My match history, searched and filtered | signed-in | **[live]** |
+| `/me/registrations` | The signed-in app: events · my registrations · admin, and my desk QR card | signed-in | **[live]** |
 | `/me/registrations/<id>` | One registration: card, deck, retake note | signed-in | **[split]** |
-| `/account` | Change password, log out | signed-in | **[split]** (today a panel on `/me`) |
+| `/account` | Change password, log out | signed-in | **[split]** (today a panel on `/me/registrations`) |
 | `/scan?code=…` | **The desk page** | admin | **[live]** |
 | `/admin` | Seasons & events | admin | **[split]** |
 | `/admin/events/<id>` | Event workspace: queue, bracket, matches, join QR | admin | **[split]** |
@@ -305,7 +307,7 @@ it must answer one question — *is this the right player, and are they paid?*
 - **States to draw once, reused everywhere:** empty, loading (skeleton), error +
   retry, offline/at-the-venue, "you need an account to do this", 404.
 - **The calibrating state:** `calibrating` with "n of 8 games" instead of a
-  number is a first-class state, on the board's profile and on `/me`.
+  number is a first-class state, on the board's profile and on a player's card.
 
 ---
 

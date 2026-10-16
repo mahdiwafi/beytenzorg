@@ -8,13 +8,19 @@ import (
 
 // --- rank points & standings (R8/R9), postgres ---
 
-const ratingCols = `r.season_id, r.user_id, u.username, r.rating, r.games,
-       r.wins, r.losses, r.draws, r.updated_at`
+const ratingCols = `r.season_id, r.user_id, u.username, (a.user_id IS NOT NULL), r.rating,
+       r.games, r.wins, r.losses, r.draws, r.updated_at`
+
+// ratingFrom joins the user (for the username) and the avatar table (for
+// whether the board and a profile should point at an avatar image, R9.3/R11.3).
+const ratingFrom = `FROM player_ratings r
+JOIN users u ON u.id = r.user_id
+LEFT JOIN user_avatars a ON a.user_id = r.user_id`
 
 func (p *PostgresStore) GetPlayerRating(ctx context.Context, seasonID, userID string) (domain.PlayerRating, error) {
 	row := p.pool.QueryRow(ctx, `
 SELECT `+ratingCols+`
-FROM player_ratings r JOIN users u ON u.id = r.user_id
+`+ratingFrom+`
 WHERE r.season_id = $1 AND r.user_id = $2`, seasonID, userID)
 	return scanRating(row)
 }
@@ -22,7 +28,7 @@ WHERE r.season_id = $1 AND r.user_id = $2`, seasonID, userID)
 func (p *PostgresStore) ListSeasonRatings(ctx context.Context, seasonID string) ([]domain.PlayerRating, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT `+ratingCols+`
-FROM player_ratings r JOIN users u ON u.id = r.user_id
+`+ratingFrom+`
 WHERE r.season_id = $1
 ORDER BY r.rating DESC, u.username`, seasonID)
 	if err != nil {
@@ -52,10 +58,12 @@ func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult, r
 
 	_, err = tx.Exec(ctx, `
 INSERT INTO matches (id, season_id, event_id, source, external_id,
-                     a_user_id, a_name, b_user_id, b_name, a_score, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                     a_user_id, a_name, b_user_id, b_name, a_score,
+                     a_rp_delta, b_rp_delta, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
-		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.CreatedAt)
+		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA,
+		m.ARPDelta, m.BRPDelta, m.CreatedAt)
 	if isUniqueViolation(err) {
 		return domain.ErrMatchExists
 	}
@@ -86,7 +94,8 @@ func (p *PostgresStore) GetMatchByExternalID(ctx context.Context, source, extern
 	}
 	row := p.pool.QueryRow(ctx, `
 SELECT id, season_id, event_id, source, external_id,
-       a_user_id, a_name, b_user_id, b_name, a_score, created_at
+       a_user_id, a_name, b_user_id, b_name, a_score,
+       a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 	return scanMatch(row)
 }
@@ -94,7 +103,8 @@ FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 func (p *PostgresStore) ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT id, season_id, event_id, source, external_id,
-       a_user_id, a_name, b_user_id, b_name, a_score, created_at
+       a_user_id, a_name, b_user_id, b_name, a_score,
+       a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE season_id = $1 ORDER BY created_at`, seasonID)
 	if err != nil {
 		return nil, err
@@ -113,7 +123,7 @@ FROM matches WHERE season_id = $1 ORDER BY created_at`, seasonID)
 
 func scanRating(row interface{ Scan(...any) error }) (domain.PlayerRating, error) {
 	var r domain.PlayerRating
-	if err := row.Scan(&r.SeasonID, &r.UserID, &r.Username, &r.Rating,
+	if err := row.Scan(&r.SeasonID, &r.UserID, &r.Username, &r.HasAvatar, &r.Rating,
 		&r.Games, &r.Wins, &r.Losses, &r.Draws, &r.UpdatedAt); err != nil {
 		return domain.PlayerRating{}, mapNoRows(err)
 	}
@@ -123,7 +133,8 @@ func scanRating(row interface{ Scan(...any) error }) (domain.PlayerRating, error
 func scanMatch(row interface{ Scan(...any) error }) (domain.MatchResult, error) {
 	var m domain.MatchResult
 	if err := row.Scan(&m.ID, &m.SeasonID, &m.EventID, &m.Source, &m.ExternalID,
-		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.CreatedAt); err != nil {
+		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA,
+		&m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
 		return domain.MatchResult{}, mapNoRows(err)
 	}
 	return m, nil

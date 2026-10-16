@@ -89,11 +89,13 @@ export function Board({ board }: { board: Leaderboard | null }) {
             {mine ? (
               <>
                 <span className="lb-rank">{mine.rank}</span>
-                <Avatar name={mine.username} size={36} />
+                <Avatar name={mine.username} src={mine.avatar_url} size={36} />
                 <span className="lb-name">
-                  <b>
-                    {mine.username} <span className="you-tag">You</span>
-                  </b>
+                  <Link href="/me">
+                    <b>
+                      {mine.username} <span className="you-tag">You</span>
+                    </b>
+                  </Link>
                   <em>{record(mine)}</em>
                 </span>
                 <span className="lb-pts">{mine.rating.toLocaleString()}</span>
@@ -107,7 +109,7 @@ export function Board({ board }: { board: Leaderboard | null }) {
                   <em>Not on the board yet — RP appears after 8 rated matches</em>
                 </span>
                 <Link className="link" href="/me">
-                  My stuff →
+                  My profile →
                 </Link>
               </>
             )}
@@ -180,11 +182,14 @@ function Slot({ player, place }: { player: LeaderboardPlayer; place: 1 | 2 | 3 }
     <>
       <Avatar
         name={player.username}
+        src={player.avatar_url}
         size={place === 1 ? 82 : 64}
         ring={MEDALS[place - 1]}
         medal={place}
       />
-      <div className="pname">{player.username}</div>
+      <Link className="pname" href={`/players/${player.user_id}`}>
+        {player.username}
+      </Link>
       <div className="ptag">{place === 1 ? "Champion" : `${place}${place === 2 ? "nd" : "rd"} place`}</div>
       <div className="ppts">{player.rating.toLocaleString()}</div>
       <div className={`pedestal pedestal--${place}`}>
@@ -215,20 +220,24 @@ function Crown() {
   );
 }
 
+// A row is the way into a profile (R9.3): the whole line is the link, so the
+// tap target is the row and not the username in it.
 function BoardRow({ player, delay: after }: { player: LeaderboardPlayer; delay: number }) {
-  const delayNamed = delay(after);
   return (
-    <li
-      className={player.top10 ? "lb-row is-top rise" : "lb-row rise"}
-      style={delayNamed}
-    >
-      <span className="lb-rank">{player.rank}</span>
-      <Avatar name={player.username} size={36} />
-      <span className="lb-name">
-        <b>{player.username}</b>
-        <em>{record(player)}</em>
-      </span>
-      <span className="lb-pts">{player.rating.toLocaleString()}</span>
+    <li>
+      <Link
+        className={player.top10 ? "lb-row is-top rise" : "lb-row rise"}
+        style={delay(after)}
+        href={`/players/${player.user_id}`}
+      >
+        <span className="lb-rank">{player.rank}</span>
+        <Avatar name={player.username} src={player.avatar_url} size={36} />
+        <span className="lb-name">
+          <b>{player.username}</b>
+          <em>{record(player)}</em>
+        </span>
+        <span className="lb-pts">{player.rating.toLocaleString()}</span>
+      </Link>
     </li>
   );
 }

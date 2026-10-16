@@ -9,6 +9,7 @@ import (
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/catalog"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/media"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 )
 
@@ -203,7 +204,7 @@ func TestAC_R4_2_InvalidPartAndDeckPhotoRejected(t *testing.T) {
 	}
 
 	// Oversized image is rejected too.
-	err = svc.UploadDeckPhoto(ctx, "user-1", reg.ID, make([]byte, maxImageBytes+1))
+	err = svc.UploadDeckPhoto(ctx, "user-1", reg.ID, make([]byte, media.MaxImageBytes+1))
 	if !errors.Is(err, domain.ErrInvalidImage) {
 		t.Fatalf("oversized: got %v, want ErrInvalidImage", err)
 	}

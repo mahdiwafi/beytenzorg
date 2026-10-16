@@ -2001,3 +2001,387 @@ input[type="datetime-local"].input {
   .nav-users { padding-left: 10px; }
   .nav-users .faint { display: none; }
 }
+
+/* ==================================================================
+   The profile and the match history (R11)
+
+   A sibling of the board (D63): the same dark glass, the same 720px
+   column, the same lime on green. The signed-in app's khaki panels
+   (D53) stay the app's own language — these two pages are what the
+   rest of the club sees, so they read as the board does.
+   ================================================================== */
+
+.page-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 26px 18px 140px;
+}
+
+/* ---- the identity card ---- */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background:
+    radial-gradient(600px 260px at 0% 0%, rgba(189, 214, 49, 0.14), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 60%);
+  box-shadow: var(--shadow-1);
+}
+.hero .ring {
+  --gap: 4px;
+}
+.hero__face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.hero__id {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+  flex: 1;
+}
+.hero__name {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hero__meta {
+  color: var(--muted);
+  font-size: 13.5px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.hero__rp {
+  margin-left: auto;
+  text-align: right;
+}
+.hero__rp b {
+  display: block;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--brand-bright);
+  font-variant-numeric: tabular-nums;
+}
+/* An uncalibrated player's card is not a smaller number — it is no number. */
+.hero__rp b.is-muted {
+  font-size: 22px;
+  color: var(--muted);
+  letter-spacing: -0.01em;
+}
+.hero__rp span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* Replace-avatar, under the ring — the one control only your own card has. */
+.avatar-edit {
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.avatar-edit:hover:not(:disabled) {
+  color: var(--brand-bright);
+  border-color: var(--border-brand);
+}
+.avatar-edit:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* ---- the four numbers ---- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+.stat {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background-color: var(--surface);
+  background-image: var(--grad-card);
+}
+.stat__lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.stat__num {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 26px;
+  font-weight: 700;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.stat__sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.stat--accent .stat__num {
+  color: var(--brand-bright);
+}
+
+/* ---- the season's curve ---- */
+.spark {
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin-top: 8px;
+  overflow: visible;
+}
+
+/* ---- last five ---- */
+.form5 {
+  display: flex;
+  gap: 5px;
+}
+.form5 i {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  font-style: normal;
+}
+.form5 i.w {
+  background: rgba(138, 197, 65, 0.2);
+  color: var(--brand-bright);
+  border: 1px solid rgba(138, 197, 65, 0.4);
+}
+.form5 i.l {
+  background: var(--danger-soft);
+  color: #ffb3ba;
+  border: 1px solid rgba(255, 90, 104, 0.35);
+}
+.form5 i.d {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+/* ---- search and filters ---- */
+.mtoolbar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.mtoolbar .input-wrap {
+  flex: 1;
+  min-width: 220px;
+}
+.filters {
+  display: flex;
+  gap: 6px;
+}
+.fbtn {
+  padding: 7px 13px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    background var(--dur) var(--ease);
+}
+.fbtn:hover {
+  color: var(--fg);
+  border-color: var(--border-brand);
+}
+.fbtn.is-active {
+  background: var(--lime);
+  color: var(--on-brand);
+  border-color: transparent;
+  font-weight: 800;
+}
+
+/* ---- one match a line ---- */
+.mlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.match {
+  display: grid;
+  grid-template-columns: 6px 56px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.match:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+.match__bar {
+  width: 6px;
+  height: 38px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.match.is-win .match__bar {
+  background: var(--brand-grad);
+}
+.match.is-loss .match__bar {
+  background: linear-gradient(180deg, #ff8f99, #d64d5b);
+}
+.match__res {
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.match.is-win .match__res {
+  color: var(--brand-bright);
+}
+.match.is-loss .match__res {
+  color: #ffb3ba;
+}
+.match__opp {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.match__vs {
+  font-weight: 700;
+  font-size: 14.5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.match__vs .pre {
+  color: var(--faint);
+  font-weight: 600;
+  font-size: 12px;
+}
+.match__meta {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.match__delta {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-weight: 800;
+  font-size: 15px;
+  min-width: 58px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+.match.is-win .match__delta {
+  color: var(--brand-bright);
+}
+.match.is-loss .match__delta {
+  color: #ffb3ba;
+}
+
+@media (max-width: 900px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  .page-wrap {
+    padding: 18px 14px 96px;
+  }
+  .hero {
+    padding: 18px;
+    gap: 14px;
+  }
+  .hero__name {
+    font-size: 22px;
+  }
+  .hero__rp {
+    margin-left: 0;
+    margin-top: 4px;
+    text-align: left;
+    width: 100%;
+  }
+  .hero__rp b {
+    font-size: 34px;
+  }
+  .stat-grid {
+    gap: 9px;
+    margin-top: 12px;
+  }
+  .stat {
+    padding: 12px;
+  }
+  .stat__num {
+    font-size: 22px;
+  }
+  /* Opponent left, result and ±RP stacked on the right. */
+  .match {
+    grid-template-columns: 6px 1fr auto;
+    grid-template-areas:
+      "bar opp res"
+      "bar meta delta";
+    row-gap: 6px;
+    padding: 12px 14px;
+  }
+  .match__bar {
+    grid-area: bar;
+    height: 44px;
+  }
+  .match__res {
+    grid-area: res;
+    justify-self: end;
+  }
+  .match__opp {
+    grid-area: opp;
+  }
+  .match__meta {
+    grid-area: meta;
+  }
+  .match__delta {
+    grid-area: delta;
+    justify-self: end;
+  }
+}

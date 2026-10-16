@@ -5,7 +5,6 @@
 package checkin
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,12 +15,11 @@ import (
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/id"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/media"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 )
 
 const (
-	// maxImageBytes caps the single deck photo (AC-R4.2).
-	maxImageBytes = 5 << 20
 	// defaultWhatsAppTo is the "record" channel used before real credentials
 	// exist (D8). Recipients are wired up later without code changes.
 	defaultWhatsAppTo = "whatsapp-record"
@@ -267,7 +265,7 @@ func (s *Service) UploadDeckPhoto(ctx context.Context, userID, regID string, pho
 	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
 		return domain.ErrBeyNotEditable
 	}
-	ct, err := normalizeImage(photo)
+	ct, err := media.SniffImage(photo)
 	if err != nil {
 		return err
 	}
@@ -300,7 +298,7 @@ func (s *Service) AdminDeckPhoto(ctx context.Context, regID string, photo []byte
 	if reg.Status != domain.RegStatusRegistered && reg.Status != domain.RegStatusSubmitted {
 		return domain.ErrBeyNotEditable
 	}
-	ct, err := normalizeImage(photo)
+	ct, err := media.SniffImage(photo)
 	if err != nil {
 		return err
 	}
@@ -625,7 +623,7 @@ func (s *Service) deckSize(ctx context.Context, reg domain.Registration) (int, e
 
 // validateParts checks every part exists, is enabled, fills its slot, and that
 // together they form one of the three legal bey shapes (AC-R4.2, R4.5). Photos
-// are validated separately in normalizeImage.
+// are validated separately in internal/media.
 func (s *Service) validateParts(ctx context.Context, in BeyInput) error {
 	lookup := func(id string) (domain.BeyPart, error) {
 		if id == "" {
@@ -802,25 +800,5 @@ func (s *Service) forward(ctx context.Context, reg domain.Registration, beys []d
 	}
 	if err := s.wa.Send(ctx, m); err != nil {
 		s.logf("whatsapp forward failed for registration %s: %v", reg.ID, err)
-	}
-}
-
-// normalizeImage sniffs the magic bytes and caps the size (AC-R4.2). The
-// browser-provided content type is not trusted.
-func normalizeImage(data []byte) (string, error) {
-	if len(data) == 0 || len(data) > maxImageBytes {
-		return "", domain.ErrInvalidImage
-	}
-	switch {
-	case len(data) >= 8 && bytes.Equal(data[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}):
-		return "image/png", nil
-	case len(data) >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff:
-		return "image/jpeg", nil
-	case len(data) >= 6 && (bytes.Equal(data[:6], []byte("GIF87a")) || bytes.Equal(data[:6], []byte("GIF89a"))):
-		return "image/gif", nil
-	case len(data) >= 12 && bytes.Equal(data[:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")):
-		return "image/webp", nil
-	default:
-		return "", domain.ErrInvalidImage
 	}
 }

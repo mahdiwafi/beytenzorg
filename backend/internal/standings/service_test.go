@@ -332,3 +332,67 @@ func TestCalibrationCompletesWithinOneEvent(t *testing.T) {
 		t.Errorf("record = %d-%d, want %d-0", row.Wins, row.Losses, rating.CalibrationGames)
 	}
 }
+
+// AC-R11.2 (the storage side) — every match stores the ±RP it moved each tracked
+// side, and those numbers add up to the RP the player actually gained or lost.
+// That telescoping is what lets a profile print a history whose ±RP column
+// explains the RP above it, and it is why the delta is the difference of the
+// two ROUNDED ratings rather than a raw float.
+func TestApplyResultStoresRPDeltaThatTelescopes(t *testing.T) {
+	svc, st, seasonID := newSeason(t)
+	ctx := context.Background()
+	alpha := seedUser(t, st, "alpha")
+	beta := seedUser(t, st, "beta")
+
+	// A win, a loss to a guest (D34), then another win.
+	played := []struct {
+		externalID string
+		b          domain.MatchSide
+		scoreA     float64
+		wantSign   int // the sign alpha's stored ±RP must have
+	}{
+		{"m1", domain.MatchSide{UserID: beta.ID, Name: "beta"}, rating.ScoreWin, 1},
+		{"m2", domain.MatchSide{Name: "guest-of-honour"}, rating.ScoreLoss, -1},
+		{"m3", domain.MatchSide{UserID: beta.ID, Name: "beta"}, rating.ScoreWin, 1},
+	}
+	sum := 0
+	for _, g := range played {
+		m, applied, err := svc.ApplyResult(ctx, ApplyInput{
+			SeasonID: seasonID, Source: "challonge", ExternalID: g.externalID,
+			A: domain.MatchSide{UserID: alpha.ID, Name: "alpha"}, B: g.b, ScoreA: g.scoreA,
+		})
+		if err != nil || !applied {
+			t.Fatalf("apply %s: applied=%v err=%v", g.externalID, applied, err)
+		}
+		if m.ARPDelta == nil {
+			t.Fatalf("%s: alpha's ±RP was not stored", g.externalID)
+		}
+		if *m.ARPDelta*g.wantSign <= 0 {
+			t.Errorf("%s: alpha's ±RP = %d, want a %s number", g.externalID, *m.ARPDelta, signName(g.wantSign))
+		}
+		sum += *m.ARPDelta
+		// A guest is nobody's rating row, so it has no ±RP to report.
+		if g.b.UserID == "" && m.BRPDelta != nil {
+			t.Errorf("%s: guest side carries ±RP %d, want none", g.externalID, *m.BRPDelta)
+		}
+		if g.b.UserID != "" && m.BRPDelta == nil {
+			t.Errorf("%s: beta's ±RP was not stored", g.externalID)
+		}
+	}
+
+	final, err := st.GetPlayerRating(ctx, seasonID, alpha.ID)
+	if err != nil {
+		t.Fatalf("final rating: %v", err)
+	}
+	want := rating.DisplayRating(final.Rating) - rating.DisplayRating(rating.BaseRating)
+	if sum != want {
+		t.Errorf("±RP sum = %d, want %d (the change in alpha's displayed RP)", sum, want)
+	}
+}
+
+func signName(sign int) string {
+	if sign < 0 {
+		return "negative"
+	}
+	return "positive"
+}
