@@ -1,0 +1,375 @@
+"use client";
+
+// The admin's half of the signed-in app (R1.6/R2/R5/R10): seasons, events, and
+// the two buttons that push an event's bracket into the season's Rank Points.
+//
+// Like the player panels, these take the data as props — /admin owns the
+// loading, this owns the actions. The review screen is pulled in on demand: it
+// carries the QR renderer and only an admin ever opens it.
+
+import { FormEvent, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import {
+  AdminUser,
+  adminResetPassword,
+  adminSyncRatings,
+  adminSyncToBracket,
+  createEvent,
+  createSeason,
+  EventView,
+  gFormat,
+  listUsers,
+  Season,
+  setUserRole,
+} from "@/lib/api";
+import { EventMatchesPanel } from "@/components/events";
+import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
+
+const AdminReview = dynamic(
+  () => import("@/components/bey").then((m) => m.AdminReview),
+  { ssr: false },
+);
+
+export function AdminPanel(props: {
+  token: string;
+  seasons: Season[];
+  events: EventView[];
+  username: string;
+  onSeasonsChanged: () => void;
+  onStatus: (id: string, status: string) => void;
+  onAdminEvents: () => void;
+  onReview: (eventId: string) => void;
+}) {
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
+  const [ratingMsg, setRatingMsg] = useState<{ id: string; text: string; ok: boolean } | null>(null);
+  const [viewingMatchesId, setViewingMatchesId] = useState<string | null>(null);
+
+  // R10: fold the bracket's finished matches into the season's Rank Points.
+  // Idempotent, so the button doubles as the "did everything land?" repair.
+  async function syncRatings(evId: string) {
+    setSyncing(evId);
+    setRatingMsg(null);
+    try {
+      const res = await adminSyncRatings(props.token, evId);
+      setRatingMsg({ id: evId, text: res.message, ok: true });
+    } catch (ex) {
+      setRatingMsg({ id: evId, text: ex instanceof Error ? ex.message : "Rating sync failed", ok: false });
+    } finally {
+      setSyncing(null);
+    }
+  }
+
+  // Event-card Challonge action: create the event's two-stage bracket (groups →
+  // double elim) when it has none yet, then add every CONFIRMED participant to
+  // it (idempotent).
+  async function syncBracket(evId: string) {
+    setSyncing(evId);
+    setSyncMsg(null);
+    try {
+      const res = await adminSyncToBracket(props.token, evId);
+      setSyncMsg({ id: evId, text: res.message, ok: true, bracketUrl: res.bracket_url });
+      props.onAdminEvents(); // refresh so the card shows the new bracket link
+    } catch (ex) {
+      setSyncMsg({ id: evId, text: ex instanceof Error ? ex.message : "Challonge sync failed", ok: false });
+    } finally {
+      setSyncing(null);
+    }
+  }
+
+  return (
+    <section>
+      <h2 className="h2" style={{ marginBottom: 12 }}>Admin</h2>
+      <div className="card-grid">
+        <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
+        <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
+        <UsersCard token={props.token} />
+      </div>
+
+      <div className="section-head">
+        <h2 className="h2">All events</h2>
+        <button className="btn btn--ghost btn--sm" onClick={props.onAdminEvents}>Load all events</button>
+      </div>
+      <div className="card-grid">
+        {props.events.map((ev, idx) => (
+          <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
+            <div className="between">
+              <h3 className="card-title">{ev.name}</h3>
+              <span className="status" style={dot(statusColor(ev.status))}>{statusLabel(ev.status)}</span>
+            </div>
+            <p className="muted">{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
+            <p className="muted">Season: {ev.season_name || ev.season_id}</p>
+            {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+              <a className="link"
+                href={(syncMsg?.id === ev.id && syncMsg.bracketUrl) || ev.challonge_url || undefined}
+                target="_blank" rel="noreferrer">
+                Challonge bracket ↗
+              </a>
+            )}
+            <div className="row" style={{ alignItems: "center" }}>
+              {["draft", "open", "closed", "completed"].map((st) => (
+                <button key={st} className="btn btn--ghost btn--sm"
+                  disabled={ev.status === st}
+                  onClick={() => props.onStatus(ev.id, st)}>
+                  {statusLabel(st)}
+                </button>
+              ))}
+              <button className="btn btn--ghost btn--sm"
+                onClick={() => props.onReview(ev.id)}>
+                Review registrations
+              </button>
+              {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+                <button className="btn btn--ghost btn--sm"
+                  onClick={() => setViewingMatchesId(viewingMatchesId === ev.id ? null : ev.id)}>
+                  {viewingMatchesId === ev.id ? "Hide matches" : "View matches"}
+                </button>
+              )}
+              <button className="btn btn--soft btn--sm"
+                title="Creates the event's two-stage Challonge bracket (groups → double elim) if it doesn't exist yet, then adds every confirmed participant."
+                disabled={syncing === ev.id}
+                onClick={() => syncBracket(ev.id)}>
+                {syncing === ev.id ? "Syncing…" : "Create bracket + add confirmed"}
+              </button>
+              {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+                <button className="btn btn--soft btn--sm"
+                  title="Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again."
+                  disabled={syncing === ev.id}
+                  onClick={() => syncRatings(ev.id)}>
+                  {syncing === ev.id ? "Syncing…" : "Sync results → RP"}
+                </button>
+              )}
+            </div>
+            {syncMsg?.id === ev.id && (
+              <p className={syncMsg.ok ? "alert alert--ok" : "alert alert--err"}>{syncMsg.text}</p>
+            )}
+            {ratingMsg?.id === ev.id && (
+              <p className={ratingMsg.ok ? "alert alert--ok" : "alert alert--err"}>{ratingMsg.text}</p>
+            )}
+          </article>
+        ))}
+      </div>
+      {(() => {
+        const v = props.events.find((ev) => ev.id === viewingMatchesId);
+        return v ? (
+          <EventMatchesPanel key={v.id} token={props.token} ev={v} username={props.username} onClose={() => setViewingMatchesId(null)} />
+        ) : null;
+      })()}
+    </section>
+  );
+}
+
+// The review screen, opened from an event card. Kept here so /admin does not
+// have to know about the QR renderer.
+export function AdminReviewModal(props: { token: string; eventId: string; onClose: () => void }) {
+  return <AdminReview token={props.token} eventId={props.eventId} onClose={props.onClose} />;
+}
+
+// R1.6 — an existing admin grants the admin role in-app, so the league is never
+// owned by whoever registered first.
+export function UsersCard(props: { token: string }) {
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  // R1.7 — the temporary password, shown once for the admin to hand over.
+  const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listUsers(props.token)
+      .then((res) => { if (alive) setUsers(res.users); })
+      .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : "Could not load users"); });
+    return () => { alive = false; };
+  }, [props.token]);
+
+  async function toggle(u: AdminUser) {
+    setBusy(u.id);
+    setErr("");
+    setMsg("");
+    const next = u.role === "admin" ? "participant" : "admin";
+    try {
+      const res = await setUserRole(props.token, u.id, next);
+      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      setMsg(res.message);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not change the role");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reset(u: AdminUser) {
+    setBusy(u.id);
+    setErr("");
+    setMsg("");
+    setTemp(null);
+    try {
+      const res = await adminResetPassword(props.token, u.id);
+      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      setMsg(res.message);
+      setTemp({ username: res.user.username, password: res.password });
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not reset the password");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h3 className="card-title">Admins</h3>
+      <p className="muted">
+        Promote a participant here. They sign in again and see the admin tab.
+        If someone is locked out, issue them a temporary password.
+      </p>
+      {users === null ? (
+        err ? <p className="alert alert--err">{err}</p> : <div className="skeleton" style={{ height: 52 }} />
+      ) : (
+        <div className="stack" style={{ gap: 6 }}>
+          {users.map((u) => (
+            <div key={u.id} className="user-row">
+              <span className="user-who">
+                <span className="board-name">
+                  {u.username}
+                  <em className="chip chip--lime">{u.role}</em>
+                  {u.password_reset_requested && <em className="chip chip--warn">wants reset</em>}
+                </span>
+                <span className="board-record">{u.email}</span>
+              </span>
+              <span className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
+                  {busy === u.id ? "Working…" : "Reset password"}
+                </button>
+                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
+                  {busy === u.id ? "Working…" : u.role === "admin" ? "Make participant" : "Make admin"}
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {temp && (
+        <p className="temp-pw">
+          Temporary password for <strong>{temp.username}</strong>:{" "}
+          <code>{temp.password}</code>
+          <br />
+          <span className="muted">Shown once — pass it on; they change it after signing in.</span>
+        </p>
+      )}
+      {msg && <p className="alert alert--ok">{msg}</p>}
+      {users !== null && err && <p className="alert alert--err">{err}</p>}
+    </section>
+  );
+}
+
+function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => void }) {
+  const [name, setName] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [err, setErr] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    if (!start || !end || end <= start) { setErr("End date must be after start date"); return; }
+    try {
+      await createSeason(props.token, {
+        name,
+        starts_at: new Date(start + "T00:00:00").toISOString(),
+        ends_at: new Date(end + "T00:00:00").toISOString(),
+      });
+      setName(""); setStart(""); setEnd("");
+      props.onChanged();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Failed to create season");
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h3 className="card-title">New season</h3>
+      <p className="muted">Existing: {props.seasons.map((s) => s.name).join(", ") || "none"}</p>
+      <input className="input" placeholder="Name e.g. 2026-1" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">Start <input className="input" type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
+      <label className="field">End <input className="input" type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
+      {err && <p className="alert alert--err">{err}</p>}
+      <button className="btn btn--primary" type="submit">Create season</button>
+    </form>
+  );
+}
+
+function EventForm(props: { token: string; seasons: Season[]; onCreated: () => void }) {
+  const [seasonId, setSeasonId] = useState("");
+  const [name, setName] = useState("");
+  const [date, setDate] = useState("");
+  const [location, setLocation] = useState("");
+  const [price, setPrice] = useState("50000");
+  const [deck, setDeck] = useState("1"); // G format
+  const [status, setStatus] = useState<string>("draft");
+  const [link, setLink] = useState("");
+  const [err, setErr] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    const deckSize = Number(deck);
+    if (!seasonId || !name || !date) { setErr("Season, name and date are required"); return; }
+    if (!Number.isInteger(deckSize) || deckSize < 1) { setErr("Format must be 1G or more (1G = 1 bey, 3G = 3 beys…)"); return; }
+    try {
+      await createEvent(props.token, {
+        season_id: seasonId,
+        name,
+        date: new Date(date).toISOString(),
+        location,
+        price_idr: Number(price) || 0,
+        deck_size: deckSize,
+        status: status as EventView["status"],
+        // is_rated is left to the server: every event made here is rated (D36).
+        challonge_url: link || null,
+      });
+      setName(""); setDate(""); setLocation(""); setLink(""); setStatus("draft");
+      props.onCreated();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Failed to create event");
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h3 className="card-title">New event</h3>
+      <select className="input" value={seasonId} onChange={(e) => setSeasonId(e.target.value)} required>
+        <option value="">Season…</option>
+        {props.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+      <input className="input" placeholder="Event name" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">Date &amp; time
+        <input className="input" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
+      </label>
+      <input className="input" placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
+      <div className="row">
+        <label className="field">Price (IDR)
+          <input className="input" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+        </label>
+        <label className="field">Format
+          <select className="input" value={deck} onChange={(e) => setDeck(e.target.value)}>
+            <option value="1">1G — 1 bey (3 parts)</option>
+            <option value="3">3G — 3 beys (9 parts)</option>
+            <option value="4">4G — 4 beys (12 parts)</option>
+            <option value="5">5G — 5 beys (15 parts)</option>
+          </select>
+        </label>
+        <label className="field">Status
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="draft">draft</option>
+            <option value="open">open</option>
+            <option value="closed">closed</option>
+          </select>
+        </label>
+      </div>
+      <p className="muted">Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.</p>
+      <input className="input" placeholder="Challonge link (optional)" value={link} onChange={(e) => setLink(e.target.value)} />
+      {err && <p className="alert alert--err">{err}</p>}
+      <button className="btn btn--primary" type="submit">Create event</button>
+    </form>
+  );
+}

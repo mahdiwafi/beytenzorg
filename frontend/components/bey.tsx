@@ -31,22 +31,7 @@ import {
   submitBey,
   uploadDeckPhoto,
 } from "@/lib/api";
-
-export const REG_STATUS_LABEL: Record<string, string> = {
-  registered: "Registered",
-  submitted: "Deck submitted",
-  confirmed: "Confirmed",
-  added_to_bracket: "In bracket",
-  cancelled: "Cancelled",
-};
-
-const REG_STATUS_COLOR: Record<string, string> = {
-  registered: "#6b7060",
-  submitted: "#ffb020",
-  confirmed: "#8ac541",
-  added_to_bracket: "#bdd631",
-  cancelled: "#ff4d5e",
-};
+import { dot, statusColor, statusLabel } from "@/lib/ui";
 
 function editable(s: string) {
   return s === "registered" || s === "submitted";
@@ -54,15 +39,10 @@ function editable(s: string) {
 
 export function StatusPill({ status }: { status: string }) {
   return (
-    <span className="status" style={dot(REG_STATUS_COLOR[status] ?? "#6b7060")}>
-      {REG_STATUS_LABEL[status] ?? status}
+    <span className="status" style={dot(statusColor(status))}>
+      {statusLabel(status)}
     </span>
   );
-}
-
-// Status-pill colour arrives as the `--dot` custom property.
-function dot(color: string): React.CSSProperties {
-  return { "--dot": color } as React.CSSProperties;
 }
 
 export function PhotoImg({

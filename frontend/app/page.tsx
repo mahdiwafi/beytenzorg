@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Board } from "@/components/board";
 import { Navbar } from "@/components/navbar";
 import { getLeaderboard } from "@/lib/server-api";
@@ -19,7 +20,17 @@ export const metadata: Metadata = {
   description: "Rank Points, percentile bands and this season's top players.",
 };
 
-export default async function BoardPage() {
+export default async function BoardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ scan?: string }>;
+}) {
+  // A desk QR written before D48 encoded `/?<scan code>` and a link like that
+  // may still be in a WhatsApp thread or a printed card. Forward it to the desk
+  // page rather than land on the board and silently drop the code.
+  const { scan } = await searchParams;
+  if (scan) redirect(`/scan?code=${encodeURIComponent(scan)}`);
+
   const board = await getLeaderboard();
   return (
     <>

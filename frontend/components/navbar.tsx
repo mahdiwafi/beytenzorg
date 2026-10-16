@@ -11,19 +11,30 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { User } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { signOut, useSession } from "@/lib/session";
 
-// `auth: true` = only shown to a signed-in visitor.
-//
-// Events and Admin are absent on purpose: they are still the tabs inside
-// /me/registrations, and a nav entry that 404s is worse than a shorter nav. They
-// appear here as the panels move to their own URLs.
+// Every URL of the signed-in app is here, because every screen of it has a URL
+// now: the three the old /me page held as tabs (events, my registrations,
+// admin), your profile, and your account. `auth` means "only a signed-in
+// visitor", `admin` means "only an admin" — a participant never sees a tab that
+// would bounce them.
 const TABS = [
-  { href: "/", label: "Leaderboard", auth: false },
-  { href: "/me", label: "Me", auth: true },
-  { href: "/me/registrations", label: "Registrations", auth: true },
+  { href: "/", label: "Leaderboard", auth: false, admin: false },
+  { href: "/me", label: "Me", auth: true, admin: false },
+  { href: "/events", label: "Events", auth: true, admin: false },
+  { href: "/me/registrations", label: "Registrations", auth: true, admin: false },
+  { href: "/admin", label: "Admin", auth: true, admin: true },
+  { href: "/account", label: "Account", auth: true, admin: false },
 ];
+
+// A visitor sees the board and nothing that would bounce them at /login; a
+// signed-in participant sees everything but Admin.
+function visibleTabs(ready: boolean, account: User | null) {
+  if (!ready || !account) return TABS.filter((t) => !t.auth);
+  return TABS.filter((t) => !t.admin || account.role === "admin");
+}
 
 export function Navbar() {
   const { token, account, ready } = useSession();
@@ -53,7 +64,7 @@ export function Navbar() {
         </Link>
 
         <nav className="nav-tabs" aria-label="Sections">
-          {TABS.filter((t) => !t.auth || ready).map((t) => {
+          {visibleTabs(ready, account).map((t) => {
             const active = t.href === current;
             return (
               <Link

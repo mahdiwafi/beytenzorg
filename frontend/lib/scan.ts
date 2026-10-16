@@ -1,8 +1,9 @@
 "use client";
 
-// Helpers for the desk QR (R5.5), shared by the two places a scan can land: the
-// /scan page (D48) and the home page, which only sees a legacy `?scan=` link or
-// the signed-out hand-off and forwards it to /scan.
+// Helpers for the desk QR (R5.5). The desk page (/scan, D48) is where a scan
+// lands, and the board forwards the legacy `/?scan=` form to it; the rest is
+// here because both need the same two browser-only reads (the code in the URL
+// and the token in localStorage).
 
 import { useSyncExternalStore } from "react";
 import { AdminRegDetail } from "@/lib/api";

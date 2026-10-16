@@ -5,15 +5,15 @@
 > open it, what is on it, the states it has to survive, and what the screen is *for*.
 > Where the two disagree, `SPEC.md` wins.
 >
-> Status tags: **[live]** built · **[split]** exists today as a tab of the signed-in
-> app (`/me/registrations`) and becomes its own URL · **[new]** not built yet.
+> Status tags: **[live]** built · **[split]** lives today inside one of the signed-in
+> pages (`/events`, `/me/registrations`, `/admin`, `/account`) and becomes its own URL ·
+> **[new]** not built yet.
 
 > **Built so far:** the board at `/` (podium, bands, the visitor's own line, every row a
-> link to its player), `/leaderboard` as a redirect, the three auth screens, the navbar,
-> and the profiles — `/me` (your card, avatar upload, last five, history preview),
-> `/me/matches` and `/players/<id>`. The signed-in app now lives at `/me/registrations`;
-> the routes marked **[split]** are still tabs inside it and move to their own URLs next,
-> which is also when the navbar grows its Events and Admin tabs.
+> link to its player), `/leaderboard` as a redirect, the three auth screens, one navbar,
+> the profiles (`/me`, `/me/matches`, `/players/<id>`) and the signed-in app as four
+> URLs — `/events`, `/me/registrations`, `/admin`, `/account`. The routes still marked
+> **[split]** live inside one of those four; they move to their own URLs next.
 
 ---
 
@@ -42,16 +42,16 @@ Two constraints drive almost every layout decision:
 | `/leaderboard` | → redirects to `/` | public | **[live]** |
 | `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[new]** |
 | `/login`, `/register`, `/forgot` | Auth | public | **[live]** |
-| `/events` | Event list, current season | signed-in | **[split]** |
+| `/events` | Event list, current season | signed-in | **[live]** |
 | `/events/<id>` | Event detail + "all matches" | signed-in | **[split]** |
 | `/players/<id>` | Another player's profile + history | signed-in | **[live]** |
 | `/me` | My profile — card, avatar, last five, history preview | signed-in | **[live]** |
 | `/me/matches` | My match history, searched and filtered | signed-in | **[live]** |
-| `/me/registrations` | The signed-in app: events · my registrations · admin, and my desk QR card | signed-in | **[live]** |
+| `/me/registrations` | My events, my deck, my desk QR card | signed-in | **[live]** |
 | `/me/registrations/<id>` | One registration: card, deck, retake note | signed-in | **[split]** |
-| `/account` | Change password, log out | signed-in | **[split]** (today a panel on `/me/registrations`) |
+| `/account` | Who you are, change password | signed-in | **[live]** |
 | `/scan?code=…` | **The desk page** | admin | **[live]** |
-| `/admin` | Seasons & events | admin | **[split]** |
+| `/admin` | Seasons, events, admins, the bracket→RP buttons | admin | **[live]** |
 | `/admin/events/<id>` | Event workspace: queue, bracket, matches, join QR | admin | **[split]** |
 | `/admin/registrations/<id>` | One registration, from the queue (same screen as `/scan`) | admin | **[split]** |
 | `/admin/users` | Accounts: roles, disable, activity | admin | **[split]** |
@@ -76,8 +76,8 @@ landing page, no login wall (D63). `/leaderboard` redirects here.
   different visitors:
   - **Signed out:** the board, and **Sign in / Create account**. Nothing else — every
     other page is behind login, so the nav must not advertise doors that are locked.
-  - **Signed in:** board · events · my registrations · profile; **admin** only for
-    admins.
+  - **Signed in:** board · me (profile) · events · my registrations · account;
+    **admin** only for admins.
 - The active section has to be obvious, and on a phone the navbar is used one-handed.
 
 *Not in the navbar, deliberately:* `/join/<code>` and `/scan?code=…` are reached by
@@ -331,4 +331,5 @@ it must answer one question — *is this the right player, and are they paid?*
    can still open is an event's join link (`/join/<code>`), because that is where a
    shared WhatsApp link has to land (D63).
 3. **`/` is the leaderboard** — not a landing page. `/leaderboard` redirects to it, and
-   a **navbar** carries navigation to everything else (D63).
+   a **navbar** carries navigation to everything else (D63). Every screen behind the
+   login wall is a URL of its own, with that navbar as the only chrome (D65).

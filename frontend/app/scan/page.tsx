@@ -98,15 +98,18 @@ export default function ScanPage() {
     );
   }
 
-  // Signed out. The home page shows the sign-in screen and then forwards the
-  // code straight back here, so the admin never has to rescan.
+  // Signed out. Carry the code through /login as the way back, so the admin
+  // signs in and the registration opens without a second scan (D48).
   if (!token) {
     return (
       <main className="auth-wrap">
         <section className="auth-card rise">
           <h1 className="h2">Scanned {code}</h1>
           <p className="muted">Sign in as an admin and this registration opens straight away.</p>
-          <Link className="btn btn--primary btn--block" href={`/?scan=${encodeURIComponent(code)}`}>
+          <Link
+            className="btn btn--primary btn--block"
+            href={`/login?next=${encodeURIComponent(`/scan?code=${code}`)}`}
+          >
             Sign in to open it
           </Link>
         </section>
