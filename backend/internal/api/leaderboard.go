@@ -1,30 +1,130 @@
 package api
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
+	"strings"
+	"sync"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
 
+// boardCache is the snapshot half of the board (R9.6/D59). The season's
+// standings are a derived cache already; this memoizes the rendered response on
+// top of it, so a burst of visitors costs one read of the store rather than one
+// per request.
+//
+// There is deliberately no expiry: after this change a rebuild is the ONLY
+// thing that can move a player's RP (R9.5), so "never recomputed between syncs"
+// is literally true and a stale entry cannot exist. Every rebuild — and only a
+// rebuild — calls Clear.
+type boardCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedBoard
+}
+
+type cachedBoard struct {
+	etag string
+	body []byte
+}
+
+func newBoardCache() *boardCache { return &boardCache{entries: map[string]cachedBoard{}} }
+
+func (c *boardCache) get(seasonID string) (cachedBoard, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[seasonID]
+	return entry, ok
+}
+
+func (c *boardCache) put(seasonID string, entry cachedBoard) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries[seasonID] = entry
+}
+
+// Clear drops every memoized board. A rebuild rewrites a whole season's ratings
+// and stamps every match, so it is cheaper — and safer — to forget them all
+// than to work out which seasons moved.
+func (c *boardCache) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries = map[string]cachedBoard{}
+}
+
 // handleLeaderboard serves the season's public standings (D20/R9) — the payload
 // behind the homepage. No token is required: the leaderboard is public, and an
 // anonymous visitor sees exactly what a signed-in one does.
 //
-// `?season_id=` selects a season; omitted, it serves the current one (the same
-// resolution the public event list uses).
+// The response carries an ETag and a short Cache-Control, and a request that
+// presents the current tag gets a bodyless 304 (R9.6). `?season_id=` selects a
+// season; omitted, it serves the current one (the same resolution the public
+// event list uses).
 func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 	seasonID, err := s.seasonID(r)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	board, err := s.standingsSvc.Leaderboard(r.Context(), seasonID)
+	entry, err := s.board(r.Context(), seasonID)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, leaderboardView(board))
+	w.Header().Set("ETag", entry.etag)
+	w.Header().Set("Cache-Control", "public, max-age=30")
+	if ifNoneMatch(r.Header.Get("If-None-Match"), entry.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(entry.body)
+}
+
+// board returns the season's rendered leaderboard, memoized (R9.6).
+func (s *Server) board(ctx context.Context, seasonID string) (cachedBoard, error) {
+	if entry, ok := s.boards.get(seasonID); ok {
+		return entry, nil
+	}
+	board, err := s.standingsSvc.Leaderboard(ctx, seasonID)
+	if err != nil {
+		return cachedBoard{}, err
+	}
+	body, err := json.Marshal(leaderboardView(board))
+	if err != nil {
+		return cachedBoard{}, err
+	}
+	entry := cachedBoard{body: body, etag: etagFor(body)}
+	s.boards.put(seasonID, entry)
+	return entry, nil
+}
+
+// etagFor is a strong validator over the exact bytes we would send, so two
+// responses share a tag if and only if they are identical (R9.6).
+func etagFor(body []byte) string {
+	sum := sha256.Sum256(body)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// ifNoneMatch reports whether a client's If-None-Match covers our tag. It
+// understands the comma-separated list and the `*` wildcard, which is all a
+// browser sends.
+func ifNoneMatch(header, etag string) bool {
+	if header == "" {
+		return false
+	}
+	for _, candidate := range strings.Split(header, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || candidate == etag || strings.TrimPrefix(candidate, "W/") == etag {
+			return true
+		}
+	}
+	return false
 }
 
 // leaderboardView renders the standings. Ratios are rounded to the player-facing

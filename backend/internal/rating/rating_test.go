@@ -12,27 +12,24 @@ func approx(t *testing.T, label string, got, want, tol float64) {
 	}
 }
 
-// AC-R8.2 — the K ramp is one integer per calibration game, then holds.
-func TestKRamp(t *testing.T) {
-	want := []float64{40, 38, 35, 33, 31, 29, 26, 24} // games played = index
-	for games, k := range want {
-		if got := K(games); got != k {
-			t.Errorf("K(%d) = %v, want %v", games, got, k)
-		}
+// AC-R8.2 — K is one constant, so a player's first rated game and their
+// fiftieth are scored identically. The ramp (D32) is retired.
+func TestKIsConstant(t *testing.T) {
+	if K != 24 {
+		t.Fatalf("K = %v, want 24", K)
 	}
-	for _, games := range []int{CalibrationGames, 9, 40, 200} {
-		if got := K(games); got != kFloor {
-			t.Errorf("K(%d) = %v, want floor %v", games, got, kFloor)
+	even := func(games int) float64 {
+		return Apply(State{UserID: "u1", Rating: BaseRating, Games: games}, BaseRating, ScoreWin).Rating
+	}
+	for _, games := range []int{0, 1, CalibrationGames - 1, CalibrationGames, 50} {
+		if got := even(games); got != BaseRating+12 {
+			t.Errorf("win on game %d = %.4f, want %.4f (a flat +12)", games+1, got, BaseRating+12)
 		}
 	}
 }
 
-// The ramp and the calibration window are the same parameter: a player's last
-// uncalibrated game is already played at the K floor.
-func TestRampEndsWithCalibration(t *testing.T) {
-	if got := K(CalibrationGames - 1); got != kFloor {
-		t.Errorf("K(%d) = %v, want floor %v", CalibrationGames-1, got, kFloor)
-	}
+// Calibration is now only a visibility gate (R8.4/D57).
+func TestCalibrationGate(t *testing.T) {
 	if Calibrated(CalibrationGames - 1) {
 		t.Errorf("player with %d games should not be calibrated", CalibrationGames-1)
 	}
@@ -73,10 +70,10 @@ func TestApplyEstablished(t *testing.T) {
 	}
 }
 
-// A player's first game is scored at K=40, not 24.
-func TestApplyUsesRampOnFirstGame(t *testing.T) {
+// AC-R8.2 — a season's first game is scored at the same K as any other.
+func TestFirstGameIsScoredAtConstantK(t *testing.T) {
 	first := Apply(NewState("u1"), 1200, ScoreWin)
-	approx(t, "first win", first.Rating, 1220, 1e-9) // K=40, E=0.5 -> +20
+	approx(t, "first win", first.Rating, 1212, 1e-9) // K=24, E=0.5 -> +12
 }
 
 // AC-R8.3 — ratings clamp at the floor and never go below it.
@@ -103,14 +100,15 @@ func TestApplyPairSymmetric(t *testing.T) {
 	}
 }
 
-// Both sides are scored against pre-match ratings, and K is per-player: an
-// uncalibrated player moves more than a calibrated one in the same game.
-func TestApplyPairUsesEachPlayersK(t *testing.T) {
-	rookie := NewState("rookie") // K=40
+// AC-R8.5 — both sides are scored against the other's pre-match rating, and a
+// first-ever game moves exactly as much as an established one: the pair is
+// symmetric even in game one of the season.
+func TestApplyPairScoredAgainstPreMatchRatings(t *testing.T) {
+	rookie := NewState("rookie")
 	veteran := State{UserID: "vet", Rating: 1200, Games: CalibrationGames}
 	nr, nv := ApplyPair(rookie, veteran, ScoreWin)
-	approx(t, "rookie win", nr.Rating, 1220, 1e-9)   // 40 * 0.5
-	approx(t, "veteran loss", nv.Rating, 1188, 1e-9) // 24 * -0.5
+	approx(t, "rookie win", nr.Rating, 1212, 1e-9)
+	approx(t, "veteran loss", nv.Rating, 1188, 1e-9)
 }
 
 // D34 — a guest is anchored at the base rating, is never tracked, and the
@@ -129,14 +127,19 @@ func TestGuestOpponent(t *testing.T) {
 }
 
 // A full calibration window: a player winning every game against guests climbs
-// monotonically and lands calibrated.
+// monotonically and lands calibrated. The anchor never moves, so each win is
+// worth a little less than the last — the first is +12, the eighth is under it.
 func TestCalibrationWindowAgainstGuests(t *testing.T) {
 	s := NewState("u1")
 	prev := s.Rating
 	for i := 0; i < CalibrationGames; i++ {
 		s = Apply(s, GuestRating, ScoreWin)
-		if s.Rating <= prev {
+		gain := s.Rating - prev
+		if gain <= 0 {
 			t.Fatalf("rating did not rise on game %d: %v -> %v", i+1, prev, s.Rating)
+		}
+		if gain > 12 {
+			t.Fatalf("win %d gained %.4f, want at most +12 against a fixed anchor", i+1, gain)
 		}
 		prev = s.Rating
 	}
@@ -146,9 +149,9 @@ func TestCalibrationWindowAgainstGuests(t *testing.T) {
 	if s.Wins != CalibrationGames || s.Losses != 0 || s.Draws != 0 {
 		t.Errorf("record = %dW-%dL-%dD", s.Wins, s.Losses, s.Draws)
 	}
-	if s.Rating < 1300 {
-		t.Errorf("8-0 from base = %.2f, expected to clear 1300", s.Rating)
-	}
+	// AC-R8.6 — eight wins over the unmoving anchor: the first is +12 and the
+	// last barely over +7, summing to 1285.26.
+	approx(t, "8-0 from base", s.Rating, 1285.26, 0.01)
 }
 
 func TestDisplayRating(t *testing.T) {

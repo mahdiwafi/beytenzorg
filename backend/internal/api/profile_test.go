@@ -12,18 +12,22 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 )
 
-// seedCard writes one player's season row straight to the store, so the board
+// seedCard adds one player's season row to the store's ratings, so the board
 // and the profile have something to show. The HTTP tests are about what the
-// endpoints answer, not about the engine's arithmetic.
+// endpoints answer, not about the engine's arithmetic — a real season's rows
+// are written by the rebuild (R9.5).
 func seedCard(t *testing.T, st *store.MemoryStore, seasonID, userID string, rp float64, games, wins, losses, draws int) {
 	t.Helper()
-	if err := st.RecordMatch(context.Background(), domain.MatchResult{
-		ID: id.New(), SeasonID: seasonID, Source: "seed", ExternalID: id.New(),
-		A: domain.MatchSide{UserID: userID, Name: userID}, CreatedAt: time.Now(),
-	}, []domain.PlayerRating{{
+	ctx := context.Background()
+	rows, err := st.ListSeasonRatings(ctx, seasonID)
+	if err != nil {
+		t.Fatalf("seed card: %v", err)
+	}
+	rows = append(rows, domain.PlayerRating{
 		SeasonID: seasonID, UserID: userID, Rating: rp, Games: games,
 		Wins: wins, Losses: losses, Draws: draws, UpdatedAt: time.Now(),
-	}}); err != nil {
+	})
+	if err := st.ReplaceSeasonRatings(ctx, seasonID, rows); err != nil {
 		t.Fatalf("seed card: %v", err)
 	}
 }
@@ -36,7 +40,7 @@ func seedPlayedMatch(t *testing.T, st *store.MemoryStore, seasonID, eventID stri
 		ID: id.New(), SeasonID: seasonID, EventID: eventID, Source: "challonge",
 		ExternalID: id.New(), A: a, B: b, ScoreA: scoreA,
 		ARPDelta: aDelta, BRPDelta: bDelta, CreatedAt: time.Now(),
-	}, nil); err != nil {
+	}); err != nil {
 		t.Fatalf("seed match: %v", err)
 	}
 }
@@ -184,7 +188,7 @@ func TestPlayerMatchesHistory(t *testing.T) {
 		ID: id.New(), SeasonID: seasonID, EventID: evID, Source: "legacy", ExternalID: id.New(),
 		A: mine, B: domain.MatchSide{Name: "old-timer"}, ScoreA: rating.ScoreWin,
 		CreatedAt: time.Now().Add(-30 * 24 * time.Hour),
-	}, nil); err != nil {
+	}); err != nil {
 		t.Fatalf("seed legacy match: %v", err)
 	}
 

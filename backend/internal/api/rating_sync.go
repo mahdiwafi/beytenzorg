@@ -16,6 +16,8 @@ func (s *Server) handleSyncRatings(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	// The sync rebuilt a season, so the memoized board is stale (R9.6/D59).
+	s.boards.Clear()
 	writeJSON(w, http.StatusOK, syncRatingsView(stats))
 }
 
@@ -50,10 +52,11 @@ func syncRatingsMessage(stats ratingsync.Stats) string {
 	case stats.Completed == 0:
 		return fmt.Sprintf("No finished matches yet (%d on the bracket).%s", stats.Matches, guestNote)
 	case stats.Applied > 0:
-		return fmt.Sprintf("Rated %d match(es) for %d player(s).%s", stats.Applied, stats.Players, guestNote)
+		return fmt.Sprintf("Rated %d match(es); the rebuild moved %d player(s).%s",
+			stats.Applied, stats.Players, guestNote)
 	case stats.AlreadyRated > 0:
-		return fmt.Sprintf("Already up to date — %d match(es) were rated by an earlier sync.%s",
-			stats.AlreadyRated, guestNote)
+		return fmt.Sprintf("Already up to date — %d match(es) were recorded by an earlier sync "+
+			"and the rebuild moved nobody.%s", stats.AlreadyRated, guestNote)
 	default:
 		return fmt.Sprintf("Nothing to rate: %d finished match(es) were all unrated-able "+
 			"(byes, no winner, or guest vs guest).%s", stats.Skipped, guestNote)

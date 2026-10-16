@@ -29,9 +29,11 @@ type BracketReader interface {
 	ListEventMatches(ctx context.Context, eventID string) (domain.Event, bracket.EventMatchesView, error)
 }
 
-// Rater is the slice of the standings service the sync consumes.
+// Rater is the slice of the standings service the sync consumes: record a
+// finished match, then rebuild the season from everything recorded (R9.5).
 type Rater interface {
-	ApplyResult(ctx context.Context, in standings.ApplyInput) (domain.MatchResult, bool, error)
+	RecordResult(ctx context.Context, in standings.ApplyInput) (domain.MatchResult, bool, error)
+	Rebuild(ctx context.Context, seasonID string) (standings.RebuildReport, error)
 }
 
 // Service syncs bracket results into season RP.
@@ -51,6 +53,8 @@ func NewService(st store.Store, src BracketReader, rater Rater) *Service {
 type Stats struct {
 	BracketURL string `json:"bracket_url"`
 	// Matches is every match on the bracket; Completed is how many are finished.
+	// A bracket with an unfinished match is refused before any of this is filled
+	// in (R10.1).
 	Matches   int `json:"matches"`
 	Completed int `json:"completed"`
 	// Applied counts matches newly folded into RP; AlreadyRated counts completed
@@ -60,7 +64,9 @@ type Stats struct {
 	// Skipped counts completed matches that cannot move RP: a bye (one side
 	// empty), a match with no decided winner, or a guest-vs-guest pairing.
 	Skipped int `json:"skipped"`
-	// Players is the number of distinct accounts whose RP this bracket moved.
+	// Players is the number of distinct accounts whose RP actually moved when
+	// the season was rebuilt (R10.6). A re-run of an unchanged bracket moves
+	// nobody, so it reports 0 — the honest answer to "did the board change?".
 	Players int `json:"players"`
 	// Guests are the Challonge participants resolved to no account (D34) — they
 	// are rated at the anchor and never tracked. Reported so the admin can see
@@ -95,14 +101,19 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 		}
 	}
 
-	guests := map[string]struct{}{}
-	players := map[string]struct{}{}
+	// R10.1 — only a finished bracket may be synced. A half-played event must
+	// never move the board, so this is checked before a single match is
+	// recorded: nothing at all happens.
 	stats.Matches = len(view.Matches)
 	for _, m := range view.Matches {
 		if m.State != bracket.MatchComplete {
-			continue
+			return stats, fmt.Errorf("%w: match %s is %s", domain.ErrBracketUnfinished, m.ID, m.State)
 		}
 		stats.Completed++
+	}
+
+	guests := map[string]struct{}{}
+	for _, m := range view.Matches {
 		// A bye has a single side; a finished match with no winner is unusable.
 		if m.Player1 == nil || m.Player2 == nil {
 			stats.Skipped++
@@ -122,19 +133,13 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 		if m.Winner == bracket.WinnerPlayer1 {
 			scoreA = rating.ScoreWin
 		}
-		_, applied, err := s.rater.ApplyResult(ctx, standings.ApplyInput{
+		_, applied, err := s.rater.RecordResult(ctx, standings.ApplyInput{
 			SeasonID: ev.SeasonID, EventID: ev.ID,
 			Source: sourceChallonge, ExternalID: m.ID,
-			A: a, B: b, ScoreA: scoreA,
+			A: a, B: b, ScoreA: scoreA, PlayOrder: m.PlayOrder,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("recording match %s: %w", m.ID, err)
-		}
-		// Count the accounts this bracket touched, on a re-run too.
-		for _, uid := range []string{a.UserID, b.UserID} {
-			if uid != "" {
-				players[uid] = struct{}{}
-			}
 		}
 		if applied {
 			stats.Applied++
@@ -142,7 +147,16 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 			stats.AlreadyRated++
 		}
 	}
-	stats.Players = len(players)
+
+	// R10.5 — the recording changed nothing anybody can see until the season is
+	// rebuilt, and the rebuild is the only thing that moves the board. It runs
+	// after every successful pass, so a season whose stored ±RP went missing is
+	// healed by the next sync.
+	report, err := s.rater.Rebuild(ctx, ev.SeasonID)
+	if err != nil {
+		return stats, fmt.Errorf("rebuilding season %s: %w", ev.SeasonID, err)
+	}
+	stats.Players = len(report.Moved)
 	stats.Guests = sortedKeys(guests)
 	return stats, nil
 }

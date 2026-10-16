@@ -62,34 +62,41 @@ func (f fixture) event(t *testing.T, name string) domain.Event {
 
 // rank writes a season rating straight to the store — the profile reads the
 // board, so the tests only need the numbers on it, not the games behind them.
+// Season ratings are replaced wholesale (D59), so the new row is appended to
+// the season's own rows rather than written on its own.
 func (f fixture) rank(t *testing.T, username string, rp float64, games, wins, losses, draws int) domain.User {
 	t.Helper()
+	ctx := context.Background()
 	u := f.user(t, username)
-	err := f.st.RecordMatch(context.Background(), domain.MatchResult{
-		ID: id.New(), SeasonID: f.season.ID, Source: "seed", ExternalID: id.New(),
-		A: domain.MatchSide{UserID: u.ID, Name: username}, CreatedAt: time.Now(),
-	}, []domain.PlayerRating{{
+	rows, err := f.st.ListSeasonRatings(ctx, f.season.ID)
+	if err != nil {
+		t.Fatalf("seed rating %s: %v", username, err)
+	}
+	rows = append(rows, domain.PlayerRating{
 		SeasonID: f.season.ID, UserID: u.ID, Rating: rp,
 		Games: games, Wins: wins, Losses: losses, Draws: draws, UpdatedAt: time.Now(),
-	}})
-	if err != nil {
+	})
+	if err := f.st.ReplaceSeasonRatings(ctx, f.season.ID, rows); err != nil {
 		t.Fatalf("seed rating %s: %v", username, err)
 	}
 	return u
 }
 
-// play folds a real rated match into the season, so the ±RP the history reads is
-// the engine's own arithmetic rather than something the test made up.
-func (f fixture) play(t *testing.T, eventID string, a, b domain.MatchSide, scoreA float64) domain.MatchResult {
+// play records a real rated match into the season and rebuilds, so the ±RP the
+// history reads is the engine's own arithmetic rather than something the test
+// made up. playOrder is the bracket's ordering of the match (R10.2).
+func (f fixture) play(t *testing.T, eventID string, a, b domain.MatchSide, scoreA float64, playOrder int64) {
 	t.Helper()
-	m, applied, err := f.board.ApplyResult(context.Background(), standings.ApplyInput{
+	ctx := context.Background()
+	if _, applied, err := f.board.RecordResult(ctx, standings.ApplyInput{
 		SeasonID: f.season.ID, EventID: eventID, Source: "challonge", ExternalID: id.New(),
-		A: a, B: b, ScoreA: scoreA,
-	})
-	if err != nil || !applied {
+		A: a, B: b, ScoreA: scoreA, PlayOrder: playOrder,
+	}); err != nil || !applied {
 		t.Fatalf("play %s vs %s: applied=%v err=%v", a.Name, b.Name, applied, err)
 	}
-	return m
+	if _, err := f.board.Rebuild(ctx, f.season.ID); err != nil {
+		t.Fatalf("rebuild after %s vs %s: %v", a.Name, b.Name, err)
+	}
 }
 
 // AC-R11.1 — a calibrated player's card carries RP, record, win % and rank;
@@ -194,20 +201,21 @@ func TestHistoryTelescopesToThePlayersRP(t *testing.T) {
 	rival := f.user(t, "rival")
 	guest := domain.MatchSide{Name: "guest-entry"}
 
-	now := time.Now()
-	// A match in the past, so "newest first" is pinned without depending on how
-	// fast three applies run.
+	f.play(t, ev.ID, domain.MatchSide{UserID: me.ID, Name: "me"}, domain.MatchSide{UserID: rival.ID, Name: "rival"}, rating.ScoreWin, 1)
+	f.play(t, ev.ID, domain.MatchSide{UserID: me.ID, Name: "me"}, guest, rating.ScoreLoss, 2)
+	// A match I am not in: not my history.
+	f.play(t, ev.ID, domain.MatchSide{UserID: rival.ID, Name: "rival"}, guest, rating.ScoreWin, 3)
+
+	// A match that predates the rebuild model: written straight to the store, it
+	// carries no ±RP and moved nobody's RP. Its date is far in the past, so
+	// "newest first" is pinned without depending on how fast the plays ran.
 	if err := f.st.RecordMatch(ctx, domain.MatchResult{
 		ID: id.New(), SeasonID: f.season.ID, EventID: ev.ID, Source: "seed", ExternalID: id.New(),
 		A: domain.MatchSide{UserID: me.ID, Name: "me"}, B: domain.MatchSide{Name: "old-guest"},
-		ScoreA: rating.ScoreWin, CreatedAt: now.Add(-30 * 24 * time.Hour),
-	}, nil); err != nil {
+		ScoreA: rating.ScoreWin, CreatedAt: time.Now().Add(-30 * 24 * time.Hour),
+	}); err != nil {
 		t.Fatalf("seed old match: %v", err)
 	}
-	f.play(t, ev.ID, domain.MatchSide{UserID: me.ID, Name: "me"}, domain.MatchSide{UserID: rival.ID, Name: "rival"}, rating.ScoreWin)
-	f.play(t, ev.ID, domain.MatchSide{UserID: me.ID, Name: "me"}, guest, rating.ScoreLoss)
-	// A match I am not in: not my history.
-	f.play(t, ev.ID, domain.MatchSide{UserID: rival.ID, Name: "rival"}, guest, rating.ScoreWin)
 
 	entries, err := f.svc.History(ctx, f.season.ID, me.ID)
 	if err != nil {

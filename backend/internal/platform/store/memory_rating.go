@@ -56,10 +56,10 @@ func (m *MemoryStore) withJoins(r domain.PlayerRating) domain.PlayerRating {
 	return r
 }
 
-// RecordMatch stores a match and the season ratings it produced. The match is
-// the guard: a duplicate (source, external id) is rejected before any rating is
-// written, so both land together or neither does.
-func (m *MemoryStore) RecordMatch(_ context.Context, match domain.MatchResult, ratings []domain.PlayerRating) error {
+// RecordMatch stores one match row — the season's source of truth (R9.1). A
+// duplicate (source, external id) is rejected, so a re-sync cannot double-count
+// a game; the ratings that follow from the row belong to the rebuild (R9.5).
+func (m *MemoryStore) RecordMatch(_ context.Context, match domain.MatchResult) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if match.ExternalID != "" {
@@ -77,9 +77,36 @@ func (m *MemoryStore) RecordMatch(_ context.Context, match domain.MatchResult, r
 	if match.ExternalID != "" {
 		m.matchByExt[matchExtKey(match.Source, match.ExternalID)] = match.ID
 	}
+	return nil
+}
+
+// ReplaceSeasonRatings makes the season's rating rows exactly `ratings` (R9.5).
+func (m *MemoryStore) ReplaceSeasonRatings(_ context.Context, seasonID string, ratings []domain.PlayerRating) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, r := range m.ratingsByKey {
+		if r.SeasonID == seasonID {
+			delete(m.ratingsByKey, k)
+		}
+	}
 	for _, r := range ratings {
 		r.Username, r.HasAvatar = "", false // read-only join fields; never persisted
 		m.ratingsByKey[ratingKey(r.SeasonID, r.UserID)] = r
+	}
+	return nil
+}
+
+// SetMatchRPDeltas stamps the ±RP each match moved its two sides (R11.2).
+func (m *MemoryStore) SetMatchRPDeltas(_ context.Context, deltas []domain.MatchDelta) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, d := range deltas {
+		match, ok := m.matchesByID[d.MatchID]
+		if !ok {
+			continue // a delta for a match that is gone is nothing to stamp
+		}
+		match.ARPDelta, match.BRPDelta = d.A, d.B
+		m.matchesByID[d.MatchID] = match
 	}
 	return nil
 }
@@ -106,6 +133,17 @@ func (m *MemoryStore) ListMatchesBySeason(_ context.Context, seasonID string) ([
 			out = append(out, match)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	// Event, then descending play order within it — the order the rebuild folds
+	// by, and stable so two reads never disagree (R9.5).
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.EventID != b.EventID {
+			return a.EventID < b.EventID
+		}
+		if a.PlayOrder != b.PlayOrder {
+			return a.PlayOrder > b.PlayOrder
+		}
+		return a.ID < b.ID
+	})
 	return out, nil
 }

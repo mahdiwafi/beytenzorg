@@ -57,9 +57,14 @@ type Match struct {
 	Identifier string
 	State      string
 	Scores     string
-	Player1ID  *int64
-	Player2ID  *int64
-	WinnerID   *int64
+	// PlayOrder is Challonge's own suggested_play_order — the order the bracket
+	// expects these matches to be played in, which is what makes the RP replay
+	// reproducible from the stored results (R10.2). Zero when the API does not
+	// report one.
+	PlayOrder int64
+	Player1ID *int64
+	Player2ID *int64
+	WinnerID  *int64
 }
 
 // API is the Challonge boundary. Implementations: a real HTTP v2.1 client
@@ -311,7 +316,10 @@ type MatchPlayer struct {
 // is WinnerPlayer1 or WinnerPlayer2, or "" when the match has no decided winner
 // (still open, or a bye's missing side).
 type MatchRow struct {
-	ID         string       `json:"id"`
+	ID string `json:"id"`
+	// PlayOrder is the bracket's own ordering, carried so the RP sync can store
+	// it and the replay can fold newest-first (R10.2/D57).
+	PlayOrder  int64        `json:"play_order"`
 	Stage      string       `json:"stage"`
 	Round      int          `json:"round"`
 	Identifier string       `json:"identifier"`
@@ -398,8 +406,8 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 			stage = "group"
 		}
 		row := MatchRow{
-			ID: m.ID, Stage: stage, Round: m.Round, Identifier: m.Identifier,
-			State: m.State, Scores: m.Scores,
+			ID: m.ID, PlayOrder: m.PlayOrder, Stage: stage, Round: m.Round,
+			Identifier: m.Identifier, State: m.State, Scores: m.Scores,
 		}
 		row.Player1 = playerOf(byID, m.Player1ID)
 		row.Player2 = playerOf(byID, m.Player2ID)

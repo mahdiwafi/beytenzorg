@@ -129,8 +129,8 @@ func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard
 	}, nil
 }
 
-// ApplyInput describes one completed rated match to fold into a season. Exactly
-// one side may leave UserID empty — that side is a guest (D34).
+// ApplyInput describes one completed rated match to record. Exactly one side
+// may leave UserID empty — that side is a guest (D34).
 type ApplyInput struct {
 	SeasonID   string
 	EventID    string
@@ -138,18 +138,26 @@ type ApplyInput struct {
 	ExternalID string
 	A, B       domain.MatchSide
 	ScoreA     float64
+	// PlayOrder is the bracket's own ordering of this match (R10.2). The
+	// rebuild folds an event's matches by it, newest first (D57).
+	PlayOrder int64
 }
 
-// ApplyResult records one rated match and updates both players' season ratings
-// (R8). Re-applying the same (source, external id) changes nothing and reports
-// applied=false, so an admin-triggered Challonge sync is safe to re-run (D19).
-func (s *Service) ApplyResult(ctx context.Context, in ApplyInput) (domain.MatchResult, bool, error) {
+// RecordResult records one finished rated match (R9.1/R9.2). It changes no
+// ratings: the season's ratings are a cache derived from the matches by Rebuild
+// (R9.5/D59), so recording and rating are two steps and only the second can
+// move the board.
+//
+// Re-recording the same (source, external id) changes nothing and reports
+// applied=false, which is what makes an admin-triggered Challonge sync safe to
+// re-run (D19).
+func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.MatchResult, bool, error) {
 	scoreA, ok := normalizeScore(in.ScoreA)
 	if !ok {
 		return domain.MatchResult{}, false, domain.ErrInvalidInput
 	}
 	if in.A.UserID == "" && in.B.UserID == "" {
-		// Two guests move nobody: there is nothing to rate.
+		// Two guests move nobody: there is nothing to record.
 		return domain.MatchResult{}, false, domain.ErrInvalidInput
 	}
 	if _, err := s.st.GetSeason(ctx, in.SeasonID); err != nil {
@@ -165,20 +173,15 @@ func (s *Service) ApplyResult(ctx context.Context, in ApplyInput) (domain.MatchR
 		}
 	}
 
-	aEffect, bEffect, err := s.rateSides(ctx, in, scoreA)
-	if err != nil {
-		return domain.MatchResult{}, false, err
-	}
-	ratings, aDelta, bDelta := effects(aEffect, bEffect)
 	match := domain.MatchResult{
 		ID: id.New(), SeasonID: in.SeasonID, EventID: in.EventID,
 		Source: in.Source, ExternalID: in.ExternalID,
 		A: in.A, B: in.B, ScoreA: scoreA,
-		ARPDelta: aDelta, BRPDelta: bDelta, CreatedAt: s.now().UTC(),
+		PlayOrder: in.PlayOrder, CreatedAt: s.now().UTC(),
 	}
-	if err := s.st.RecordMatch(ctx, match, ratings); err != nil {
+	if err := s.st.RecordMatch(ctx, match); err != nil {
 		if errors.Is(err, domain.ErrMatchExists) {
-			// Lost a race with a concurrent sync: the other call already scored it.
+			// Lost a race with a concurrent sync: the other call already has it.
 			if existing, gErr := s.st.GetMatchByExternalID(ctx, in.Source, in.ExternalID); gErr == nil {
 				return existing, false, nil
 			}
@@ -188,80 +191,190 @@ func (s *Service) ApplyResult(ctx context.Context, in ApplyInput) (domain.MatchR
 	return match, true, nil
 }
 
-// sideEffect is one tracked side's outcome of a match: the rating row to
-// persist, and the ±RP the match moved that player as they see it (R11.2).
-// The delta is the difference of the two ROUNDED ratings, so the numbers a
-// player reads add up to the RP they gained or lost (AC-R11.2).
-type sideEffect struct {
-	rating domain.PlayerRating
-	delta  int
+// RebuildReport is what one Rebuild did (R9.5) — enough for the admin's sync
+// banner to say whether the board actually moved (R10.5/R10.6).
+type RebuildReport struct {
+	SeasonID string
+	// Players is how many rating rows the season holds afterwards, Matches how
+	// many stored matches were folded.
+	Players int
+	Matches int
+	// Moved are the accounts whose displayed RP this rebuild changed. Empty when
+	// the rebuild reproduced the board exactly — a re-sync of a finished bracket
+	// (R10.5).
+	Moved []string
 }
 
-// effects splits the two sides into the rows a match writes and the ±RP stamped
-// on it. A guest side is nil and contributes neither (D34).
-func effects(a, b *sideEffect) (rows []domain.PlayerRating, aDelta, bDelta *int) {
-	if a != nil {
-		rows = append(rows, a.rating)
-		d := a.delta
-		aDelta = &d
+// Rebuild recomputes a season's Rank Points from its stored matches alone
+// (R9.5/D59): the season's events in date order, each event's matches in
+// DESCENDING play order — the final first, the group stage last (D57) — every
+// player starting from the base rating at a constant K. It then rewrites
+// player_ratings wholesale and stamps each match's ±RP, which is what the
+// profile history reads instead of replaying (R11.2).
+//
+// It is deterministic: no clock, no randomness, no dependence on the order
+// results arrived in — so re-running it is always safe, and it is the only
+// thing that moves the board.
+func (s *Service) Rebuild(ctx context.Context, seasonID string) (RebuildReport, error) {
+	report := RebuildReport{SeasonID: seasonID}
+	if _, err := s.st.GetSeason(ctx, seasonID); err != nil {
+		return report, err
 	}
-	if b != nil {
-		rows = append(rows, b.rating)
-		d := b.delta
-		bDelta = &d
+	before, err := s.st.ListSeasonRatings(ctx, seasonID)
+	if err != nil {
+		return report, err
 	}
-	return rows, aDelta, bDelta
+	events, err := s.st.ListEventsBySeason(ctx, seasonID)
+	if err != nil {
+		return report, err
+	}
+	matches, err := s.st.ListMatchesBySeason(ctx, seasonID)
+	if err != nil {
+		return report, err
+	}
+	report.Matches = len(matches)
+
+	byEvent := map[string][]domain.MatchResult{}
+	for _, m := range matches {
+		byEvent[m.EventID] = append(byEvent[m.EventID], m)
+	}
+
+	states := map[string]rating.State{}
+	deltas := make([]domain.MatchDelta, 0, len(matches))
+	for _, ev := range events {
+		for _, m := range newestFirst(byEvent[ev.ID]) {
+			deltas = append(deltas, fold(states, m))
+		}
+		delete(byEvent, ev.ID)
+	}
+	// A match whose event is not one of the season's (a stale row, or one
+	// written by hand) is still rated — it is folded last, in a fixed order, so
+	// nothing a player can see silently disappears from the arithmetic.
+	for _, orphans := range sortedOrphanEvents(byEvent) {
+		for _, m := range newestFirst(orphans) {
+			deltas = append(deltas, fold(states, m))
+		}
+	}
+
+	rows := make([]domain.PlayerRating, 0, len(states))
+	for _, st := range states {
+		rows = append(rows, s.playerRating(seasonID, st))
+	}
+	// A deterministic write order, so two rebuilds of the same season touch the
+	// store identically.
+	sort.Slice(rows, func(i, j int) bool { return rows[i].UserID < rows[j].UserID })
+
+	if err := s.st.ReplaceSeasonRatings(ctx, seasonID, rows); err != nil {
+		return report, err
+	}
+	if err := s.st.SetMatchRPDeltas(ctx, deltas); err != nil {
+		return report, err
+	}
+
+	report.Players = len(rows)
+	report.Moved = movedPlayers(before, rows)
+	return report, nil
 }
 
-// rateSides returns the post-match outcome for each tracked side. A guest side
-// is scored against the anchor rating and yields nothing (D34).
-func (s *Service) rateSides(ctx context.Context, in ApplyInput, scoreA float64) (*sideEffect, *sideEffect, error) {
-	aTracked, bTracked := in.A.UserID != "", in.B.UserID != ""
-	var aState, bState rating.State
-	var err error
-	if aTracked {
-		if aState, err = s.stateOf(ctx, in.SeasonID, in.A.UserID); err != nil {
-			return nil, nil, err
-		}
-	}
-	if bTracked {
-		if bState, err = s.stateOf(ctx, in.SeasonID, in.B.UserID); err != nil {
-			return nil, nil, err
-		}
-	}
+// fold plays one stored match into the season's running states and returns the
+// ±RP to stamp on it. Each side is scored against the other's pre-match rating
+// (R8.5); a guest side (D34) is scored against the anchor and is never tracked,
+// so it yields no delta and no rating row.
+func fold(states map[string]rating.State, m domain.MatchResult) domain.MatchDelta {
+	delta := domain.MatchDelta{MatchID: m.ID}
+	aTracked, bTracked := m.A.UserID != "", m.B.UserID != ""
 	switch {
 	case aTracked && bTracked:
-		na, nb := rating.ApplyPair(aState, bState, scoreA)
-		return s.effect(in.SeasonID, aState, na), s.effect(in.SeasonID, bState, nb), nil
+		a, b := stateFor(states, m.A.UserID), stateFor(states, m.B.UserID)
+		na, nb := rating.ApplyPair(a, b, m.ScoreA)
+		states[m.A.UserID], states[m.B.UserID] = na, nb
+		delta.A = shifted(a, na)
+		delta.B = shifted(b, nb)
 	case aTracked:
-		return s.effect(in.SeasonID, aState, rating.Apply(aState, rating.GuestRating, scoreA)), nil, nil
+		a := stateFor(states, m.A.UserID)
+		na := rating.Apply(a, rating.GuestRating, m.ScoreA)
+		states[m.A.UserID] = na
+		delta.A = shifted(a, na)
 	default:
-		return nil, s.effect(in.SeasonID, bState, rating.Apply(bState, rating.GuestRating, 1-scoreA)), nil
+		b := stateFor(states, m.B.UserID)
+		nb := rating.Apply(b, rating.GuestRating, 1-m.ScoreA)
+		states[m.B.UserID] = nb
+		delta.B = shifted(b, nb)
 	}
+	return delta
 }
 
-// effect pairs the state a player held before a match with the state after it.
-func (s *Service) effect(seasonID string, before, after rating.State) *sideEffect {
-	return &sideEffect{
-		rating: s.playerRating(seasonID, after),
-		delta:  rating.DisplayRating(after.Rating) - rating.DisplayRating(before.Rating),
-	}
+// shifted is the ±RP a side moved, as the player sees it: the difference of the
+// two ROUNDED ratings, so the numbers a history prints telescope into the RP
+// above them (AC-R11.2).
+func shifted(before, after rating.State) *int {
+	d := rating.DisplayRating(after.Rating) - rating.DisplayRating(before.Rating)
+	return &d
 }
 
-// stateOf loads a player's season state, or a fresh one when they have not
-// played yet (every season starts at the base rating, D22).
-func (s *Service) stateOf(ctx context.Context, seasonID, userID string) (rating.State, error) {
-	r, err := s.st.GetPlayerRating(ctx, seasonID, userID)
-	if errors.Is(err, domain.ErrNotFound) {
-		return rating.NewState(userID), nil
+// stateFor returns a player's running state, or a fresh season-opening one when
+// they have not played yet — every season starts at the base rating (D22).
+func stateFor(states map[string]rating.State, userID string) rating.State {
+	if st, ok := states[userID]; ok {
+		return st
 	}
-	if err != nil {
-		return rating.State{}, err
+	return rating.NewState(userID)
+}
+
+// newestFirst orders one event's matches the way the replay folds them: the
+// final first, the group stage last (D57). Ties break on the match id so a
+// rebuild is reproducible even when a source reports no play order.
+func newestFirst(ms []domain.MatchResult) []domain.MatchResult {
+	out := make([]domain.MatchResult, len(ms))
+	copy(out, ms)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PlayOrder != out[j].PlayOrder {
+			return out[i].PlayOrder > out[j].PlayOrder
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// sortedOrphanEvents flattens the matches of events the season does not own,
+// ordered by event id, so they are folded in a fixed order too.
+func sortedOrphanEvents(byEvent map[string][]domain.MatchResult) [][]domain.MatchResult {
+	ids := make([]string, 0, len(byEvent))
+	for id := range byEvent {
+		ids = append(ids, id)
 	}
-	return rating.State{
-		UserID: r.UserID, Rating: r.Rating, Games: r.Games,
-		Wins: r.Wins, Losses: r.Losses, Draws: r.Draws,
-	}, nil
+	sort.Strings(ids)
+	out := make([][]domain.MatchResult, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, byEvent[id])
+	}
+	return out
+}
+
+// movedPlayers names the accounts whose displayed RP a rebuild changed. A
+// rebuild that reproduces the board reports nobody (R10.5).
+func movedPlayers(before, after []domain.PlayerRating) []string {
+	was := make(map[string]int, len(before))
+	for _, r := range before {
+		was[r.UserID] = rating.DisplayRating(r.Rating)
+	}
+	now := make(map[string]struct{}, len(after))
+	for _, r := range after {
+		now[r.UserID] = struct{}{}
+	}
+	moved := []string{}
+	for _, r := range after {
+		if prev, ok := was[r.UserID]; !ok || prev != rating.DisplayRating(r.Rating) {
+			moved = append(moved, r.UserID)
+		}
+	}
+	for _, r := range before {
+		if _, ok := now[r.UserID]; !ok {
+			moved = append(moved, r.UserID) // a player who left the board
+		}
+	}
+	sort.Strings(moved)
+	return moved
 }
 
 func (s *Service) playerRating(seasonID string, st rating.State) domain.PlayerRating {

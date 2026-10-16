@@ -232,8 +232,11 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 					Identifier string `json:"identifier"`
 					State      string `json:"state"`
 					Scores     string `json:"scores"`
-					WinnerID   *int64 `json:"winner_id"`
-					Points     []struct {
+					// The bracket's own ordering (R10.2) — what the RP replay
+					// folds newest-first.
+					PlayOrder int64  `json:"suggested_play_order"`
+					WinnerID  *int64 `json:"winner_id"`
+					Points    []struct {
 						ParticipantID int64 `json:"participant_id"`
 					} `json:"points_by_participant"`
 				} `json:"attributes"`
@@ -260,7 +263,7 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 			m := Match{
 				ID: d.ID, Round: d.Attributes.Round, Identifier: d.Attributes.Identifier,
 				State: d.Attributes.State, Scores: d.Attributes.Scores,
-				WinnerID: d.Attributes.WinnerID,
+				PlayOrder: d.Attributes.PlayOrder, WinnerID: d.Attributes.WinnerID,
 			}
 			if d.Relationships.Player1.Data != nil {
 				if v := parseMatchPlayer(d.Relationships.Player1.Data.ID); v != nil {

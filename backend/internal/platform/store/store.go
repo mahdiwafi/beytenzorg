@@ -67,10 +67,23 @@ type Store interface {
 	UserAvatar(ctx context.Context, userID string) ([]byte, string, error) // ErrNotFound when absent
 	HasUserAvatar(ctx context.Context, userID string) (bool, error)        // one player's answer; the board reads them in bulk instead (R9.3)
 
-	// Rank Points & standings (R8/R9), scoped to one season.
+	// Rank Points & standings (R8/R9), scoped to one season. The matches are the
+	// season's source of truth; player_ratings is a cache the rebuild derives
+	// from them (D59), and so is each match's stored ±RP.
 	GetPlayerRating(ctx context.Context, seasonID, userID string) (domain.PlayerRating, error)       // ErrNotFound when the player has no rated game yet
 	ListSeasonRatings(ctx context.Context, seasonID string) ([]domain.PlayerRating, error)           // Username + HasAvatar populated; the leaderboard pool
-	RecordMatch(ctx context.Context, m domain.MatchResult, ratings []domain.PlayerRating) error      // ErrMatchExists; match + both ratings land together or not at all
+	RecordMatch(ctx context.Context, m domain.MatchResult) error                                     // ErrMatchExists on a duplicate external id; one match row, atomically
 	GetMatchByExternalID(ctx context.Context, source, externalID string) (domain.MatchResult, error) // ErrNotFound when absent
 	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
+	// ReplaceSeasonRatings is the rebuild's write (R9.5): the season's rating
+	// rows become exactly `ratings`, so a player whose last match was removed
+	// leaves the board rather than lingering. Derived state only — nothing else
+	// writes player_ratings.
+	ReplaceSeasonRatings(ctx context.Context, seasonID string, ratings []domain.PlayerRating) error
+	// SetMatchRPDeltas stamps the ±RP each match moved its two sides (R11.2).
+	// Written after a rebuild so a profile reads a number instead of replaying.
+	SetMatchRPDeltas(ctx context.Context, deltas []domain.MatchDelta) error
+	// ListEventsBySeason returns one season's events in date order — the outer
+	// loop of the rebuild (R9.5).
+	ListEventsBySeason(ctx context.Context, seasonID string) ([]domain.Event, error)
 }

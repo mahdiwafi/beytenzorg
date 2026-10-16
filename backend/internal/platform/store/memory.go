@@ -259,6 +259,30 @@ func (m *MemoryStore) ListEvents(_ context.Context) ([]domain.Event, error) {
 	return out, nil
 }
 
+// ListEventsBySeason is one season's events in date order — the rebuild's outer
+// loop (R9.5). The id tiebreak makes the fold reproducible.
+func (m *MemoryStore) ListEventsBySeason(_ context.Context, seasonID string) ([]domain.Event, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]domain.Event, 0, len(m.eventsByID))
+	for _, e := range m.eventsByID {
+		if e.SeasonID != seasonID {
+			continue
+		}
+		if s, ok := m.seasonsByID[e.SeasonID]; ok {
+			e.SeasonName = s.Name
+		}
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Date.Equal(out[j].Date) {
+			return out[i].Date.Before(out[j].Date)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
 // --- registrations (R3) ---
 
 func (m *MemoryStore) CreateRegistration(_ context.Context, r domain.Registration) (domain.Registration, error) {

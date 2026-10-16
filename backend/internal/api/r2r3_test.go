@@ -23,6 +23,13 @@ import (
 func newApp(t *testing.T) (http.Handler, *store.MemoryStore) {
 	t.Helper()
 	st := store.NewMemoryStore()
+	return newAppWithStore(t, st), st
+}
+
+// newAppWithStore builds the test server around a store the caller owns, so a
+// test can watch what the handlers ask of it (AC-R9.6).
+func newAppWithStore(t *testing.T, st store.Store) http.Handler {
+	t.Helper()
 	issuer := auth.NewTokenIssuer([]byte("test-secret-32-bytes-minimum!!"), time.Hour)
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
@@ -30,7 +37,7 @@ func newApp(t *testing.T) (http.Handler, *store.MemoryStore) {
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st)
 	standingsSvc := standings.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler(), st
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler()
 }
 
 func registerToken(t *testing.T, h http.Handler, email, username string) string {

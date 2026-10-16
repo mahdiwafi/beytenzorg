@@ -77,6 +77,31 @@ WHERE e.id = $1`, id)
 	return scanEvent(row)
 }
 
+// ListEventsBySeason returns one season's events in date order — the outer loop
+// of the rebuild, which folds each event's matches before moving to the next
+// (R9.5). Ties break on id so the fold is reproducible.
+func (p *PostgresStore) ListEventsBySeason(ctx context.Context, seasonID string) ([]domain.Event, error) {
+	rows, err := p.pool.Query(ctx, `
+SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.challonge_tournament_id, e.created_at
+FROM events e JOIN seasons s ON s.id = e.season_id
+WHERE e.season_id = $1
+ORDER BY e.date, e.id`, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Event{}
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (p *PostgresStore) ListEvents(ctx context.Context) ([]domain.Event, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,

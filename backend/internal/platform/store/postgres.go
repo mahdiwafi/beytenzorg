@@ -172,6 +172,7 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    b_user_id   TEXT NOT NULL DEFAULT '',
 		    b_name      TEXT NOT NULL DEFAULT '',
 		    a_score     DOUBLE PRECISION NOT NULL,
+		    play_order  BIGINT NOT NULL DEFAULT 0,
 		    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
 		// R11.2 — the ±RP each side moved, as the player sees it (the rounded
@@ -179,6 +180,10 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// rebuild (R9.5). NULL for a guest side (D34).
 		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS a_rp_delta BIGINT;`,
 		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS b_rp_delta BIGINT;`,
+		// R9.1/R10.2 — the bracket's own ordering (Challonge's
+		// suggested_play_order), which is the order the rebuild folds an event's
+		// matches in, newest first (D57).
+		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS play_order BIGINT NOT NULL DEFAULT 0;`,
 		// Idempotent sync: a match reported twice by the same source is one row.
 		// Partial, so matches with no external id are never deduplicated.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external

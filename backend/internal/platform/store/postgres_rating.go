@@ -46,42 +46,67 @@ ORDER BY r.rating DESC, u.username`, seasonID)
 	return out, rows.Err()
 }
 
-// RecordMatch writes the match and every rating it produced in one transaction,
-// so a failure cannot leave a recorded result with un-applied ratings — which a
-// later re-sync would skip as a duplicate (R8.7).
-func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult, ratings []domain.PlayerRating) error {
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }() // no-op once committed
-
-	_, err = tx.Exec(ctx, `
+// RecordMatch writes one match row. It is the season's source of truth (R9.1),
+// and it is written once and atomically: the ratings that follow from it belong
+// to the rebuild (R9.5), which recomputes them from the matches alone.
+func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult) error {
+	_, err := p.pool.Exec(ctx, `
 INSERT INTO matches (id, season_id, event_id, source, external_id,
-                     a_user_id, a_name, b_user_id, b_name, a_score,
-                     a_rp_delta, b_rp_delta, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                     a_user_id, a_name, b_user_id, b_name, a_score, play_order,
+                     created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
-		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA,
-		m.ARPDelta, m.BRPDelta, m.CreatedAt)
+		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.PlayOrder,
+		m.CreatedAt)
 	if isUniqueViolation(err) {
 		return domain.ErrMatchExists
 	}
 	if isFKViolation(err) {
 		return domain.ErrNotFound
 	}
+	return err
+}
+
+// ReplaceSeasonRatings makes the season's rating rows exactly `ratings`. The
+// delete-and-insert pair is one transaction so a reader never sees a half-built
+// board, and it is what lets a rebuild drop a player whose matches are gone.
+func (p *PostgresStore) ReplaceSeasonRatings(ctx context.Context, seasonID string, ratings []domain.PlayerRating) error {
+	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = tx.Rollback(ctx) }() // no-op once committed
 
+	if _, err := tx.Exec(ctx, `DELETE FROM player_ratings WHERE season_id = $1`, seasonID); err != nil {
+		return err
+	}
 	for _, r := range ratings {
 		if _, err := tx.Exec(ctx, `
 INSERT INTO player_ratings (season_id, user_id, rating, games, wins, losses, draws, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (season_id, user_id) DO UPDATE SET
-    rating = EXCLUDED.rating, games = EXCLUDED.games, wins = EXCLUDED.wins,
-    losses = EXCLUDED.losses, draws = EXCLUDED.draws, updated_at = EXCLUDED.updated_at`,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 			r.SeasonID, r.UserID, r.Rating, r.Games, r.Wins, r.Losses, r.Draws, r.UpdatedAt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// SetMatchRPDeltas stamps the replay's ±RP onto the matches it came from. One
+// transaction, because the numbers are one season's worth of history (R11.2).
+func (p *PostgresStore) SetMatchRPDeltas(ctx context.Context, deltas []domain.MatchDelta) error {
+	if len(deltas) == 0 {
+		return nil
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // no-op once committed
+
+	for _, d := range deltas {
+		if _, err := tx.Exec(ctx,
+			`UPDATE matches SET a_rp_delta = $2, b_rp_delta = $3 WHERE id = $1`,
+			d.MatchID, d.A, d.B); err != nil {
 			return err
 		}
 	}
@@ -94,7 +119,7 @@ func (p *PostgresStore) GetMatchByExternalID(ctx context.Context, source, extern
 	}
 	row := p.pool.QueryRow(ctx, `
 SELECT id, season_id, event_id, source, external_id,
-       a_user_id, a_name, b_user_id, b_name, a_score,
+       a_user_id, a_name, b_user_id, b_name, a_score, play_order,
        a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 	return scanMatch(row)
@@ -103,9 +128,9 @@ FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 func (p *PostgresStore) ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT id, season_id, event_id, source, external_id,
-       a_user_id, a_name, b_user_id, b_name, a_score,
+       a_user_id, a_name, b_user_id, b_name, a_score, play_order,
        a_rp_delta, b_rp_delta, created_at
-FROM matches WHERE season_id = $1 ORDER BY created_at`, seasonID)
+FROM matches WHERE season_id = $1 ORDER BY event_id, play_order, id`, seasonID)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +158,7 @@ func scanRating(row interface{ Scan(...any) error }) (domain.PlayerRating, error
 func scanMatch(row interface{ Scan(...any) error }) (domain.MatchResult, error) {
 	var m domain.MatchResult
 	if err := row.Scan(&m.ID, &m.SeasonID, &m.EventID, &m.Source, &m.ExternalID,
-		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA,
+		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.PlayOrder,
 		&m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
 		return domain.MatchResult{}, mapNoRows(err)
 	}

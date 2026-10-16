@@ -1,11 +1,14 @@
 // Package rating implements the Rank Points engine (SPEC §6–§7).
 //
-// Rank Points are season-only Elo on the standard curve (divisor 400), with a
-// progressive K ramp across a player's first games of the season and a floor.
-// Results come from the event's Challonge bracket. A participant whose name
-// matches no account is a GUEST (D34): anchored at the base rating, never
-// tracked, never calibrated, never on the leaderboard — but the opponent still
-// gains or loses rank points normally.
+// Rank Points are season-only Elo on the standard curve (divisor 400), scored
+// at one constant K and clamped by a floor. Results come from the event's
+// Challonge bracket. A participant whose name matches no account is a GUEST
+// (D34): anchored at the base rating, never tracked, never calibrated, never on
+// the leaderboard — but the opponent still gains or loses rank points normally.
+//
+// The engine is a pure function of one player's season state, which is what
+// makes the replay in internal/standings deterministic: the same stored matches
+// always produce the same numbers, so a rebuild is always safe to re-run (D57).
 package rating
 
 import "math"
@@ -24,12 +27,14 @@ const (
 	// about a 76% expected win.
 	Divisor = 400.0
 	// CalibrationGames is the rated games needed before a player appears on the
-	// leaderboard. It is also the length of the K ramp, so the two are one
-	// parameter (D23/D32).
+	// leaderboard (R8.4). With K constant it is only a visibility gate (D57).
 	CalibrationGames = 8
-	// kStart and kFloor bound the progressive K ramp (D32).
-	kStart = 40.0
-	kFloor = 24.0
+	// K is the one K-factor every rated game is scored with (R8.2/D57). It used
+	// to ramp 40 → 24 across the calibration window; the replay folds an event's
+	// matches newest-first, so a game is measured against the opponent the
+	// bracket actually produced rather than against a flat base rating, and the
+	// engine no longer needs to know how many games anyone has played.
+	K = 24.0
 )
 
 // A player's score in one game. One Challonge match = one rated game.
@@ -54,18 +59,6 @@ func NewState(userID string) State {
 	return State{UserID: userID, Rating: BaseRating}
 }
 
-// K returns the K-factor for a player who has already played `games` rated
-// games this season. It ramps linearly from 40 down to 24 across the
-// calibration window — one integer per game, 40, 38, 35, 33, 31, 29, 26, 24 —
-// and holds at 24 afterwards.
-func K(games int) float64 {
-	if games >= CalibrationGames {
-		return kFloor
-	}
-	step := (kStart - kFloor) / float64(CalibrationGames-1)
-	return kStart - math.Round(step*float64(games))
-}
-
 // Expected returns the score a player on `rating` is expected to take from an
 // opponent on `oppRating` (1 = a certain win, 0.5 = an even game).
 func Expected(rating, oppRating float64) float64 {
@@ -73,10 +66,11 @@ func Expected(rating, oppRating float64) float64 {
 }
 
 // Apply returns the player's state after one rated game against oppRating.
-// `score` is ScoreWin, ScoreDraw or ScoreLoss. Ratings can fall to the floor
-// but never below it.
+// `score` is ScoreWin, ScoreDraw or ScoreLoss. The game is scored at the
+// constant K (R8.2) no matter how many games came before it, and ratings can
+// fall to the floor but never below it.
 func Apply(s State, oppRating, score float64) State {
-	s.Rating = clamp(s.Rating + K(s.Games)*(score-Expected(s.Rating, oppRating)))
+	s.Rating = clamp(s.Rating + K*(score-Expected(s.Rating, oppRating)))
 	s.Games++
 	switch {
 	case score > ScoreDraw:

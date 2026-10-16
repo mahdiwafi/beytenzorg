@@ -49,6 +49,12 @@ type MatchResult struct {
 	A          MatchSide
 	B          MatchSide
 	ScoreA     float64 // 1 = A won, 0.5 = draw, 0 = B won
+	// PlayOrder is the bracket's own ordering of this match — Challonge's
+	// suggested_play_order (R9.1/R10.2). The rebuild folds an event's matches in
+	// DESCENDING play order, so the final is replayed first and the group stage
+	// last, and it can do that from the stored rows alone rather than from the
+	// order results happened to arrive in (D57). Zero when the source has none.
+	PlayOrder int64
 	// ARPDelta and BRPDelta are the ±RP this match moved each side, as the
 	// player sees it: DisplayRating(after) − DisplayRating(before), so a
 	// player's deltas sum to the change in their displayed RP across those
@@ -59,5 +65,21 @@ type MatchResult struct {
 	CreatedAt time.Time
 }
 
+// MatchDelta is the ±RP a match moved each side, as the player sees it — the
+// one part of a rebuilt season that is written back onto the match rows rather
+// than into player_ratings (R9.5/R11.2). A nil side is a guest (D34).
+//
+// It is a type of its own rather than a MatchResult so a rebuild can stamp
+// deltas without rewriting the rows it just read.
+type MatchDelta struct {
+	MatchID string
+	A       *int
+	B       *int
+}
+
 // Sentinel errors for rated matches.
 var ErrMatchExists = errors.New("match already recorded")
+
+// ErrBracketUnfinished refuses an RP sync of a bracket that still has an open
+// match: a half-played event must never move the board (R10.1/D57).
+var ErrBracketUnfinished = errors.New("bracket is not finished")

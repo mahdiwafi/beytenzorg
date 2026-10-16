@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +14,8 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 )
 
+// seedRanked creates a player and adds their season row to the store's ratings,
+// so the board has something to rank.
 func seedRanked(t *testing.T, st *store.MemoryStore, seasonID, username string, rp float64, games int) {
 	t.Helper()
 	ctx := context.Background()
@@ -22,15 +26,15 @@ func seedRanked(t *testing.T, st *store.MemoryStore, seasonID, username string, 
 	if err := st.CreateUser(ctx, u); err != nil {
 		t.Fatalf("seed user %s: %v", username, err)
 	}
-	match := domain.MatchResult{
-		ID: id.New(), SeasonID: seasonID, Source: "seed", ExternalID: id.New(),
-		A: domain.MatchSide{UserID: u.ID, Name: username}, CreatedAt: time.Now(),
+	rows, err := st.ListSeasonRatings(ctx, seasonID)
+	if err != nil {
+		t.Fatalf("seed rating %s: %v", username, err)
 	}
-	err := st.RecordMatch(ctx, match, []domain.PlayerRating{{
+	rows = append(rows, domain.PlayerRating{
 		SeasonID: seasonID, UserID: u.ID, Rating: rp,
 		Games: games, Wins: games, UpdatedAt: time.Now(),
-	}})
-	if err != nil {
+	})
+	if err := st.ReplaceSeasonRatings(ctx, seasonID, rows); err != nil {
 		t.Fatalf("seed rating %s: %v", username, err)
 	}
 }
@@ -105,6 +109,81 @@ func TestLeaderboardEmptySeason(t *testing.T) {
 		if len(players) != 0 {
 			t.Errorf("band %d holds %d players, want 0", i, len(players))
 		}
+	}
+}
+
+// countingStore records how often the board's pool is read, so a test can tell
+// a memoized answer from a recomputed one (AC-R9.6).
+type countingStore struct {
+	store.Store
+	mu    sync.Mutex
+	reads int
+}
+
+func (c *countingStore) ListSeasonRatings(ctx context.Context, seasonID string) ([]domain.PlayerRating, error) {
+	c.mu.Lock()
+	c.reads++
+	c.mu.Unlock()
+	return c.Store.ListSeasonRatings(ctx, seasonID)
+}
+
+func (c *countingStore) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// AC-R9.6 — the board is a snapshot: a second read inside the cache window is
+// served from the memo rather than the store, it carries an ETag and a
+// Cache-Control, and a request presenting that tag gets a bodyless 304.
+func TestLeaderboardIsAMemoizedSnapshot(t *testing.T) {
+	mem := store.NewMemoryStore()
+	counter := &countingStore{Store: mem}
+	h := newAppWithStore(t, counter)
+	adminTok := registerToken(t, h, "admin@example.com", "admin")
+	seasonID := createSeason(t, h, adminTok)
+	seedRanked(t, mem, seasonID, "first", 1360, rating.CalibrationGames)
+
+	rec, body := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("leaderboard: got %d; body=%v", rec.Code, body)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("the board carries no ETag")
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc == "" {
+		t.Error("the board carries no Cache-Control")
+	}
+	if got := counter.count(); got != 1 {
+		t.Fatalf("store reads after the first request = %d, want 1", got)
+	}
+
+	// The second read is the memo, not another query.
+	second, _ := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if second.Code != http.StatusOK || second.Body.String() != rec.Body.String() {
+		t.Fatalf("second read differs from the first: %q vs %q", second.Body.String(), rec.Body.String())
+	}
+	if got := counter.count(); got != 1 {
+		t.Fatalf("store reads after the second request = %d, want 1 (served from the memo)", got)
+	}
+
+	// A conditional request carrying the tag gets nothing back.
+	req := httptest.NewRequest(http.MethodGet, "/api/leaderboard", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	h.ServeHTTP(rec304, req)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("conditional read: got %d, want 304", rec304.Code)
+	}
+	if rec304.Body.Len() != 0 {
+		t.Errorf("304 carried a %d-byte body, want none", rec304.Body.Len())
+	}
+	if rec304.Header().Get("ETag") != etag {
+		t.Errorf("304 ETag = %q, want %q", rec304.Header().Get("ETag"), etag)
+	}
+	if got := counter.count(); got != 1 {
+		t.Fatalf("store reads after the 304 = %d, want 1", got)
 	}
 }
 

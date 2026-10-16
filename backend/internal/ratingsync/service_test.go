@@ -87,9 +87,11 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	svc, st, ev, src := newSync(t)
 	ava := link(t, st, ev, "ava", "11")
 	bo := link(t, st, ev, "bo", "22")
+	row := complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo"))
+	row.PlayOrder = 150 // the final
 	src.view = bracket.EventMatchesView{
 		BracketURL: "https://challonge.com/abc",
-		Matches:    []bracket.MatchRow{complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo"))},
+		Matches:    []bracket.MatchRow{row},
 	}
 
 	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
@@ -102,12 +104,12 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	if stats.AlreadyRated != 0 || stats.Skipped != 0 || stats.Players != 2 || len(stats.Guests) != 0 {
 		t.Fatalf("stats = %+v, want no skips, 2 players, no guests", stats)
 	}
-	// First game each: K=40 against an even opponent → ±20.
-	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1220 || got.Wins != 1 || got.Games != 1 {
-		t.Fatalf("ava = %+v, want 1220 W1 G1", got)
+	// First game each, at the constant K=24 against an even opponent → ±12.
+	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1212 || got.Wins != 1 || got.Games != 1 {
+		t.Fatalf("ava = %+v, want 1212 W1 G1", got)
 	}
-	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1180 || got.Losses != 1 {
-		t.Fatalf("bo = %+v, want 1180 L1", got)
+	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1188 || got.Losses != 1 {
+		t.Fatalf("bo = %+v, want 1188 L1", got)
 	}
 
 	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
@@ -119,6 +121,60 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	}
 	if matches[0].A.UserID != ava.ID || matches[0].B.UserID != bo.ID || matches[0].ScoreA != 1 {
 		t.Fatalf("match sides = %+v, want ava beat bo", matches[0])
+	}
+	// R10.2/R11.2 — the row keeps the bracket's play order, and the rebuild
+	// stamped the ±RP the history reads.
+	if matches[0].PlayOrder != 150 {
+		t.Errorf("play order = %d, want 150", matches[0].PlayOrder)
+	}
+	if matches[0].ARPDelta == nil || *matches[0].ARPDelta != 12 || matches[0].BRPDelta == nil || *matches[0].BRPDelta != -12 {
+		t.Errorf("±RP = %v / %v, want +12 / -12", matches[0].ARPDelta, matches[0].BRPDelta)
+	}
+}
+
+// AC-R10.1 — a bracket with an unfinished match is refused before anything is
+// recorded: a half-played event can never move the board.
+func TestSyncRefusesUnfinishedBracket(t *testing.T) {
+	svc, st, ev, src := newSync(t)
+	ava := link(t, st, ev, "ava", "11")
+	bo := link(t, st, ev, "bo", "22")
+	src.view = bracket.EventMatchesView{
+		BracketURL: "https://challonge.com/abc",
+		Matches: []bracket.MatchRow{
+			complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo")),
+			{ID: "7002", State: "open", Player1: side("11", "ava"), Player2: side("22", "bo")},
+		},
+	}
+
+	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
+	if !errors.Is(err, domain.ErrBracketUnfinished) {
+		t.Fatalf("err = %v, want ErrBracketUnfinished", err)
+	}
+	if stats.Applied != 0 || stats.AlreadyRated != 0 {
+		t.Fatalf("stats = %+v, want nothing recorded", stats)
+	}
+	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("matches = %+v, want none — the finished match must not sneak in", matches)
+	}
+	for _, u := range []domain.User{ava, bo} {
+		if _, err := st.GetPlayerRating(context.Background(), ev.SeasonID, u.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s rating = %v, want ErrNotFound", u.Username, err)
+		}
+	}
+
+	// Once that match completes, the same sync records the whole bracket.
+	src.view.Matches[1].State = bracket.MatchComplete
+	src.view.Matches[1].Winner = bracket.WinnerPlayer2
+	stats, err = svc.SyncEventResults(context.Background(), ev.ID)
+	if err != nil {
+		t.Fatalf("sync after the bracket finished: %v", err)
+	}
+	if stats.Applied != 2 || stats.Completed != 2 {
+		t.Fatalf("stats = %+v, want both matches recorded", stats)
 	}
 }
 
@@ -144,9 +200,9 @@ func TestSyncGuestOpponent(t *testing.T) {
 	if len(stats.Guests) != 1 || stats.Guests[0] != "Walkin" {
 		t.Fatalf("guests = %v, want [Walkin]", stats.Guests)
 	}
-	// bo lost to a 1200 guest on their first game → 1200 − 20.
-	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1180 || got.Losses != 1 {
-		t.Fatalf("bo = %+v, want 1180 L1", got)
+	// bo lost to a 1200 guest on their first game → 1200 − 12.
+	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1188 || got.Losses != 1 {
+		t.Fatalf("bo = %+v, want 1188 L1", got)
 	}
 	// The guest never gets a rating row.
 	if _, err := st.GetPlayerRating(context.Background(), ev.SeasonID, "999"); !errors.Is(err, domain.ErrNotFound) {
@@ -174,19 +230,21 @@ func TestSyncIsIdempotent(t *testing.T) {
 	if stats.Applied != 0 || stats.AlreadyRated != 1 {
 		t.Fatalf("stats = %+v, want 0 applied / 1 already rated", stats)
 	}
-	if stats.Players != 2 {
-		t.Fatalf("players = %d, want 2 (a re-run still reports who the bracket touched)", stats.Players)
+	// R10.5 — the rebuild runs again and reproduces the board exactly, so it
+	// reports no movement rather than pretending everyone played.
+	if stats.Players != 0 {
+		t.Fatalf("players = %d, want 0 (a re-run moves nobody)", stats.Players)
 	}
-	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1180 || got.Games != 1 {
-		t.Fatalf("ava = %+v, want a single game's worth (1180, 1)", got)
+	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1188 || got.Games != 1 {
+		t.Fatalf("ava = %+v, want a single game's worth (1188, 1)", got)
 	}
-	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1220 {
-		t.Fatalf("bo = %+v, want 1220", got)
+	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1212 {
+		t.Fatalf("bo = %+v, want 1212", got)
 	}
 }
 
-// AC-R10.4 — matches that cannot move RP are skipped, not recorded: an
-// unfinished match, a bye, a finished match with no winner, and two guests.
+// AC-R10.4 — matches that cannot move RP are skipped, not recorded: a bye, a
+// finished match with no winner, and two guests.
 func TestSyncSkipsUnusableMatches(t *testing.T) {
 	svc, st, ev, src := newSync(t)
 	ava := link(t, st, ev, "ava", "11")
@@ -194,7 +252,6 @@ func TestSyncSkipsUnusableMatches(t *testing.T) {
 	src.view = bracket.EventMatchesView{
 		BracketURL: "https://challonge.com/abc",
 		Matches: []bracket.MatchRow{
-			{ID: "1", State: "open", Winner: "", Player1: side("11", "ava"), Player2: side("22", "bo")},
 			complete("2", bracket.WinnerPlayer1, side("11", "ava"), nil),                        // bye
 			complete("3", "", side("11", "ava"), side("22", "bo")),                              // no winner
 			complete("4", bracket.WinnerPlayer1, side("999", "Walkin"), side("998", "Drop-in")), // guest v guest
@@ -204,14 +261,17 @@ func TestSyncSkipsUnusableMatches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	if stats.Matches != 4 || stats.Completed != 3 {
-		t.Fatalf("stats = %+v, want 4 matches / 3 completed", stats)
+	if stats.Matches != 3 || stats.Completed != 3 {
+		t.Fatalf("stats = %+v, want 3 matches / 3 completed", stats)
 	}
 	if stats.Applied != 0 || stats.AlreadyRated != 0 || stats.Skipped != 3 || stats.Players != 0 {
 		t.Fatalf("stats = %+v, want 0 applied, 3 skipped, 0 players", stats)
 	}
 	if len(stats.Guests) != 2 { // only the guest-v-guest match reached resolution
 		t.Fatalf("guests = %v, want 2", stats.Guests)
+	}
+	if ms, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID); err != nil || len(ms) != 0 {
+		t.Fatalf("matches = %+v (err %v), want none recorded", ms, err)
 	}
 	if _, err := st.GetPlayerRating(context.Background(), ev.SeasonID, ava.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("ava rating = %v, want ErrNotFound (nothing was rated)", err)

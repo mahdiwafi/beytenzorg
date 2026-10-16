@@ -294,10 +294,10 @@ The engine is a **pure function** over one player's season state: no storage, no
 - **AC-R8.3** — a player at the floor who loses stays at exactly 1000; a player just above the floor whose loss would cross it is clamped up to 1000.
 - **AC-R8.4** — `Calibrated(7) = false`, `Calibrated(8) = true`.
 - **AC-R8.5** — `ApplyPair` on two equal players moves them by +12/−12, and neither delta depends on which side is passed first — including in the first game of a season (K is the same for both).
-- **AC-R8.6** — `GuestRating = BaseRating`; a tracked player beating a guest at 1200 gains 12 and the guest anchor is unmodified; a player winning all 8 calibration games against guests rises monotonically to exactly **1296** (+12 each) and ends calibrated.
+- **AC-R8.6** — `GuestRating = BaseRating`; a tracked player beating a guest at 1200 gains 12 and the guest anchor is unmodified; a player winning all 8 calibration games against guests rises monotonically — the first win is +12, the eighth just over +7, summing to **1285.26**, because the anchor never moves and each win is therefore worth a little less than the last — and ends calibrated.
 
 ### R9 Standings & leaderboard (`internal/standings`)
-The service owns *what a season's ratings are*: it records rated matches, **rebuilds** the season from them (R9.5), and serves the public board from that cache (R9.6). The store gains `GetPlayerRating`, `ListSeasonRatings`, `RecordMatch`, `GetMatchByExternalID` and `ListMatchesBySeason`; the HTTP surface is `GET /api/leaderboard`.
+The service owns *what a season's ratings are*: it records rated matches, **rebuilds** the season from them (R9.5), and serves the public board from that cache (R9.6). The store gains `GetPlayerRating`, `ListSeasonRatings`, `ReplaceSeasonRatings`, `RecordMatch`, `GetMatchByExternalID`, `SetMatchRPDeltas`, `ListMatchesBySeason` and `ListEventsBySeason`; the HTTP surface is `GET /api/leaderboard`. Recording and rating are two steps: `RecordResult` writes only the match row, and `Rebuild` is what turns rows into RP — so `ReplaceSeasonRatings` is a wholesale rewrite of the season's cache and `SetMatchRPDeltas` stamps the ±RP the history reads.
 
 | # | Requirement |
 |---|---|
@@ -465,14 +465,14 @@ same day: **yes, avatars are public** (D63), because the board draws them.
 
 | Phase | Scope | Status |
 |---|---|---|
-| **RP engine** | Pure Elo engine — curve, constant K=24, floor, calibration as a visibility gate, guests (R8) | **done** (`internal/rating`) — the ramp removal (D57) is in this revision |
-| **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) |
-| **Homepage / leaderboard** | The public board — bands, top 10, own row highlighted (D20/D54) | **done** — the board **is** the homepage (`/`, with `/leaderboard` redirecting to it), the snapshot read and the navbar are in this revision (D59/D63) |
-| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add (R1–R7) | **done** → reshaped in this revision |
-| **Results sync** | Challonge's finished matches → RP, admin-triggered + idempotent (R10) | **done** (`internal/ratingsync`) → replay/rebuild in this revision |
+| **RP engine** | Pure Elo engine — curve, constant K=24, floor, calibration as a visibility gate, guests (R8) | **done** (`internal/rating`) — the ramp is retired (D57) |
+| **Standings** | Rank Points storage (per season), rated-match recording, band assignment, `GET /api/leaderboard` (R9) | **done** (`internal/standings`) — ratings are a derived cache rebuilt from the matches table (R9.5/D59) |
+| **Homepage / leaderboard** | The public board — bands, top 10, own row highlighted (D20/D54) | **done** — the board **is** the homepage (`/`, with `/leaderboard` redirecting to it), memoized with an `ETag` (R9.6/D59) under the one navbar (D63) |
+| **Core loop** | Auth, seasons/events, open registration, deck + deck photo, admin accept, QR scan → Challonge add (R1–R7) | **done** |
+| **Results sync** | Challonge's finished matches → RP, admin-triggered + idempotent (R10) | **done** (`internal/ratingsync`) — records the bracket's matches with their play order, then rebuilds the season; an unfinished bracket is refused (R10.1/D57) |
 | **Desk marks** | **Verified / Arriving Late** on the desk buttons, the username carried with the QR, the late list and filter (R5, D55/D62) | **this revision** |
 | **Community Challonge** | `CHALLONGE_COMMUNITY`, admin-linked brackets, username push, no auto-create (R6, D56) | **this revision** |
-| **Reverse-order RP** | Per-event newest-match-first fold, constant K, refuse an unfinished bracket, rebuild + stored ±RP (R9.5/R10, D57/D59) | **this revision** |
+| **Reverse-order RP** | Per-event newest-match-first fold, constant K, refuse an unfinished bracket, rebuild + stored ±RP (R9.5/R10, D57/D59) | **done** — `Rebuild(season)` replays the season's stored matches into ±RP, and only a finished bracket moved the board (AC-R10.2 pins A 1201 / B 1199) |
 | **Optional deck** | Parts + photo optional; proof code gated on registration (R4/D58) | **this revision** |
 | **Join link/QR** | Event join code, `/join/<code>`, public resolver, an event-labelled QR (R2.4/D62) | **this revision** |
 | **Profiles & history** | Avatar, win %, RP-or-calibrating, match history with ±RP (R11, D61/D64) | **done** — `internal/profile` and the pages at `/me`, `/me/matches`, `/players/<id>` |

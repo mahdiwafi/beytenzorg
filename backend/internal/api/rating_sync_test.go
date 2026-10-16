@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -12,18 +13,45 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/id"
 )
 
-// AC-R10.5 (HTTP): an admin POSTs the event's finished bracket matches into the
-// season's RP; the route is admin-only and reports what it did.
-func TestSyncRatings_HTTP(t *testing.T) {
-	fake := &fakeR6API{
-		participants: []bracket.Participant{{ID: 1, Name: "alice"}, {ID: 2, Name: "bob"}},
-		matches: []bracket.Match{
-			{ID: "1", Round: 1, State: "complete", Scores: "4 - 1",
-				Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(1)},
-			{ID: "2", Round: 1, State: "open", Scores: "2 - 1",
-				Player1ID: i64p(1), Player2ID: i64p(2)},
-		},
+// boardETag and boardPlayers read the public board the way a visitor does, so
+// the sync test can see the memo being dropped (R9.6).
+func boardETag(t *testing.T, h http.Handler) string {
+	t.Helper()
+	rec, _ := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("leaderboard: got %d, want 200", rec.Code)
 	}
+	return rec.Header().Get("ETag")
+}
+
+func boardPlayers(t *testing.T, h http.Handler) int {
+	t.Helper()
+	rec, body := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("leaderboard: got %d; body=%v", rec.Code, body)
+	}
+	n, _ := body["players"].(float64)
+	return int(n)
+}
+
+// AC-R10.5 (HTTP): an admin POSTs the event's finished bracket matches into the
+// season's RP; the route is admin-only and reports what it did. The board moves
+// only after that sync, which is also what invalidates the memoized read (R9.6).
+func TestSyncRatings_HTTP(t *testing.T) {
+	// Nine matches between the same two players, so both finish the tournament
+	// calibrated and the board visibly moves; the last one starts unfinished.
+	fake := &fakeR6API{participants: []bracket.Participant{{ID: 1, Name: "alice"}, {ID: 2, Name: "bob"}}}
+	for i := 1; i <= 9; i++ {
+		winner := int64(1)
+		if i%2 == 0 {
+			winner = 2
+		}
+		fake.matches = append(fake.matches, bracket.Match{
+			ID: strconv.Itoa(i), Round: i, State: "complete", Scores: "4 - 1",
+			PlayOrder: int64(i), Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(winner),
+		})
+	}
+	fake.matches[8].State, fake.matches[8].WinnerID = "open", nil
 	h, st, _ := newR6App(t, fake)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
 	registerToken(t, h, "alice@example.com", "alice")
@@ -64,12 +92,34 @@ func TestSyncRatings_HTTP(t *testing.T) {
 		t.Fatalf("non-admin: got %d, want 403", rec.Code)
 	}
 
+	// The board is memoized, so read it before the sync: nothing is ranked, and
+	// this read is what the sync's rebuild has to invalidate (R9.6).
+	before := boardETag(t, h)
+	if n := boardPlayers(t, h); n != 0 {
+		t.Fatalf("players before the sync = %d, want 0", n)
+	}
+
+	// AC-R10.1 — the bracket still has an open match, so the sync is refused
+	// with a 409 and records nothing at all.
 	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/events/"+ev.ID+"/sync-ratings", "", admin)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("unfinished bracket: got %d; body=%v", rec.Code, body)
+	}
+	if ms, err := st.ListMatchesBySeason(ctx, seasonID); err != nil || len(ms) != 0 {
+		t.Fatalf("matches after a refused sync = %+v (err %v), want none", ms, err)
+	}
+	if n := boardPlayers(t, h); n != 0 {
+		t.Fatalf("players after a refused sync = %d, want 0", n)
+	}
+
+	// The final match completes; the same sync now records the whole bracket.
+	fake.matches[8].State, fake.matches[8].WinnerID = "complete", i64p(1)
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/events/"+ev.ID+"/sync-ratings", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("sync: got %d; body=%v", rec.Code, body)
 	}
-	if body["applied"] != float64(1) || body["completed"] != float64(1) || body["players"] != float64(2) {
-		t.Fatalf("body = %v, want 1 applied / 1 completed / 2 players", body)
+	if body["applied"] != float64(9) || body["completed"] != float64(9) || body["players"] != float64(2) {
+		t.Fatalf("body = %v, want 9 applied / 9 completed / 2 players", body)
 	}
 	if body["bracket_url"] != url {
 		t.Fatalf("bracket_url = %v", body["bracket_url"])
@@ -81,7 +131,8 @@ func TestSyncRatings_HTTP(t *testing.T) {
 		t.Fatalf("guests = %v, want none", guests)
 	}
 
-	// Both players now carry a rated game; re-running changes nothing.
+	// AC-R10.5/R9.6 — nine games each is a full calibration, so the board now
+	// carries both players; the ETag changed, proving the memo was dropped.
 	alice, err := st.GetUserByUsername(ctx, "alice")
 	if err != nil {
 		t.Fatalf("alice: %v", err)
@@ -90,14 +141,22 @@ func TestSyncRatings_HTTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("alice rating: %v", err)
 	}
-	if got.Rating != 1220 || got.Games != 1 {
-		t.Fatalf("alice = %+v, want 1220 after one game", got)
+	if got.Games != 9 || got.Wins != 5 || got.Losses != 4 {
+		t.Fatalf("alice = %+v, want 5-4 over 9 games", got)
 	}
+	if n := boardPlayers(t, h); n != 2 {
+		t.Fatalf("players after the sync = %d, want 2", n)
+	}
+	if after := boardETag(t, h); after == before {
+		t.Fatalf("ETag unchanged (%s) after a rebuild — the memo was not dropped", after)
+	}
+
+	// A re-sync of the finished bracket records nothing and moves nobody.
 	_, again := doJSON(t, h, http.MethodPost, "/api/admin/events/"+ev.ID+"/sync-ratings", "", admin)
-	if again["applied"] != float64(0) || again["already_rated"] != float64(1) {
-		t.Fatalf("re-sync = %v, want 0 applied / 1 already rated", again)
+	if again["applied"] != float64(0) || again["already_rated"] != float64(9) || again["players"] != float64(0) {
+		t.Fatalf("re-sync = %v, want 0 applied / 9 already rated / nobody moved", again)
 	}
-	if after, err := st.GetPlayerRating(ctx, seasonID, alice.ID); err != nil || after.Rating != 1220 || after.Games != 1 {
+	if after, err := st.GetPlayerRating(ctx, seasonID, alice.ID); err != nil || after.Rating != got.Rating || after.Games != 9 {
 		t.Fatalf("alice after re-sync = %+v (err %v), want unchanged", after, err)
 	}
 

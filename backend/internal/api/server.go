@@ -30,11 +30,17 @@ type Server struct {
 	standingsSvc *standings.Service
 	ratingSync   *ratingsync.Service
 	profileSvc   *profile.Service
+	// boards memoizes the rendered leaderboard per season (R9.6/D59).
+	boards *boardCache
 }
 
 // NewServer wires the HTTP handlers.
 func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service, ratingSync *ratingsync.Service, profileSvc *profile.Service) *Server {
-	return &Server{authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc, bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync, profileSvc: profileSvc}
+	return &Server{
+		authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc,
+		bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync,
+		profileSvc: profileSvc, boards: newBoardCache(),
+	}
 }
 
 // Handler returns the root HTTP handler.
@@ -510,7 +516,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
-	case errors.Is(err, domain.ErrAlreadyInBracket):
+	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
