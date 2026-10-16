@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,60 @@ func TestAC_R2_2_NonAdminForbidden(t *testing.T) {
 	rec, _ = doJSON(t, h, http.MethodPost, "/api/seasons", seasonBody(time.Now()), "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anon create season: got %d, want 401", rec.Code)
+	}
+}
+
+// AC-R2.4 (HTTP): the join code resolves with no token at all — the QR carries
+// the code and nothing else, so the person who scans it has no account — and it
+// forgives case and surrounding spaces. An unknown code is a plain 404, and the
+// event body carries the code the join link is built from.
+func TestAC_R2_4_JoinCodeResolvesPublicly(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	seasonID := createSeason(t, h, admin)
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	evtID, _ := body["id"].(string)
+	code, _ := body["join_code"].(string)
+	if len(code) != 8 {
+		t.Fatalf("created event carries join_code %q, want 8 characters", code)
+	}
+
+	// No token, and the code as somebody would retype it off a shared image.
+	rec, join := doJSON(t, h, http.MethodGet, "/api/join/"+"%20"+strings.ToLower(code)+"%20", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resolve join code: got %d; body=%v", rec.Code, join)
+	}
+	ev, _ := join["event"].(map[string]any)
+	if ev["id"] != evtID {
+		t.Fatalf("resolved event = %v, want %s", ev["id"], evtID)
+	}
+	if ev["name"] != "Blaze Cup" || ev["join_code"] != code {
+		t.Fatalf("join page needs the card's own fields: %v", ev)
+	}
+
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/join/NOSUCHCD", "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown code: got %d, want 404", rec.Code)
+	}
+
+	// AC-R3.4 — registering through the join link is a normal registration for
+	// that event: the page resolves the code to an id and posts it, so a second
+	// attempt is the ordinary 409 (no special join path exists to get wrong).
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+evtID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register from the join link: got %d; body=%v", rec.Code, regBody)
+	}
+	reg := regBody["registration"].(map[string]any)
+	if reg["status"] != string(domain.RegStatusRegistered) {
+		t.Fatalf("registration from a join link = %v", reg["status"])
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/events/"+evtID+"/register", "", player)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("second join: got %d, want 409", rec.Code)
 	}
 }
 

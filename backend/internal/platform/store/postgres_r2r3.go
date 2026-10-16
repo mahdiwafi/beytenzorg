@@ -58,20 +58,46 @@ func (p *PostgresStore) CreateEvent(ctx context.Context, e domain.Event) (domain
 		e.DeckSize = 1 // events are 1G unless told otherwise
 	}
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO events (id, season_id, name, date, location, notes, price_idr, deck_size, status, is_rated, challonge_url, challonge_tournament_id, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+INSERT INTO events (id, season_id, name, date, location, notes, price_idr, deck_size, status, is_rated, join_code, challonge_url, challonge_tournament_id, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		e.ID, e.SeasonID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
-		string(e.Status), e.IsRated, e.ChallongeURL, e.ChallongeTournamentID, e.CreatedAt)
+		string(e.Status), e.IsRated, e.JoinCode, e.ChallongeURL, e.ChallongeTournamentID, e.CreatedAt)
 	if isFKViolation(err) {
 		return domain.Event{}, domain.ErrNotFound // referenced season does not exist
 	}
+	if isUniqueViolation(err) {
+		return domain.Event{}, p.whichEventConflict(ctx, e)
+	}
 	return e, err
+}
+
+// whichEventConflict names the uniqueness rule a failed write broke. Only two
+// can fire on this table: the join code (uq_event_join_code) and the primary
+// key. The code is the one a caller can do something about — it mints another.
+func (p *PostgresStore) whichEventConflict(ctx context.Context, e domain.Event) error {
+	if e.JoinCode != "" {
+		if _, err := p.GetEventByJoinCode(ctx, e.JoinCode); err == nil {
+			return domain.ErrJoinCodeTaken
+		}
+	}
+	return domain.ErrInvalidInput
+}
+
+// GetEventByJoinCode is the public resolver's read (R2.4): a share link carries
+// nothing but the code, so this is the only way in without an account.
+func (p *PostgresStore) GetEventByJoinCode(ctx context.Context, code string) (domain.Event, error) {
+	row := p.pool.QueryRow(ctx, `
+SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.join_code, e.challonge_url, e.challonge_tournament_id, e.created_at
+FROM events e JOIN seasons s ON s.id = e.season_id
+WHERE e.join_code = $1 AND e.join_code <> ''`, code)
+	return scanEvent(row)
 }
 
 func (p *PostgresStore) GetEvent(ctx context.Context, id string) (domain.Event, error) {
 	row := p.pool.QueryRow(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.challonge_tournament_id, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.join_code, e.challonge_url, e.challonge_tournament_id, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 WHERE e.id = $1`, id)
 	return scanEvent(row)
@@ -83,7 +109,7 @@ WHERE e.id = $1`, id)
 func (p *PostgresStore) ListEventsBySeason(ctx context.Context, seasonID string) ([]domain.Event, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.challonge_tournament_id, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.join_code, e.challonge_url, e.challonge_tournament_id, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 WHERE e.season_id = $1
 ORDER BY e.date, e.id`, seasonID)
@@ -105,7 +131,7 @@ ORDER BY e.date, e.id`, seasonID)
 func (p *PostgresStore) ListEvents(ctx context.Context) ([]domain.Event, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT e.id, e.season_id, s.name, e.name, e.date, e.location, e.notes,
-       e.price_idr, e.deck_size, e.status, e.is_rated, e.challonge_url, e.challonge_tournament_id, e.created_at
+       e.price_idr, e.deck_size, e.status, e.is_rated, e.join_code, e.challonge_url, e.challonge_tournament_id, e.created_at
 FROM events e JOIN seasons s ON s.id = e.season_id
 ORDER BY e.date`)
 	if err != nil {
@@ -126,11 +152,15 @@ ORDER BY e.date`)
 func (p *PostgresStore) UpdateEvent(ctx context.Context, e domain.Event) error {
 	tag, err := p.pool.Exec(ctx, `
 UPDATE events SET name = $2, date = $3, location = $4, notes = $5,
-       price_idr = $6, deck_size = $7, status = $8, is_rated = $9, challonge_url = $10, challonge_tournament_id = $11
+       price_idr = $6, deck_size = $7, status = $8, is_rated = $9, join_code = $10,
+       challonge_url = $11, challonge_tournament_id = $12
 WHERE id = $1`,
 		e.ID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
-		string(e.Status), e.IsRated, e.ChallongeURL, e.ChallongeTournamentID)
+		string(e.Status), e.IsRated, e.JoinCode, e.ChallongeURL, e.ChallongeTournamentID)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return p.whichEventConflict(ctx, e)
+		}
 		return err
 	}
 	if tag.RowsAffected() == 0 {
@@ -143,7 +173,7 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 	var e domain.Event
 	var url *string
 	if err := row.Scan(&e.ID, &e.SeasonID, &e.SeasonName, &e.Name, &e.Date, &e.Location,
-		&e.Notes, &e.PriceIDR, &e.DeckSize, &e.Status, &e.IsRated, &url,
+		&e.Notes, &e.PriceIDR, &e.DeckSize, &e.Status, &e.IsRated, &e.JoinCode, &url,
 		&e.ChallongeTournamentID, &e.CreatedAt); err != nil {
 		return domain.Event{}, mapNoRows(err)
 	}

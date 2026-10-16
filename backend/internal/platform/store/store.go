@@ -26,9 +26,12 @@ type Store interface {
 	ListSeasons(ctx context.Context) ([]domain.Season, error)
 
 	// Events (R2)
-	CreateEvent(ctx context.Context, e domain.Event) (domain.Event, error)
+	CreateEvent(ctx context.Context, e domain.Event) (domain.Event, error) // ErrJoinCodeTaken when the code is another event's
 	GetEvent(ctx context.Context, id string) (domain.Event, error)
-	UpdateEvent(ctx context.Context, e domain.Event) error
+	// R2.4 — the join code resolves to its event for anybody holding the link,
+	// with no account, so the public resolver never needs an id.
+	GetEventByJoinCode(ctx context.Context, code string) (domain.Event, error)
+	UpdateEvent(ctx context.Context, e domain.Event) error  // ErrJoinCodeTaken when the code is another event's
 	ListEvents(ctx context.Context) ([]domain.Event, error) // SeasonName populated
 
 	// Registrations (R3)

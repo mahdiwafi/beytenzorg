@@ -81,12 +81,18 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    deck_size               BIGINT NOT NULL DEFAULT 1,
 		    status                  TEXT NOT NULL,
 		    is_rated                BOOLEAN NOT NULL DEFAULT false,
+		    join_code               TEXT NOT NULL DEFAULT '',
 		    challonge_url           TEXT,
 		    challonge_tournament_id TEXT NOT NULL DEFAULT '',
 		    created_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
 		// Existing deployments created the table before deck_size existed.
 		`ALTER TABLE events ADD COLUMN IF NOT EXISTS deck_size BIGINT NOT NULL DEFAULT 1;`,
+		// R2.4 stores the event's share code here. It is unique across events —
+		// but only among events that have one, since pre-R2.4 rows default to
+		// '' and a plain UNIQUE would let just one of them exist.
+		`ALTER TABLE events ADD COLUMN IF NOT EXISTS join_code TEXT NOT NULL DEFAULT '';`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_event_join_code ON events (join_code) WHERE join_code <> '';`,
 		// R6 stores the two-stage bracket's Challonge id on the event.
 		`ALTER TABLE events ADD COLUMN IF NOT EXISTS challonge_tournament_id TEXT NOT NULL DEFAULT '';`,
 		`CREATE TABLE IF NOT EXISTS registrations (

@@ -57,6 +57,11 @@ func main() {
 	issuer := auth.NewTokenIssuer([]byte(secret), 24*time.Hour)
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
+	// Give a join code (R2.4) to any event created before the column existed, so
+	// every event has a share link. Idempotent; existing codes are never re-rolled.
+	if err := eventsSvc.BackfillJoinCodes(ctx); err != nil {
+		log.Fatalf("backfill join codes: %v", err)
+	}
 	regSvc := registration.NewService(st)
 	checkSvc := checkin.NewService(st)                                // WhatsApp adapter stays mock (D8) until credentials exist
 	bracketSvc := bracket.NewService(st)                              // Challonge v2.1 via CHALLONGE_API_KEY + CHALLONGE_COMMUNITY (Authorization-Type: v1); unset -> clear retryable error (R6.3/D56)

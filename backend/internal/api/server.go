@@ -67,6 +67,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/events", s.requireAdmin(s.handleCreateEvent))
 	mux.HandleFunc("PATCH /api/events/{id}", s.requireAdmin(s.handleUpdateEvent))
 	mux.HandleFunc("GET /api/events", s.handleListEvents)
+	// R2.4 — the join code resolves publicly: the QR carries the code and
+	// nothing else, so the person who scans it has no account yet. The path is
+	// /api/join/{code}, not /api/events/join/{code}: under Go's 1.22 mux the
+	// latter overlaps /api/events/{id}/matches on "/api/events/join/matches"
+	// with neither more specific, which panics at routing time.
+	mux.HandleFunc("GET /api/join/{code}", s.handleResolveJoinCode)
 	mux.HandleFunc("GET /api/admin/events", s.requireAdmin(s.handleListAllEvents))
 
 	// R3 registration + proof
@@ -309,6 +315,19 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleResolveJoinCode is the one public door into a single event (R2.4/D63):
+// whoever holds the link gets the event card, and an unknown code is a plain
+// 404 — the view is the same one the event list serves, so the join page can
+// render an event it has never seen before.
+func (s *Server) handleResolveJoinCode(w http.ResponseWriter, r *http.Request) {
+	ev, err := s.eventsSvc.ResolveJoinCode(r.Context(), r.PathValue("code"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"event": eventView(ev)})
+}
+
 // --- R3 handlers ---
 
 func (s *Server) handleListAllEvents(w http.ResponseWriter, r *http.Request) {
@@ -374,17 +393,20 @@ func seasonView(s domain.Season) map[string]any {
 
 func eventView(e domain.Event) map[string]any {
 	return map[string]any{
-		"id":            e.ID,
-		"season_id":     e.SeasonID,
-		"season_name":   e.SeasonName,
-		"name":          e.Name,
-		"date":          e.Date,
-		"location":      e.Location,
-		"notes":         e.Notes,
-		"price_idr":     e.PriceIDR,
-		"deck_size":     e.DeckSize,
-		"status":        e.Status,
-		"is_rated":      e.IsRated,
+		"id":          e.ID,
+		"season_id":   e.SeasonID,
+		"season_name": e.SeasonName,
+		"name":        e.Name,
+		"date":        e.Date,
+		"location":    e.Location,
+		"notes":       e.Notes,
+		"price_idr":   e.PriceIDR,
+		"deck_size":   e.DeckSize,
+		"status":      e.Status,
+		"is_rated":    e.IsRated,
+		// R2.4 — the share code behind the event's join link and QR. It is the
+		// public handle for the event, so it travels with the event everywhere.
+		"join_code":     e.JoinCode,
 		"challonge_url": e.ChallongeURL,
 	}
 }

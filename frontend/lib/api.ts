@@ -28,6 +28,10 @@ export type EventView = {
   deck_size: number; // event format: how many beys (G) each player must submit
   status: EventStatus;
   is_rated: boolean;
+  // R2.4 — the short code the event's join link and QR are built from
+  // (`/join/<code>`). It is the only public handle an event has, so it travels
+  // with the event wherever the event is returned.
+  join_code: string;
   challonge_url: string | null;
 };
 
@@ -200,6 +204,13 @@ export function createSeason(token: string, s: { name: string; starts_at: string
 
 export function listEvents() {
   return request<{ season: Season; events: EventView[] }>("/api/events", null);
+}
+
+// R2.4 — the join link's code resolves with no token: the QR carries the code
+// and nothing else, so whoever taps it has no account yet. Case and surrounding
+// spaces are forgiven server-side, exactly as the proof code forgives them.
+export function resolveJoinCode(code: string) {
+  return request<{ event: EventView }>(`/api/join/${encodeURIComponent(code)}`, null);
 }
 
 // --- leaderboard (R9) ---

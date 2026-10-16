@@ -24,6 +24,7 @@ import {
   CatalogPart,
   CheckinMark,
   deleteBey,
+  EventView,
   gFormat,
   listCatalog,
   myBeys,
@@ -32,6 +33,7 @@ import {
   submitBey,
   uploadDeckPhoto,
 } from "@/lib/api";
+import { useBrowserValue } from "@/lib/scan";
 import { dot, statusColor, statusLabel } from "@/lib/ui";
 
 function editable(s: string) {
@@ -79,6 +81,68 @@ export function PhotoImg({
       alt={alt}
       style={{ width: "100%", maxWidth: 260, borderRadius: radius, display: "block" }}
     />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin: the event's join link and QR (R2.4, D62)                     */
+/* ------------------------------------------------------------------ */
+
+// The join card the admin shares into the group chat on tournament morning: the
+// link, a copy button, and the QR with the event's name on it (D62) so a player
+// looking at a screenshot knows which tournament it opens. It lives here rather
+// than in admin.tsx because this is the file that already carries the QR
+// renderer (the same reason AdminReview does).
+export function JoinShare({ ev }: { ev: EventView }) {
+  // Browser-only, read the way /scan reads its code: the server snapshot is ""
+  // so the first paint matches the server HTML, and the real origin appears
+  // after hydration.
+  const origin = useBrowserValue(() => window.location.origin);
+  const [showing, setShowing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const link = `${origin}/join/${ev.join_code}`;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked (insecure origin, denied permission): the link is on
+      // screen and selectable, so say nothing rather than claim success.
+    }
+  }
+
+  return (
+    <div className="join-share">
+      <p className="muted" style={{ margin: 0 }}>
+        Join link: <span className="tnum">{origin ? link : `/join/${ev.join_code}`}</span>
+      </p>
+      <div className="row">
+        <button className="btn btn--ghost btn--sm" onClick={copy} disabled={!origin}>
+          {copied ? "Copied ✓" : "Copy link"}
+        </button>
+        <button className="btn btn--ghost btn--sm" onClick={() => setShowing((v) => !v)}>
+          {showing ? "Hide join QR" : "Show join QR"}
+        </button>
+        {origin && (
+          <a className="btn btn--ghost btn--sm" href={link} target="_blank" rel="noreferrer">
+            Open ↗
+          </a>
+        )}
+      </div>
+      {showing && origin && (
+        <div className="qr-wrap">
+          {/* The name travels with the QR (D62): the shared image is a
+              screenshot, and the code alone does not say which event it is. */}
+          <div className="proof-name">{ev.name}</div>
+          <div className="qr-box">
+            <QRCodeSVG value={link} size={128} level="M" />
+          </div>
+          <p className="muted">Share this as an image — the name is printed with the code.</p>
+        </div>
+      )}
+    </div>
   );
 }
 

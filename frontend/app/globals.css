@@ -694,6 +694,22 @@ input[type="datetime-local"].input {
   line-height: 0;
   box-shadow: var(--shadow-1);
 }
+/* The admin's share block on an event card (R2.4): the join link, a copy
+   button and the QR. It sits quietly at the foot of the card — sharing is a
+   once-a-day action, the review queue is the daily one. */
+.join-share {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.join-share .tnum {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
 
 .temp-pw {
   border: 1px dashed var(--border-brand);

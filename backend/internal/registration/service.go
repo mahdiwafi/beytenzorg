@@ -8,7 +8,6 @@ package registration
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"time"
 
@@ -38,19 +37,11 @@ type View struct {
 	Username     string
 }
 
-// proofChars omits visually ambiguous characters.
-const proofChars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+// proofCodeLen is the length of the desk code; it shares its alphabet with the
+// event join code (id.CodeChars), so the two read the same on a phone.
+const proofCodeLen = 8
 
-func newProofCode() string {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	for i, c := range b {
-		b[i] = proofChars[int(c)%len(proofChars)]
-	}
-	return string(b)
-}
+func newProofCode() string { return id.Code(proofCodeLen) }
 
 // Register signs the participant up for an open event (AC-R3.1) and refuses
 // duplicates (AC-R3.2) and draft/closed events (AC-R2.3).

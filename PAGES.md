@@ -40,7 +40,7 @@ Two constraints drive almost every layout decision:
 |---|---|---|---|
 | `/` | **The board** (the site root) | **public** | **[live]** |
 | `/leaderboard` | → redirects to `/` | public | **[live]** |
-| `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[new]** |
+| `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[live]** |
 | `/login`, `/register`, `/forgot` | Auth | public | **[live]** |
 | `/events` | Event list, current season | signed-in | **[live]** |
 | `/events/<id>` | Event detail + "all matches" | signed-in | **[split]** |
@@ -108,7 +108,7 @@ place to offer one).
 
 ---
 
-## 3. `/join/<code>?…` — Event join (public entry)
+## 3. `/join/<code>?…` — Event join (public entry) **[live]**
 
 **What it is for:** the link shared in a WhatsApp group on tournament morning.
 Somebody taps it and, if they have an account, is registered in one more tap.
@@ -246,7 +246,8 @@ it must answer one question — *is this the right player, and are they paid?*
 - Create season (name, start, end); create event (season, name, date, location,
   **price**, status, **format**, optional **Challonge link**).
 - Event rows carry: status control (`draft/open/closed/completed`), the **join QR**
-  and link, the Challonge link, sync status, and a way into `/admin/events/<id>`.
+  and link (with a copy button — the link goes into a WhatsApp group, so copying is
+  the action), the Challonge link, sync status, and a way into `/admin/events/<id>`.
 - The event-create form is long — the design needs a sane phone layout for it.
 
 ---

@@ -30,6 +30,13 @@ const AdminReview = dynamic(
   { ssr: false },
 );
 
+// The join link/QR carries the QR renderer too, so it is loaded on demand the
+// same way (an admin may never open one).
+const JoinShare = dynamic(
+  () => import("@/components/bey").then((m) => m.JoinShare),
+  { ssr: false },
+);
+
 export function AdminPanel(props: {
   token: string;
   seasons: Season[];
@@ -125,10 +132,10 @@ export function AdminPanel(props: {
                 </button>
               )}
               <button className="btn btn--soft btn--sm"
-                title="Creates the event's two-stage Challonge bracket (groups → double elim) if it doesn't exist yet, then adds every confirmed participant."
+                title="Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge — an event with no link is refused until one is set."
                 disabled={syncing === ev.id}
                 onClick={() => syncBracket(ev.id)}>
-                {syncing === ev.id ? "Syncing…" : "Create bracket + add confirmed"}
+                {syncing === ev.id ? "Syncing…" : "Sync players to bracket"}
               </button>
               {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
                 <button className="btn btn--soft btn--sm"
@@ -145,6 +152,9 @@ export function AdminPanel(props: {
             {ratingMsg?.id === ev.id && (
               <p className={ratingMsg.ok ? "alert alert--ok" : "alert alert--err"}>{ratingMsg.text}</p>
             )}
+            {/* R2.4 — the link the admin shares into the group chat, and the QR
+                printed on whatever gets handed out. */}
+            <JoinShare ev={ev} />
           </article>
         ))}
       </div>

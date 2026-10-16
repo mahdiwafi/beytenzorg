@@ -2,6 +2,8 @@ package events
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +207,121 @@ func TestCreateEventDefaultsToRated(t *testing.T) {
 	}
 	if explicit.IsRated {
 		t.Error("an explicit is_rated=false must still be honoured")
+	}
+}
+
+// AC-R2.4 (service): every event carries a join code from creation, two events
+// never share one, and the code resolves forgiving case and surrounding spaces
+// the way the proof code does — it is read off a shared image and retyped.
+func TestAC_R2_4_JoinCode(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestSvc(t)
+	now := time.Now().UTC()
+	sn, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+
+	ev, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "Blaze Cup", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create event: %v", err)
+	}
+	if len(ev.JoinCode) != 8 {
+		t.Fatalf("join code = %q, want 8 characters", ev.JoinCode)
+	}
+	for _, c := range ev.JoinCode {
+		if !strings.ContainsRune("ABCDEFGHJKMNPQRSTUVWXYZ23456789", c) {
+			t.Fatalf("join code %q has a character that is not in the alphabet (no I/L/O/0/1)", ev.JoinCode)
+		}
+	}
+
+	other, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "Side Bracket", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create second event: %v", err)
+	}
+	if other.JoinCode == ev.JoinCode {
+		t.Fatal("two events must never share a join code")
+	}
+
+	// Resolution forgives case and spaces, and an edit never re-rolls the code:
+	// a link already shared in a group chat has to keep working.
+	got, err := svc.ResolveJoinCode(ctx, "  "+strings.ToLower(ev.JoinCode)+" ")
+	if err != nil {
+		t.Fatalf("resolve join code: %v", err)
+	}
+	if got.ID != ev.ID {
+		t.Fatalf("resolved %s, want %s", got.ID, ev.ID)
+	}
+	updated, err := svc.UpdateEvent(ctx, ev.ID, EventInput{Location: "Bandung"})
+	if err != nil {
+		t.Fatalf("update event: %v", err)
+	}
+	if updated.JoinCode != ev.JoinCode {
+		t.Fatalf("join code changed to %q on an edit", updated.JoinCode)
+	}
+
+	if _, err := svc.ResolveJoinCode(ctx, "NOSUCHCD"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown code: got %v, want ErrNotFound", err)
+	}
+	if _, err := svc.ResolveJoinCode(ctx, "   "); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("blank code: got %v, want ErrNotFound", err)
+	}
+
+	// The store is what enforces uniqueness: a hand-set colliding code is
+	// refused, which is what makes the service's mint-and-retry loop safe.
+	clash := other
+	clash.Name = "Copycat"
+	clash.JoinCode = ev.JoinCode
+	if err := st.UpdateEvent(ctx, clash); !errors.Is(err, domain.ErrJoinCodeTaken) {
+		t.Fatalf("duplicate join code: got %v, want ErrJoinCodeTaken", err)
+	}
+}
+
+// R2.4: an event that predates the join code gets one at boot, and the backfill
+// leaves a code that already exists exactly as it is.
+func TestBackfillJoinCodes(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestSvc(t)
+	now := time.Now().UTC()
+	sn, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+	legacy := domain.Event{
+		ID: "legacy", SeasonID: sn.ID, Name: "Old Cup", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen, DeckSize: 1, CreatedAt: now,
+	}
+	if _, err := st.CreateEvent(ctx, legacy); err != nil {
+		t.Fatalf("seed legacy event: %v", err)
+	}
+
+	if err := svc.BackfillJoinCodes(ctx); err != nil {
+		t.Fatalf("backfill: %v", err)
+	}
+	fixed, err := st.GetEvent(ctx, "legacy")
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if len(fixed.JoinCode) != 8 {
+		t.Fatalf("backfilled join code = %q, want 8 characters", fixed.JoinCode)
+	}
+
+	// Idempotent: a second run leaves the code alone.
+	if err := svc.BackfillJoinCodes(ctx); err != nil {
+		t.Fatalf("second backfill: %v", err)
+	}
+	again, _ := st.GetEvent(ctx, "legacy")
+	if again.JoinCode != fixed.JoinCode {
+		t.Fatalf("second backfill re-rolled the code: %q -> %q", fixed.JoinCode, again.JoinCode)
 	}
 }

@@ -213,10 +213,30 @@ func (m *MemoryStore) CreateEvent(_ context.Context, e domain.Event) (domain.Eve
 	if e.DeckSize < 1 {
 		e.DeckSize = 1 // events are 1G unless told otherwise
 	}
+	// The join code is unique across events (R2.4) — a share link must never
+	// open somebody else's event — so a collision is reported, not stored.
+	if m.joinCodeTaken(e.JoinCode, e.ID) {
+		return domain.Event{}, domain.ErrJoinCodeTaken
+	}
 	e.CreatedAt = now()
 	e.SeasonName = m.seasonsByID[e.SeasonID].Name
 	m.eventsByID[e.ID] = e
 	return e, nil
+}
+
+// joinCodeTaken reports whether code is already another event's, ignoring the
+// event being written (a no-op update of an event does not collide with
+// itself). The caller holds the lock.
+func (m *MemoryStore) joinCodeTaken(code, selfID string) bool {
+	if code == "" {
+		return false
+	}
+	for _, e := range m.eventsByID {
+		if e.ID != selfID && e.JoinCode == code {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *MemoryStore) GetEvent(_ context.Context, id string) (domain.Event, error) {
@@ -229,12 +249,32 @@ func (m *MemoryStore) GetEvent(_ context.Context, id string) (domain.Event, erro
 	return e, nil
 }
 
+// GetEventByJoinCode resolves an event's share code (R2.4). It scans rather than
+// keeping a second index: the code is unique, an event count is small, and one
+// less map is one less thing to keep in step.
+func (m *MemoryStore) GetEventByJoinCode(_ context.Context, code string) (domain.Event, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, e := range m.eventsByID {
+		if e.JoinCode != "" && e.JoinCode == code {
+			if s, ok := m.seasonsByID[e.SeasonID]; ok {
+				e.SeasonName = s.Name
+			}
+			return e, nil
+		}
+	}
+	return domain.Event{}, domain.ErrNotFound
+}
+
 func (m *MemoryStore) UpdateEvent(_ context.Context, e domain.Event) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	old, ok := m.eventsByID[e.ID]
 	if !ok {
 		return domain.ErrNotFound
+	}
+	if m.joinCodeTaken(e.JoinCode, e.ID) {
+		return domain.ErrJoinCodeTaken
 	}
 	// Season cannot move between seasons; keep the original season join.
 	if s, ok := m.seasonsByID[old.SeasonID]; ok {

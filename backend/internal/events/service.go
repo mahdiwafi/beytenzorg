@@ -3,6 +3,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -67,7 +68,13 @@ type EventInput struct {
 	ChallongeURL *string
 }
 
-// CreateEvent creates an event in an existing season (AC-R2.1).
+// joinCodeLen is the length of an event's share code (R2.4). It is the same
+// eight characters and the same alphabet as a registration's proof code, so the
+// two read identically off a phone screen.
+const joinCodeLen = 8
+
+// CreateEvent creates an event in an existing season (AC-R2.1), minting the
+// join code that makes it shareable (R2.4).
 func (s *Service) CreateEvent(ctx context.Context, in EventInput) (domain.Event, error) {
 	if _, err := s.st.GetSeason(ctx, in.SeasonID); err != nil {
 		return domain.Event{}, err // ErrNotFound bubbles up as "season not found"
@@ -90,7 +97,17 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (domain.Event,
 	}
 	ev.ID = id.New()
 	ev.CreatedAt = s.now().UTC()
-	return s.st.CreateEvent(ctx, ev)
+	for i := 0; i < 10; i++ {
+		ev.JoinCode = id.Code(joinCodeLen)
+		created, err := s.st.CreateEvent(ctx, ev)
+		if err == nil {
+			return created, nil
+		}
+		if !errors.Is(err, domain.ErrJoinCodeTaken) {
+			return domain.Event{}, err
+		}
+	}
+	return domain.Event{}, domain.ErrInvalidInput
 }
 
 // UpdateEvent applies an admin edit to an existing event. Empty scalar fields
@@ -132,6 +149,9 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 		return domain.Event{}, err
 	}
 	ev.ID = existing.ID
+	// The join code is minted once and never re-rolled: a link already shared in
+	// a group chat has to keep opening the same event (R2.4).
+	ev.JoinCode = existing.JoinCode
 	// Keep the bracket id unless the Challonge link itself changed; a new link
 	// is (re)resolved or auto-created on the next add-to-bracket (R6).
 	if in.ChallongeURL != nil {
@@ -168,6 +188,47 @@ func firstNonEmpty[T comparable](a, b T) T {
 		return b
 	}
 	return a
+}
+
+// ResolveJoinCode turns a share link's code into the event it opens (AC-R2.4).
+// It is public: the QR carries the code and nothing else, so a stranger holding
+// the link must get the event without an account. Case and surrounding spaces
+// are forgiven the way the proof code forgives them (D39) — the code is read off
+// a shared image and retyped by hand, and "blaz3cup" is not a different event.
+func (s *Service) ResolveJoinCode(ctx context.Context, code string) (domain.Event, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return domain.Event{}, domain.ErrNotFound
+	}
+	return s.st.GetEventByJoinCode(ctx, code)
+}
+
+// BackfillJoinCodes gives a join code to every event that predates R2.4 (the
+// column defaults to empty for those rows). It runs once at boot and is
+// idempotent: events that already have a code are left exactly as they are, so a
+// link already shared keeps working. Without it, an older deployment would have
+// events nobody can share a link to.
+func (s *Service) BackfillJoinCodes(ctx context.Context) error {
+	all, err := s.st.ListEvents(ctx)
+	if err != nil {
+		return err
+	}
+	for _, ev := range all {
+		if ev.JoinCode != "" {
+			continue
+		}
+		for i := 0; i < 10; i++ {
+			ev.JoinCode = id.Code(joinCodeLen)
+			err := s.st.UpdateEvent(ctx, ev)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, domain.ErrJoinCodeTaken) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ListAllEvents returns every event across all seasons (admin view, includes
