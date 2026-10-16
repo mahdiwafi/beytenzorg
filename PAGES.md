@@ -1,0 +1,318 @@
+# Beytenzorg — page inventory
+
+> **For the design team.** Companion to `SPEC.md`, which is the source of truth for
+> behaviour; this file is the list of **screens** that spec implies — route, who may
+> open it, what is on it, the states it has to survive, and what the screen is *for*.
+> Where the two disagree, `SPEC.md` wins.
+>
+> Status tags: **[live]** in the app today · **[split]** exists today as a tab of the
+> single-page app and becomes its own URL · **[new]** not built yet.
+
+---
+
+## 0. The shape of the app
+
+**Leaderboard-first, and public.** `/leaderboard` is the only page a stranger can see
+in full. Everything else needs an account (D54). On the day of a tournament the app
+replaces the paper desk: **join QR → register → show your desk QR → admin scans it →
+one of two buttons → the player is in the Challonge bracket.**
+
+Two constraints drive almost every layout decision:
+
+1. **The desk (phones, daylight, one hand).** The admin is standing up, holding a
+   phone, with a queue in front of them. Anything the desk needs must be reachable
+   with a thumb and readable in sunlight, and the *player in front of them must be
+   identifiable on the card they scan* (D62).
+2. **The player's phone (once, in a queue).** Registering and finding your own QR
+   has to be one tap from a link someone pasted in a WhatsApp group.
+
+### Sitemap
+
+| Route | Screen | Access | Status |
+|---|---|---|---|
+| `/` | Landing / what-is-this | public | **[new]** |
+| `/leaderboard` | The board | **public** | **[split]** |
+| `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[new]** |
+| `/login`, `/register`, `/forgot` | Auth | public | **[split]** (today one modal) |
+| `/events` | Event list, current season | signed-in | **[split]** |
+| `/events/<id>` | Event detail + "all matches" | signed-in | **[split]** |
+| `/players/<id>` | Another player's profile + history | signed-in | **[new]** |
+| `/me` | My profile | signed-in | **[new]** |
+| `/me/matches` | My match history | signed-in | **[new]** |
+| `/me/registrations` | My events + my desk QR card | signed-in | **[split]** |
+| `/me/registrations/<id>` | One registration: card, deck, retake note | signed-in | **[split]** |
+| `/account` | Change password, log out | signed-in | **[split]** |
+| `/scan?code=…` | **The desk page** | admin | **[live]** |
+| `/admin` | Seasons & events | admin | **[split]** |
+| `/admin/events/<id>` | Event workspace: queue, bracket, matches, join QR | admin | **[split]** |
+| `/admin/registrations/<id>` | One registration, from the queue (same screen as `/scan`) | admin | **[split]** |
+| `/admin/users` | Accounts: roles, disable, activity | admin | **[split]** |
+| `/admin/parts` | Parts catalog | admin | **[split]** |
+| *anything else* | Not found | public | **[new]** |
+
+Reached only by scanning or following a link, never by the tab bar: `/join/<code>`
+and `/scan?code=…`.
+
+---
+
+## 1. `/` — Landing
+
+**What it is for:** the first screen a stranger sees, and the shortest path to the two
+things a stranger can do — look at the board, or make an account.
+
+- Club mark/name, one line of what Beytenzorg is, the current season's name.
+- Primary: **Leaderboard**. Secondary: **Sign in / Create account**.
+- The next event (name, date, place) when one is open, with its **Join** button.
+
+*Settle first:* whether `/` is a real landing page or simply serves the board (see §16). Either way a signed-out visitor never needs a login wall to see the board.
+
+**States:** no open event (omit the next-event card entirely) · season not started.
+
+---
+
+## 2. `/leaderboard` — The board (public)
+
+**What it is for:** the product. A stranger lands here and understands the season in
+one screen without an account, and a player looks for their own name.
+
+- Season name + "when it last moved" (it is a snapshot, D59 — the board changes when
+  an admin syncs a finished bracket, not after every match).
+- A ranked list of **calibrated players only**: rank, **avatar**, username, **RP**,
+  **band**, **win %**.
+- The **top 10 highlighted** regardless of band; bands are **Top 20%**, **Top 60%**,
+  Participant (no award).
+- If the visitor *is* signed in: their own row highlighted, and the board becomes the
+  way into their profile.
+- Uncalibrated players (fewer than 8 rated games) are **not** on the board at all —
+  there is no "greyed out" row to design.
+- Empty-ish state: a fresh season with nobody calibrated yet.
+
+**Row tap →** `/players/<id>` (needs an account; a signed-out tap is the natural
+place to offer one).
+
+---
+
+## 3. `/join/<code>?…` — Event join (public entry)
+
+**What it is for:** the link shared in a WhatsApp group on tournament morning.
+Somebody taps it and, if they have an account, is registered in one more tap.
+
+- The **event card**: name, date, location, **price (IDR)**, format (1G/3G/…), status.
+- Signed out → **Sign in / Create account** (then land back here and finish the join;
+  never lose the code).
+- Signed in and not registered → **Join this event**.
+- Signed in and already registered → **"You're in"** and straight on to their own
+  **desk QR card** (the point of the whole QR system).
+- Registration closed / event draft / unknown code → a plain, human sentence, not an
+  error code.
+- After joining: the desk QR card, plus the optional deck ("declare your deck" is
+  clearly optional — skipping it must feel safe, D58).
+
+**This page is what the join QR encodes**, and the shared image prints the **event's
+name with the QR** (D62).
+
+---
+
+## 4. Auth — `/login`, `/register`, `/forgot`
+
+**What it is for:** getting an account in under a minute, on a phone, possibly in a
+queue.
+
+- `username` + email + password; **Google** as the alternative; one link between
+  login and register.
+- Username uniqueness must read as a friendly inline check, not a `409`.
+- `/forgot`: request a reset. The copy must be **identical whether or not the email
+  exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
+  differently.
+- Signed-in `/account`: change password (this is also how a temporary password from
+  an admin is replaced), log out.
+- Rate-limited (R1.8): the `429` state needs copy — "too many attempts, try again in
+  a minute".
+
+---
+
+## 5. `/events` — Event list (signed-in)
+
+**What it is for:** the calendar of the season for someone with an account.
+
+- Current season's **open and closed** events, newest first: name, date, location,
+  price, format, status badge.
+- Open event → **Join**; already registered → **"Registered"** + link to the QR card.
+- Closed/completed → read-only, link to the matches.
+
+*Settle first:* the spec calls the event list public (R2.3) while D54 keeps
+everything but the board behind a login. Current plan: **list is signed-in, the
+public door is `/join/<code>`** (§16).
+
+---
+
+## 6. `/events/<id>` — Event detail
+
+**What it is for:** "which tournament was that, and what happened in it?"
+
+- The event card (as above), the **join QR** for the admin to share, the link to the
+  Challonge bracket, and the player's own registration state for that event.
+- **All matches** — every round of the group stage and the double-elimination top
+  cut, grouped by stage, with names, scores and winner. Visible to any signed-in
+  user (the results are public, the endpoint is not; D40).
+- Paginated/long — the design must survive ~150 matches without becoming a wall.
+
+---
+
+## 7. `/players/<id>` and `/me` — Profile (+ `/me/matches`)
+
+**What it is for:** the player's identity card in the community.
+
+- **Avatar** (placeholder when none), username, **RP** or **calibrating — n of 8
+  games**, rank + band once calibrated, W/L/D, games played, **win %**.
+- **Match history**, newest first: **opponent** (a guest's bracket name counts),
+  **±RP** that match moved them, **event**, **date**. A guest opponent has no ±RP for
+  their side.
+- `/me` additionally: upload/replace avatar, and the links out (my registrations).
+- Same component for yourself and for others; only the actions differ.
+
+---
+
+## 8. `/me/registrations` — My events
+
+**What it is for:** finding *your* QR card on the day. This is the player-side twin
+of the desk page.
+
+- One card per registration: event name/date, status, deck progress (n of `deck_size`
+  beys, photo yes/no), and **the desk QR with the player's username above or below
+  it** (D62).
+- The QR card is present **from registration**, before any deck exists (D58).
+- Optional deck: **declare/edit your deck** (only `deck_size` rows, all at once),
+  upload the deck photo, and see the admin's **retake request note** when there is
+  one.
+- Registration states to design: `registered` → `submitted` → `confirmed` →
+  `added_to_bracket`, plus `cancelled` and "retake requested".
+
+`/me/registrations/<id>` is the same thing for one registration, big enough to show
+the QR at full size.
+
+**The desk QR encodes `<origin>/scan?code=<PROOF CODE>`.** The username is the point:
+the admin's eye goes QR → name → buttons.
+
+---
+
+## 9. `/scan?code=…` — The desk page (admin) **[live, being reshaped]**
+
+**What it is for:** the whole of tournament day. The admin's camera opens this URL;
+it must answer one question — *is this the right player, and are they paid?*
+
+- Opens on **that registration and nothing else**: no tab bar, no season/event admin
+  above it, the registration first even on a narrow screen (D48). On a phone the
+  screen is: **username as the heading** (D62), the deck/photo when present, then
+  the buttons.
+- **Two buttons, one action** — **Verified** and **Arriving Late** (D55). Both mark
+  the player paid + verified **and add them to the bracket**. The difference is only
+  the mark.
+- Deck absent → the page says so plainly and the buttons stay exactly as prominent
+  (an empty deck must not look like an error, D58).
+- Already **Arriving Late** → re-scanning shows the buttons again so the mark can be
+  **upgraded to Verified**; re-pressing the mark they already have changes nothing
+  and must not read as a failure.
+- No bracket linked yet → still verifies, and says the bracket add happens at the
+  next sync.
+- Secondary, deck-only actions: **request retake** (note), **record/correct a bey's
+  parts**, **capture the deck photo**.
+- Signed out → sign in, then straight back to this code. Unknown code → "No
+  registration matches code X" with the code shown so the admin can retype it.
+- **Design for the shame states:** wrong code scanned, duplicate scan, Challonge
+  down (the player is still verified — never a red "failed"), bad signal.
+
+---
+
+## 10. `/admin` — Seasons & events
+
+**What it is for:** setting up a season and a tournament day.
+
+- Create season (name, start, end); create event (season, name, date, location,
+  **price**, status, **format**, optional **Challonge link**).
+- Event rows carry: status control (`draft/open/closed/completed`), the **join QR**
+  and link, the Challonge link, sync status, and a way into `/admin/events/<id>`.
+- The event-create form is long — the design needs a sane phone layout for it.
+
+---
+
+## 11. `/admin/events/<id>` — Event workspace
+
+**What it is for:** running the day, and closing it out.
+
+- **Verification queue**: every registration with its **mark** (Verified / Arriving
+  Late), a **flag** on the late-but-not-yet-arrived, and a **filter** to exactly those
+  players (`?mark=arriving_late`) — this is the "who do we chase" list. The unfiltered
+  queue orders them first.
+- **Bracket**: link/unlink the Challonge bracket, and the **one sync button** that
+  adds every verified player; the response summarises added / already-added /
+  not-verified.
+- **Results sync**: only for a **finished** bracket — a half-played bracket is
+  refused with a clear reason, not a partial import.
+- **Join QR** to show or share, and the counts a person running the day wants at a
+  glance: registered / verified / in bracket / late.
+- Tapping a queue row opens the same registration detail as the desk page
+  (`/admin/registrations/<id>`), so the desk and the queue are one screen to design.
+
+---
+
+## 12. `/admin/users` — Accounts
+
+**What it is for:** fixing abuse and handing over the keys.
+
+- The account list with **activity** per row: rated games, registrations.
+- A **never-played** filter — the one-click shortlist for a spam account.
+- **Promote / demote admin** (the last admin can never be demoted — the button has
+  to explain why it is off), **disable an account**, **issue a temporary password**
+  (shown once, with the "copy this now" moment designed).
+- A reset-requested flag, so the admin can see who is waiting on a password.
+
+---
+
+## 13. `/admin/parts` — Parts catalog
+
+**What it is for:** keeping the deck pickers correct.
+
+- Add/disable parts per slot — Blades, Ratchets, Bits, Lock Chips, Main Blades,
+  Metal Blades, Over Blades, Assist Blades, Ratchet-Integrated Blades,
+  Ratchet-Integrated Bits.
+- Mostly a dense table with search; the important design surface is the **part
+  picker** used inside the deck form (searchable, A→Z, type-ahead — a native select
+  is unusable on a phone).
+
+---
+
+## 14. Not a page, but needs artwork
+
+- **The join QR card** — printed or shown on a screen at the venue: event name + QR,
+  large enough to scan from a meter away.
+- **The player's desk QR card** — the same card at full size, **username above/below
+  the code** (D62); it is looked at, not tapped.
+- **Share images** for WhatsApp (event join link).
+- **States to draw once, reused everywhere:** empty, loading (skeleton), error +
+  retry, offline/at-the-venue, "you need an account to do this", 404.
+- **The calibrating state:** `calibrating` with "n of 8 games" instead of a
+  number is a first-class state, on the board's profile and on `/me`.
+
+---
+
+## 15. Constraints the design must respect
+
+- **All colour, shape, depth and motion live in `frontend/app/globals.css`** (D45) —
+  a design that arrives as tokens/classes there is one we can actually ship; hex
+  values sprinkled in components are not.
+- **Palette** is the club kit: dark green `#003333` and khaki `#F0E1C3` (D42/D53).
+- **Mobile first, phone in one hand.** The desk page is the strictest case.
+- **A signed-out visitor sees the board and a join link and nothing else.**
+- Avatars are the one public per-player image (pending Q1 below).
+
+---
+
+## 16. Three things to settle before the design is drawn
+
+1. **Is the avatar public?** As specified it is served without a token because the
+   public board draws it (`SPEC.md` §11b Q1). If not, the board renders a placeholder
+   for everyone.
+2. **Is the event list public?** R2.3 says public, D54 says only the board is. Plan:
+   signed-in list, public door = `/join/<code>`.
+3. **What is `/`?** A small landing, or the board served at both URLs.
