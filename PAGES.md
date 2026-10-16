@@ -5,8 +5,13 @@
 > open it, what is on it, the states it has to survive, and what the screen is *for*.
 > Where the two disagree, `SPEC.md` wins.
 >
-> Status tags: **[live]** in the app today · **[split]** exists today as a tab of the
-> single-page app and becomes its own URL · **[new]** not built yet.
+> Status tags: **[live]** built · **[split]** exists today as a tab of the signed-in
+> app (`/me`) and becomes its own URL · **[new]** not built yet.
+
+> **Built so far:** the board at `/` (podium, bands, the visitor's own line), `/leaderboard`
+> as a redirect, the three auth screens, the navbar, and `/me` holding the existing
+> signed-in app. The routes marked **[split]** are still tabs inside `/me` — they move to
+> their own URLs next, which is also when the navbar grows its Events and Admin tabs.
 
 ---
 
@@ -31,18 +36,18 @@ Two constraints drive almost every layout decision:
 
 | Route | Screen | Access | Status |
 |---|---|---|---|
-| `/` | **The board** (the site root) | **public** | **[split]** |
-| `/leaderboard` | → redirects to `/` | public | **[new]** |
+| `/` | **The board** (the site root) | **public** | **[live]** |
+| `/leaderboard` | → redirects to `/` | public | **[live]** |
 | `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[new]** |
-| `/login`, `/register`, `/forgot` | Auth | public | **[split]** (today one modal) |
+| `/login`, `/register`, `/forgot` | Auth | public | **[live]** |
 | `/events` | Event list, current season | signed-in | **[split]** |
 | `/events/<id>` | Event detail + "all matches" | signed-in | **[split]** |
 | `/players/<id>` | Another player's profile + history | signed-in | **[new]** |
-| `/me` | My profile | signed-in | **[new]** |
+| `/me` | My profile — for now, the signed-in app (events · my registrations · admin) | signed-in | **[live]** |
 | `/me/matches` | My match history | signed-in | **[new]** |
 | `/me/registrations` | My events + my desk QR card | signed-in | **[split]** |
 | `/me/registrations/<id>` | One registration: card, deck, retake note | signed-in | **[split]** |
-| `/account` | Change password, log out | signed-in | **[split]** |
+| `/account` | Change password, log out | signed-in | **[split]** (today a panel on `/me`) |
 | `/scan?code=…` | **The desk page** | admin | **[live]** |
 | `/admin` | Seasons & events | admin | **[split]** |
 | `/admin/events/<id>` | Event workspace: queue, bracket, matches, join QR | admin | **[split]** |
@@ -57,6 +62,8 @@ and `/scan?code=…`.
 ---
 
 ## 1. `/` — The board, and the navbar
+
+> **[live]** — `frontend/components/board.tsx`, `frontend/components/navbar.tsx`.
 
 **What it is for:** the front door. A stranger lands *on the board itself* — no
 landing page, no login wall (D63). `/leaderboard` redirects here.
