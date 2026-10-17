@@ -9,6 +9,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   AdminUser,
   adminResetPassword,
@@ -87,11 +88,16 @@ export function AdminPanel(props: {
 
   return (
     <section>
-      <h2 className="h2" style={{ marginBottom: 12 }}>Admin</h2>
+      {/* The account switchboard lives on its own page (/admin/accounts): in a
+          third grid column it was too narrow for a name, its counts and three
+          buttons, on a desktop as much as on a phone. */}
+      <div className="section-head" style={{ marginTop: 0 }}>
+        <h2 className="h2">Admin</h2>
+        <Link className="btn btn--ghost btn--sm" href="/admin/accounts">Manage accounts</Link>
+      </div>
       <div className="card-grid">
         <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
         <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
-        <UsersCard token={props.token} />
       </div>
 
       <div className="section-head">
