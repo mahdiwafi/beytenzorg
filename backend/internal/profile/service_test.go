@@ -49,9 +49,14 @@ func (f fixture) user(t *testing.T, username string) domain.User {
 
 func (f fixture) event(t *testing.T, name string) domain.Event {
 	t.Helper()
+	return f.eventAt(t, name, time.Now())
+}
+
+func (f fixture) eventAt(t *testing.T, name string, date time.Time) domain.Event {
+	t.Helper()
 	ev, err := f.st.CreateEvent(context.Background(), domain.Event{
 		ID: id.New(), SeasonID: f.season.ID, Name: name,
-		Date: time.Now(), Status: domain.EventStatusCompleted,
+		Date: date, Status: domain.EventStatusCompleted,
 		DeckSize: 1, IsRated: true,
 	})
 	if err != nil {
@@ -207,8 +212,8 @@ func TestHistoryTelescopesToThePlayersRP(t *testing.T) {
 	f.play(t, ev.ID, domain.MatchSide{UserID: rival.ID, Name: "rival"}, guest, rating.ScoreWin, 3)
 
 	// A match that predates the rebuild model: written straight to the store, it
-	// carries no ±RP and moved nobody's RP. Its date is far in the past, so
-	// "newest first" is pinned without depending on how fast the plays ran.
+	// carries no ±RP and moved nobody's RP. Its play_order is 0, so it is the
+	// oldest thing in the event and pins itself last (D57's ordering).
 	if err := f.st.RecordMatch(ctx, domain.MatchResult{
 		ID: id.New(), SeasonID: f.season.ID, EventID: ev.ID, Source: "seed", ExternalID: id.New(),
 		A: domain.MatchSide{UserID: me.ID, Name: "me"}, B: domain.MatchSide{Name: "old-guest"},
@@ -286,6 +291,57 @@ func TestHistoryTelescopesToThePlayersRP(t *testing.T) {
 	}
 	if _, err := f.svc.History(ctx, f.season.ID, "nobody"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown player's history: got %v, want ErrNotFound", err)
+	}
+}
+
+// The history reads in the order the season is rated (D57), not the order the
+// sync inserted rows: events newest-first, and inside an event the bracket's
+// play order descending — the final before the group stage. Each row is dated
+// with the event's day, not with the moment the sync ran.
+func TestHistoryFollowsTheRatingOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	me := f.user(t, "me")
+	rival := f.user(t, "rival")
+	mySide := domain.MatchSide{UserID: me.ID, Name: "me"}
+	theirSide := domain.MatchSide{UserID: rival.ID, Name: "rival"}
+
+	june := time.Date(2026, 6, 14, 10, 0, 0, 0, time.UTC)
+	july := time.Date(2026, 7, 12, 10, 0, 0, 0, time.UTC)
+	early := f.eventAt(t, "June Cup", june)
+	late := f.eventAt(t, "July Cup", july)
+
+	// The July final is recorded first and the June event last, so sorting by
+	// insertion time would put June first — the bug this test pins.
+	f.play(t, late.ID, mySide, theirSide, rating.ScoreWin, 2)  // July, final
+	f.play(t, late.ID, mySide, theirSide, rating.ScoreLoss, 1) // July, group stage
+	f.play(t, early.ID, mySide, theirSide, rating.ScoreWin, 7) // June, synced last
+
+	entries, err := f.svc.History(ctx, f.season.ID, me.ID)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("history = %d rows, want 3", len(entries))
+	}
+	want := []struct {
+		event     string
+		playOrder int64
+		date      time.Time
+	}{
+		{"July Cup", 2, july},
+		{"July Cup", 1, july},
+		{"June Cup", 7, june},
+	}
+	for i, w := range want {
+		if entries[i].EventName != w.event || entries[i].PlayOrder != w.playOrder {
+			t.Errorf("row %d = %s/play %d, want %s/play %d",
+				i, entries[i].EventName, entries[i].PlayOrder, w.event, w.playOrder)
+		}
+		if !entries[i].Date.Equal(w.date) {
+			t.Errorf("row %d date = %v, want the event's date %v",
+				i, entries[i].Date, w.date)
+		}
 	}
 }
 

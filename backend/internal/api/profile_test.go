@@ -36,9 +36,16 @@ func seedCard(t *testing.T, st *store.MemoryStore, seasonID, userID string, rp f
 // the ±RP each side moved (R11.2).
 func seedPlayedMatch(t *testing.T, st *store.MemoryStore, seasonID, eventID string, a, b domain.MatchSide, scoreA float64, aDelta, bDelta *int) {
 	t.Helper()
+	seedPlayedMatchAt(t, st, seasonID, eventID, a, b, scoreA, aDelta, bDelta, 0)
+}
+
+// seedPlayedMatchAt also sets the bracket's play order, which is what the
+// history sorts by inside an event (D57).
+func seedPlayedMatchAt(t *testing.T, st *store.MemoryStore, seasonID, eventID string, a, b domain.MatchSide, scoreA float64, aDelta, bDelta *int, playOrder int64) {
+	t.Helper()
 	if err := st.RecordMatch(context.Background(), domain.MatchResult{
 		ID: id.New(), SeasonID: seasonID, EventID: eventID, Source: "challonge",
-		ExternalID: id.New(), A: a, B: b, ScoreA: scoreA,
+		ExternalID: id.New(), A: a, B: b, ScoreA: scoreA, PlayOrder: playOrder,
 		ARPDelta: aDelta, BRPDelta: bDelta, CreatedAt: time.Now(),
 	}); err != nil {
 		t.Fatalf("seed match: %v", err)
@@ -177,12 +184,13 @@ func TestPlayerMatchesHistory(t *testing.T) {
 	guest := domain.MatchSide{Name: "guest-entry"}
 	win, loss := 18, -22
 
-	// Oldest first: a win over the rival, then a loss to a guest, then a win —
-	// and a match I am not in, which must not appear at all.
-	seedPlayedMatch(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss)
-	seedPlayedMatch(t, st, seasonID, evID, guest, mine, rating.ScoreWin, nil, &loss)
-	seedPlayedMatch(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss)
-	seedPlayedMatch(t, st, seasonID, evID, rival, guest, rating.ScoreWin, &win, nil)
+	// The bracket's order, deliberately not the insertion order: the final
+	// (play 3) is written first, the group stage after it. A match I am not in
+	// must not appear at all.
+	seedPlayedMatchAt(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, 3)
+	seedPlayedMatchAt(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, 1)
+	seedPlayedMatchAt(t, st, seasonID, evID, guest, mine, rating.ScoreWin, nil, &loss, 2)
+	seedPlayedMatchAt(t, st, seasonID, evID, rival, guest, rating.ScoreWin, &win, nil, 4)
 	// A match recorded before a match carried its ±RP.
 	if err := st.RecordMatch(context.Background(), domain.MatchResult{
 		ID: id.New(), SeasonID: seasonID, EventID: evID, Source: "legacy", ExternalID: id.New(),

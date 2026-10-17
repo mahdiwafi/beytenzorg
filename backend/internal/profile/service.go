@@ -144,10 +144,17 @@ type HistoryEntry struct {
 	Result         Result
 	// RPDelta is the ±RP this match moved the player, as stored when the match
 	// was recorded; nil when the match predates that (R11.2).
-	RPDelta   *int
+	RPDelta *int
+	// PlayOrder is the bracket's own ordering of this match (R10.2). It is the
+	// history's second sort key, so the list reads in the order the rebuild
+	// folded the event: the final first, the group stage last (D57).
+	PlayOrder int64
 	EventID   string
 	EventName string
-	Date      time.Time
+	// Date is the event's date — the day the match was actually played — not
+	// the moment an admin pressed sync. A match whose event is gone falls back
+	// to the only timestamp it still carries.
+	Date time.Time
 }
 
 // History returns a player's rated matches, newest first. A match the player was
@@ -172,11 +179,17 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 		}
 		out = append(out, e)
 	}
-	// Newest first. The id breaks a tie so the page cannot reshuffle between
-	// two reads of matches recorded in the same instant.
+	// Newest first, in the order the season was folded (D57): events by their
+	// own date, and inside one event the bracket's play order descending — the
+	// final before the group stage. Sorting by the insert time instead (what
+	// this used to do) listed a whole event in sync order and dated every row
+	// with the moment the admin happened to press the button.
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Date.Equal(out[j].Date) {
 			return out[i].Date.After(out[j].Date)
+		}
+		if out[i].PlayOrder != out[j].PlayOrder {
+			return out[i].PlayOrder > out[j].PlayOrder
 		}
 		return out[i].MatchID > out[j].MatchID
 	})
@@ -189,11 +202,11 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 type namer struct {
 	st     store.Store
 	users  map[string]string
-	events map[string]string
+	events map[string]domain.Event
 }
 
 func newNamer(st store.Store) *namer {
-	return &namer{st: st, users: map[string]string{}, events: map[string]string{}}
+	return &namer{st: st, users: map[string]string{}, events: map[string]domain.Event{}}
 }
 
 // entry renders one match from userID's side, or reports false when the player
@@ -210,12 +223,18 @@ func (n *namer) entry(ctx context.Context, m domain.MatchResult, userID string) 
 	default:
 		return HistoryEntry{}, false
 	}
+	ev := n.event(ctx, m.EventID)
+	date := ev.Date
+	if date.IsZero() {
+		date = m.CreatedAt // an orphaned match keeps the only time it has
+	}
 	e := HistoryEntry{
 		MatchID: m.ID, OpponentUserID: opponent.UserID, RPDelta: delta,
 		Result:    resultOf(score),
+		PlayOrder: m.PlayOrder,
 		EventID:   m.EventID,
-		EventName: n.eventName(ctx, m.EventID),
-		Date:      m.CreatedAt,
+		EventName: ev.Name,
+		Date:      date,
 	}
 	if opponent.UserID != "" {
 		e.Opponent = n.username(ctx, opponent.UserID)
@@ -238,19 +257,19 @@ func (n *namer) username(ctx context.Context, userID string) string {
 	return name
 }
 
-func (n *namer) eventName(ctx context.Context, eventID string) string {
+func (n *namer) event(ctx context.Context, eventID string) domain.Event {
 	if eventID == "" {
-		return ""
+		return domain.Event{}
 	}
-	if name, ok := n.events[eventID]; ok {
-		return name
+	if ev, ok := n.events[eventID]; ok {
+		return ev
 	}
-	name := ""
-	if ev, err := n.st.GetEvent(ctx, eventID); err == nil {
-		name = ev.Name
+	var ev domain.Event
+	if got, err := n.st.GetEvent(ctx, eventID); err == nil {
+		ev = got
 	}
-	n.events[eventID] = name
-	return name
+	n.events[eventID] = ev
+	return ev
 }
 
 // resultOf reads a score from the player's own side of the match.
