@@ -345,6 +345,54 @@ func TestHistoryFollowsTheRatingOrder(t *testing.T) {
 	}
 }
 
+// Two events on the same day stay grouped instead of interleaving by play
+// order alone: the history walks the fold's day-grouped order backwards, so
+// one tournament's final never lands between another tournament's rows.
+func TestHistoryKeepsSameDayEventsTogether(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	me := f.user(t, "me")
+	rival := f.user(t, "rival")
+	mySide := domain.MatchSide{UserID: me.ID, Name: "me"}
+	theirSide := domain.MatchSide{UserID: rival.ID, Name: "rival"}
+
+	day := time.Date(2026, 8, 9, 10, 0, 0, 0, time.UTC)
+	cupA := f.eventAt(t, "Cup A", day)
+	cupB := f.eventAt(t, "Cup B", day)
+
+	// Recorded interleaved, so insertion order cannot produce the answer.
+	f.play(t, cupA.ID, mySide, theirSide, rating.ScoreWin, 1)
+	f.play(t, cupB.ID, mySide, theirSide, rating.ScoreWin, 2)
+	f.play(t, cupA.ID, mySide, theirSide, rating.ScoreWin, 2)
+	f.play(t, cupB.ID, mySide, theirSide, rating.ScoreWin, 1)
+
+	entries, err := f.svc.History(ctx, f.season.ID, me.ID)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	// The fold orders same-day events by id ascending, so the history — the
+	// same order read backwards — puts the larger id first.
+	high, low := cupA.ID, cupB.ID
+	if high < low {
+		high, low = low, high
+	}
+	want := []struct {
+		eventID   string
+		playOrder int64
+	}{
+		{high, 2}, {high, 1}, {low, 2}, {low, 1},
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("history = %d rows, want %d", len(entries), len(want))
+	}
+	for i, w := range want {
+		if entries[i].EventID != w.eventID || entries[i].PlayOrder != w.playOrder {
+			t.Errorf("row %d = %s/play %d, want %s/play %d",
+				i, entries[i].EventID, entries[i].PlayOrder, w.eventID, w.playOrder)
+		}
+	}
+}
+
 // AC-R11.3 — an avatar is validated exactly like a deck photo, a rejected
 // upload leaves the previous one in place, and a player with no avatar has
 // none at all (the API serves that as 404).

@@ -179,19 +179,25 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 		}
 		out = append(out, e)
 	}
-	// Newest first, in the order the season was folded (D57): events by their
-	// own date, and inside one event the bracket's play order descending — the
-	// final before the group stage. Sorting by the insert time instead (what
+	// Newest first, in the order the season was graded (D57): events by their
+	// own date, latest first; inside one event the bracket's play order
+	// descending — the final before the group stage; and within one play order
+	// the fold's own id tie-break. The event id keeps two events on the same day
+	// together, in the fold's same-day order reversed, so one tournament's rows
+	// never interleave with another's. Sorting by the insert time instead (what
 	// this used to do) listed a whole event in sync order and dated every row
 	// with the moment the admin happened to press the button.
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Date.Equal(out[j].Date) {
 			return out[i].Date.After(out[j].Date)
 		}
+		if out[i].EventID != out[j].EventID {
+			return out[i].EventID > out[j].EventID
+		}
 		if out[i].PlayOrder != out[j].PlayOrder {
 			return out[i].PlayOrder > out[j].PlayOrder
 		}
-		return out[i].MatchID > out[j].MatchID
+		return out[i].MatchID < out[j].MatchID
 	})
 	return out, nil
 }
