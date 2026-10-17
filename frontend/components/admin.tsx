@@ -292,7 +292,7 @@ export function UsersCard(props: { token: string }) {
                   {u.registrations === 1 ? "registration" : "registrations"}
                 </span>
               </span>
-              <span className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+              <span className="user-actions">
                 <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
                   {busy === u.id ? "Working…" : "Reset password"}
                 </button>

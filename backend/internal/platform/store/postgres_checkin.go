@@ -12,7 +12,7 @@ import (
 
 func (p *PostgresStore) ListRegistrationsByEvent(ctx context.Context, eventID string) ([]domain.Registration, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, challonge_participant_id, created_at, confirmed_at
+SELECT `+registrationColumns+`
 FROM registrations WHERE event_id = $1 ORDER BY created_at`, eventID)
 	if err != nil {
 		return nil, err

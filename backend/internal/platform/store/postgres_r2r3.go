@@ -204,21 +204,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 
 func (p *PostgresStore) GetRegistrationByID(ctx context.Context, id string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
+SELECT `+registrationColumns+`
 FROM registrations WHERE id = $1`, id)
 	return scanRegistration(row)
 }
 
 func (p *PostgresStore) GetRegistrationByEventUser(ctx context.Context, eventID, userID string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
+SELECT `+registrationColumns+`
 FROM registrations WHERE event_id = $1 AND user_id = $2`, eventID, userID)
 	return scanRegistration(row)
 }
 
 func (p *PostgresStore) ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error) {
 	rows, err := p.pool.Query(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
+SELECT `+registrationColumns+`
 FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 	if err != nil {
 		return nil, err
@@ -253,10 +253,17 @@ WHERE id = $1`,
 // The code is unique (uq_reg_proof), so this can never be ambiguous.
 func (p *PostgresStore) GetRegistrationByProofCode(ctx context.Context, code string) (domain.Registration, error) {
 	row := p.pool.QueryRow(ctx, `
-SELECT id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at
+SELECT `+registrationColumns+`
 FROM registrations WHERE proof_code = $1`, code)
 	return scanRegistration(row)
 }
+
+// registrationColumns is the one column list every registration read selects.
+// scanRegistration reads exactly these, in this order, and the two live side by
+// side so a new field cannot be scanned but forgotten in one query — which is
+// how the admin queue broke on Postgres while the in-memory store stayed green
+// (D55 added checkin_mark to four of five SELECTs).
+const registrationColumns = `id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at`
 
 func scanRegistration(row pgx.Row) (domain.Registration, error) {
 	var r domain.Registration

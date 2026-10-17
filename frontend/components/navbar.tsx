@@ -9,6 +9,7 @@
 // It reads the session from the store, so signing in or out re-renders the bar
 // without a reload.
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { User } from "@/lib/api";
@@ -47,6 +48,14 @@ export function Navbar() {
     (t) => pathname === t.href || (t.href !== "/" && pathname.startsWith(t.href + "/")),
   ).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
+  // On a phone the tab strip scrolls horizontally, so the section you are in
+  // can sit off-screen — and an active tab nobody can see is not navigation.
+  // Bring it back into view whenever the section changes.
+  const activeTab = useRef<HTMLAnchorElement | null>(null);
+  useEffect(() => {
+    activeTab.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [current]);
+
   function logOut() {
     signOut();
     // Back to the public board: logging out must not leave the visitor staring
@@ -69,6 +78,7 @@ export function Navbar() {
             return (
               <Link
                 key={t.href}
+                ref={active ? activeTab : undefined}
                 className={active ? "tab is-active" : "tab"}
                 href={t.href}
                 aria-current={active ? "page" : undefined}
