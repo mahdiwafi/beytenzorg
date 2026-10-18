@@ -145,9 +145,13 @@ type HistoryEntry struct {
 	// RPDelta is the ±RP this match moved the player, as stored when the match
 	// was recorded; nil when the match predates that (R11.2).
 	RPDelta *int
+	// Stage is which half of the event the match belongs to: the group stage or
+	// the top cut (R10.2). It is a sort key before PlayOrder because Challonge
+	// restarts play order at each stage. The client labels the row with it.
+	Stage string
 	// PlayOrder is the bracket's own ordering of this match (R10.2). It is the
-	// history's second sort key, so the list reads in the order the rebuild
-	// folded the event: the final first, the group stage last (D57).
+	// history's last sort key inside a stage, so the list reads in the order the
+	// rebuild folded the event: the final first, the first group round last (D57).
 	PlayOrder int64
 	EventID   string
 	EventName string
@@ -180,9 +184,12 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 		out = append(out, e)
 	}
 	// Newest first, in the order the season was graded (D57): events by their
-	// own date, latest first; inside one event the bracket's play order
-	// descending — the final before the group stage; and within one play order
-	// the fold's own id tie-break. The event id keeps two events on the same day
+	// own date, latest first; inside one event the top cut before the group
+	// stage; inside a stage the bracket's play order descending — the final
+	// before the first group round; and within one play order the fold's own id
+	// tie-break. Stage must come before play order because each stage's play
+	// order restarts at 1, which otherwise buried a top-cut final in the middle
+	// of the group stage. The event id keeps two events on the same day
 	// together, in the fold's same-day order reversed, so one tournament's rows
 	// never interleave with another's. Sorting by the insert time instead (what
 	// this used to do) listed a whole event in sync order and dated every row
@@ -193,6 +200,10 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 		}
 		if out[i].EventID != out[j].EventID {
 			return out[i].EventID > out[j].EventID
+		}
+		si, sj := domain.StageRank(out[i].Stage), domain.StageRank(out[j].Stage)
+		if si != sj {
+			return si > sj
 		}
 		if out[i].PlayOrder != out[j].PlayOrder {
 			return out[i].PlayOrder > out[j].PlayOrder
@@ -237,6 +248,7 @@ func (n *namer) entry(ctx context.Context, m domain.MatchResult, userID string) 
 	e := HistoryEntry{
 		MatchID: m.ID, OpponentUserID: opponent.UserID, RPDelta: delta,
 		Result:    resultOf(score),
+		Stage:     m.Stage,
 		PlayOrder: m.PlayOrder,
 		EventID:   m.EventID,
 		EventName: ev.Name,

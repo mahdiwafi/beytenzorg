@@ -184,6 +184,7 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    b_user_id   TEXT NOT NULL DEFAULT '',
 		    b_name      TEXT NOT NULL DEFAULT '',
 		    a_score     DOUBLE PRECISION NOT NULL,
+		    stage       TEXT NOT NULL DEFAULT '',
 		    play_order  BIGINT NOT NULL DEFAULT 0,
 		    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
@@ -196,6 +197,12 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// suggested_play_order), which is the order the rebuild folds an event's
 		// matches in, newest first (D57).
 		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS play_order BIGINT NOT NULL DEFAULT 0;`,
+		// R10.2/D57 — which stage the match belongs to ("group" or "bracket").
+		// Challonge restarts suggested_play_order at each stage, so stage is
+		// what keeps a top cut's early play order from sorting inside the group
+		// stage. Empty on rows recorded before stages were stored; a re-sync
+		// fills them in.
+		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS stage TEXT NOT NULL DEFAULT '';`,
 		// Idempotent sync: a match reported twice by the same source is one row.
 		// Partial, so matches with no external id are never deduplicated.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external

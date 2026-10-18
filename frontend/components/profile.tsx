@@ -415,6 +415,11 @@ function History({
                   <span className="pre">vs</span> {m.opponent}
                 </span>
                 <span className="match__meta">
+                  {m.stage === "group" || m.stage === "bracket" ? (
+                    <span className={`match__stage${m.stage === "bracket" ? " is-bracket" : ""}`}>
+                      {m.stage === "bracket" ? "Top cut" : "Group stage"}
+                    </span>
+                  ) : null}
                   <span>{m.event_name || "Unnamed event"}</span> · <span>{date(m.date)}</span>
                 </span>
               </span>

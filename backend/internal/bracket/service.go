@@ -379,9 +379,9 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 		byID[p.ID] = p
 	}
 	for i, m := range raw {
-		stage := "bracket"
+		stage := domain.StageBracket
 		if i < groupMatchTotal {
-			stage = "group"
+			stage = domain.StageGroup
 		}
 		row := MatchRow{
 			ID: m.ID, PlayOrder: m.PlayOrder, Stage: stage, Round: m.Round,
@@ -390,7 +390,7 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 		row.Player1 = playerOf(byID, m.Player1ID)
 		row.Player2 = playerOf(byID, m.Player2ID)
 		row.Winner = winnerLabel(m, row.Player1, row.Player2)
-		if stage == "group" {
+		if stage == domain.StageGroup {
 			view.GroupTotal++
 		} else {
 			view.BracketTotal++

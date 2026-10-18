@@ -40,12 +40,19 @@ func seedPlayedMatch(t *testing.T, st *store.MemoryStore, seasonID, eventID stri
 }
 
 // seedPlayedMatchAt also sets the bracket's play order, which is what the
-// history sorts by inside an event (D57).
+// history sorts by inside a stage (D57).
 func seedPlayedMatchAt(t *testing.T, st *store.MemoryStore, seasonID, eventID string, a, b domain.MatchSide, scoreA float64, aDelta, bDelta *int, playOrder int64) {
+	t.Helper()
+	seedPlayedMatchStage(t, st, seasonID, eventID, a, b, scoreA, aDelta, bDelta, "", playOrder)
+}
+
+// seedPlayedMatchStage sets both ordering keys: the stage outranks the play
+// order, because Challonge restarts play order at each stage (D57).
+func seedPlayedMatchStage(t *testing.T, st *store.MemoryStore, seasonID, eventID string, a, b domain.MatchSide, scoreA float64, aDelta, bDelta *int, stage string, playOrder int64) {
 	t.Helper()
 	if err := st.RecordMatch(context.Background(), domain.MatchResult{
 		ID: id.New(), SeasonID: seasonID, EventID: eventID, Source: "challonge",
-		ExternalID: id.New(), A: a, B: b, ScoreA: scoreA, PlayOrder: playOrder,
+		ExternalID: id.New(), A: a, B: b, ScoreA: scoreA, Stage: stage, PlayOrder: playOrder,
 		ARPDelta: aDelta, BRPDelta: bDelta, CreatedAt: time.Now(),
 	}); err != nil {
 		t.Fatalf("seed match: %v", err)
@@ -184,13 +191,15 @@ func TestPlayerMatchesHistory(t *testing.T) {
 	guest := domain.MatchSide{Name: "guest-entry"}
 	win, loss := 18, -22
 
-	// The bracket's order, deliberately not the insertion order: the final
-	// (play 3) is written first, the group stage after it. A match I am not in
-	// must not appear at all.
-	seedPlayedMatchAt(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, 3)
-	seedPlayedMatchAt(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, 1)
-	seedPlayedMatchAt(t, st, seasonID, evID, guest, mine, rating.ScoreWin, nil, &loss, 2)
-	seedPlayedMatchAt(t, st, seasonID, evID, rival, guest, rating.ScoreWin, &win, nil, 4)
+	// The bracket's order, deliberately not the insertion order: the top-cut
+	// final (play 2) is written first, the group stage after it. Its play order
+	// is LOWER than the group's last round, because Challonge restarts at each
+	// stage — the stage still puts it first. A match I am not in must not
+	// appear at all.
+	seedPlayedMatchStage(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, domain.StageBracket, 2)
+	seedPlayedMatchStage(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, domain.StageGroup, 27)
+	seedPlayedMatchStage(t, st, seasonID, evID, guest, mine, rating.ScoreWin, nil, &loss, domain.StageGroup, 5)
+	seedPlayedMatchStage(t, st, seasonID, evID, rival, guest, rating.ScoreWin, &win, nil, domain.StageGroup, 30)
 	// A match recorded before a match carried its ±RP.
 	if err := st.RecordMatch(context.Background(), domain.MatchResult{
 		ID: id.New(), SeasonID: seasonID, EventID: evID, Source: "legacy", ExternalID: id.New(),
@@ -215,10 +224,17 @@ func TestPlayerMatchesHistory(t *testing.T) {
 	if first["rp_delta"] != float64(win) || first["event_name"] == "" || first["event_id"] != evID {
 		t.Errorf("newest row = %v, want ±RP %d on the event that was played", first, win)
 	}
+	if first["stage"] != domain.StageBracket {
+		t.Errorf("newest row stage = %v, want the top cut even though its play order is lower", first["stage"])
+	}
 	if first["date"] == nil || first["date"] == "" {
 		t.Errorf("newest row has no date: %v", first)
 	}
-	guestRow, _ := rows[1].(map[string]any)
+	groupRow, _ := rows[1].(map[string]any)
+	if groupRow["stage"] != domain.StageGroup || groupRow["opponent"] != "rival_player" {
+		t.Errorf("second row = %v, want the group stage's last round", groupRow)
+	}
+	guestRow, _ := rows[2].(map[string]any)
 	if guestRow["result"] != "loss" || guestRow["opponent"] != "guest-entry" || guestRow["opponent_user_id"] != "" {
 		t.Errorf("second row = %v, want the loss to the guest's bracket name", guestRow)
 	}

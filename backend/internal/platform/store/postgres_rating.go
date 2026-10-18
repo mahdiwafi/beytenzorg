@@ -52,12 +52,12 @@ ORDER BY r.rating DESC, u.username`, seasonID)
 func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult) error {
 	_, err := p.pool.Exec(ctx, `
 INSERT INTO matches (id, season_id, event_id, source, external_id,
-                     a_user_id, a_name, b_user_id, b_name, a_score, play_order,
-                     created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                     a_user_id, a_name, b_user_id, b_name, a_score, stage,
+                     play_order, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
-		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.PlayOrder,
-		m.CreatedAt)
+		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
+		m.PlayOrder, m.CreatedAt)
 	if isUniqueViolation(err) {
 		return domain.ErrMatchExists
 	}
@@ -119,18 +119,33 @@ func (p *PostgresStore) GetMatchByExternalID(ctx context.Context, source, extern
 	}
 	row := p.pool.QueryRow(ctx, `
 SELECT id, season_id, event_id, source, external_id,
-       a_user_id, a_name, b_user_id, b_name, a_score, play_order,
+       a_user_id, a_name, b_user_id, b_name, a_score, stage, play_order,
        a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 	return scanMatch(row)
 }
 
+// UpdateMatchOrdering refreshes an existing match's stage and play order
+// (R10.2/D57); a re-sync uses it to heal rows recorded before stages existed.
+func (p *PostgresStore) UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64) error {
+	tag, err := p.pool.Exec(ctx,
+		`UPDATE matches SET stage = $2, play_order = $3 WHERE id = $1`,
+		matchID, stage, playOrder)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 func (p *PostgresStore) ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error) {
 	rows, err := p.pool.Query(ctx, `
 SELECT id, season_id, event_id, source, external_id,
-       a_user_id, a_name, b_user_id, b_name, a_score, play_order,
+       a_user_id, a_name, b_user_id, b_name, a_score, stage, play_order,
        a_rp_delta, b_rp_delta, created_at
-FROM matches WHERE season_id = $1 ORDER BY event_id, play_order, id`, seasonID)
+FROM matches WHERE season_id = $1 ORDER BY event_id, stage, play_order, id`, seasonID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +173,7 @@ func scanRating(row interface{ Scan(...any) error }) (domain.PlayerRating, error
 func scanMatch(row interface{ Scan(...any) error }) (domain.MatchResult, error) {
 	var m domain.MatchResult
 	if err := row.Scan(&m.ID, &m.SeasonID, &m.EventID, &m.Source, &m.ExternalID,
-		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.PlayOrder,
+		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.Stage, &m.PlayOrder,
 		&m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
 		return domain.MatchResult{}, mapNoRows(err)
 	}

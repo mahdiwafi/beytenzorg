@@ -111,6 +111,20 @@ func (m *MemoryStore) SetMatchRPDeltas(_ context.Context, deltas []domain.MatchD
 	return nil
 }
 
+// UpdateMatchOrdering refreshes an existing match's stage and play order
+// (R10.2/D57). The result itself is never touched.
+func (m *MemoryStore) UpdateMatchOrdering(_ context.Context, matchID, stage string, playOrder int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	match, ok := m.matchesByID[matchID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	match.Stage, match.PlayOrder = stage, playOrder
+	m.matchesByID[matchID] = match
+	return nil
+}
+
 func (m *MemoryStore) GetMatchByExternalID(_ context.Context, source, externalID string) (domain.MatchResult, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -133,12 +147,15 @@ func (m *MemoryStore) ListMatchesBySeason(_ context.Context, seasonID string) ([
 			out = append(out, match)
 		}
 	}
-	// Event, then descending play order within it — the order the rebuild folds
-	// by, and stable so two reads never disagree (R9.5).
+	// Event, then stage, then descending play order within it — the order the
+	// rebuild folds by, and stable so two reads never disagree (R9.5/D57).
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if a.EventID != b.EventID {
 			return a.EventID < b.EventID
+		}
+		if sa, sb := domain.StageRank(a.Stage), domain.StageRank(b.Stage); sa != sb {
+			return sa > sb
 		}
 		if a.PlayOrder != b.PlayOrder {
 			return a.PlayOrder > b.PlayOrder

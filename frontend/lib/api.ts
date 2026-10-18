@@ -284,6 +284,10 @@ export type HistoryMatch = {
   rp_delta: number | null;
   event_id: string;
   event_name: string;
+  // Which half of the event the match belongs to (R10.2): "group" or
+  // "bracket" (the top cut). Empty on a match recorded before stages were
+  // stored, in which case the row simply shows no category.
+  stage: string;
   date: string;
 };
 

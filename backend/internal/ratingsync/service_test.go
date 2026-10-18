@@ -88,6 +88,7 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	ava := link(t, st, ev, "ava", "11")
 	bo := link(t, st, ev, "bo", "22")
 	row := complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo"))
+	row.Stage = domain.StageBracket
 	row.PlayOrder = 150 // the final
 	src.view = bracket.EventMatchesView{
 		BracketURL: "https://challonge.com/abc",
@@ -122,10 +123,10 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	if matches[0].A.UserID != ava.ID || matches[0].B.UserID != bo.ID || matches[0].ScoreA != 1 {
 		t.Fatalf("match sides = %+v, want ava beat bo", matches[0])
 	}
-	// R10.2/R11.2 — the row keeps the bracket's play order, and the rebuild
-	// stamped the ±RP the history reads.
-	if matches[0].PlayOrder != 150 {
-		t.Errorf("play order = %d, want 150", matches[0].PlayOrder)
+	// R10.2/R11.2 — the row keeps the bracket's stage and play order, and the
+	// rebuild stamped the ±RP the history reads.
+	if matches[0].Stage != domain.StageBracket || matches[0].PlayOrder != 150 {
+		t.Errorf("stage/play order = %q/%d, want bracket/150", matches[0].Stage, matches[0].PlayOrder)
 	}
 	if matches[0].ARPDelta == nil || *matches[0].ARPDelta != 12 || matches[0].BRPDelta == nil || *matches[0].BRPDelta != -12 {
 		t.Errorf("±RP = %v / %v, want +12 / -12", matches[0].ARPDelta, matches[0].BRPDelta)
@@ -223,12 +224,24 @@ func TestSyncIsIdempotent(t *testing.T) {
 	if _, err := svc.SyncEventResults(context.Background(), ev.ID); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
+	// The bracket is still the source of truth for where a match sits: a
+	// re-sync refreshes the stage and play order on a row recorded before they
+	// were stored, without counting the result twice (D57).
+	src.view.Matches[0].Stage = domain.StageBracket
+	src.view.Matches[0].PlayOrder = 150
 	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
 	if stats.Applied != 0 || stats.AlreadyRated != 1 {
 		t.Fatalf("stats = %+v, want 0 applied / 1 already rated", stats)
+	}
+	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if len(matches) != 1 || matches[0].Stage != domain.StageBracket || matches[0].PlayOrder != 150 {
+		t.Fatalf("match after re-sync = %+v, want stage bracket / play 150", matches)
 	}
 	// R10.5 — the rebuild runs again and reproduces the board exactly, so it
 	// reports no movement rather than pretending everyone played.

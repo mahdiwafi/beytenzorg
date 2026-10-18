@@ -38,6 +38,25 @@ type MatchSide struct {
 	Name   string
 }
 
+// The two stages a Beytenzorg event is played in (R10.2). Challonge reports
+// them as separate stages and restarts suggested_play_order at each one, so the
+// stage has to be stored next to the order: without it a top cut's play order
+// (1, 2, 3 …) would sort below the group stage's last rounds.
+const (
+	StageGroup   = "group"   // round-robin groups
+	StageBracket = "bracket" // the double-elimination top cut
+)
+
+// StageRank orders the stages the way the replay folds them: the top cut after
+// the group stage. An unknown stage — a match recorded before stages were
+// stored — ranks with the group stage rather than floating above the final.
+func StageRank(stage string) int {
+	if stage == StageBracket {
+		return 1
+	}
+	return 0
+}
+
 // MatchResult is one completed rated match inside a season (SPEC §6): the
 // unit the RP engine scores. One Challonge match is one rated game.
 type MatchResult struct {
@@ -49,11 +68,16 @@ type MatchResult struct {
 	A          MatchSide
 	B          MatchSide
 	ScoreA     float64 // 1 = A won, 0.5 = draw, 0 = B won
+	// Stage is which half of the event this match belongs to (R10.2). It is
+	// folded before PlayOrder: the top cut is replayed before the group stage,
+	// because each stage's play order restarts at 1.
+	Stage string
 	// PlayOrder is the bracket's own ordering of this match — Challonge's
-	// suggested_play_order (R9.1/R10.2). The rebuild folds an event's matches in
-	// DESCENDING play order, so the final is replayed first and the group stage
-	// last, and it can do that from the stored rows alone rather than from the
-	// order results happened to arrive in (D57). Zero when the source has none.
+	// suggested_play_order (R9.1/R10.2). The rebuild folds an event's matches
+	// stage by stage in DESCENDING play order, so the final is replayed first
+	// and the group stage's first round last, and it can do that from the
+	// stored rows alone rather than from the order results arrived in (D57).
+	// Zero when the source has none.
 	PlayOrder int64
 	// ARPDelta and BRPDelta are the ±RP this match moved each side, as the
 	// player sees it: DisplayRating(after) − DisplayRating(before), so a

@@ -47,6 +47,7 @@ func (s *Server) handlePlayerMatches(w http.ResponseWriter, r *http.Request) {
 			"rp_delta":         e.RPDelta, // null for a match recorded before it was stored
 			"event_id":         e.EventID,
 			"event_name":       e.EventName,
+			"stage":            e.Stage,
 			"date":             e.Date,
 		})
 	}

@@ -136,7 +136,7 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 		_, applied, err := s.rater.RecordResult(ctx, standings.ApplyInput{
 			SeasonID: ev.SeasonID, EventID: ev.ID,
 			Source: sourceChallonge, ExternalID: m.ID,
-			A: a, B: b, ScoreA: scoreA, PlayOrder: m.PlayOrder,
+			A: a, B: b, ScoreA: scoreA, Stage: m.Stage, PlayOrder: m.PlayOrder,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("recording match %s: %w", m.ID, err)

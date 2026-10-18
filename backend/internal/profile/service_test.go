@@ -92,10 +92,17 @@ func (f fixture) rank(t *testing.T, username string, rp float64, games, wins, lo
 // made up. playOrder is the bracket's ordering of the match (R10.2).
 func (f fixture) play(t *testing.T, eventID string, a, b domain.MatchSide, scoreA float64, playOrder int64) {
 	t.Helper()
+	f.playStaged(t, eventID, a, b, scoreA, "", playOrder)
+}
+
+// playStaged also sets the match's stage, the ordering key that outranks a
+// stage's own play order (D57).
+func (f fixture) playStaged(t *testing.T, eventID string, a, b domain.MatchSide, scoreA float64, stage string, playOrder int64) {
+	t.Helper()
 	ctx := context.Background()
 	if _, applied, err := f.board.RecordResult(ctx, standings.ApplyInput{
 		SeasonID: f.season.ID, EventID: eventID, Source: "challonge", ExternalID: id.New(),
-		A: a, B: b, ScoreA: scoreA, PlayOrder: playOrder,
+		A: a, B: b, ScoreA: scoreA, Stage: stage, PlayOrder: playOrder,
 	}); err != nil || !applied {
 		t.Fatalf("play %s vs %s: applied=%v err=%v", a.Name, b.Name, applied, err)
 	}
@@ -311,32 +318,39 @@ func TestHistoryFollowsTheRatingOrder(t *testing.T) {
 	early := f.eventAt(t, "June Cup", june)
 	late := f.eventAt(t, "July Cup", july)
 
-	// The July final is recorded first and the June event last, so sorting by
-	// insertion time would put June first — the bug this test pins.
-	f.play(t, late.ID, mySide, theirSide, rating.ScoreWin, 2)  // July, final
-	f.play(t, late.ID, mySide, theirSide, rating.ScoreLoss, 1) // July, group stage
-	f.play(t, early.ID, mySide, theirSide, rating.ScoreWin, 7) // June, synced last
+	// The July matches are recorded first and the June event last, so sorting
+	// by insertion time would put June first — the first bug this test pins.
+	// The play orders are Challonge's own: the top cut restarts at 1, so the
+	// final (15) and semifinal (7) carry lower numbers than the group stage's
+	// last round (27). The stage must outrank them — the second bug.
+	f.playStaged(t, late.ID, mySide, theirSide, rating.ScoreWin, domain.StageBracket, 15) // July, final
+	f.playStaged(t, late.ID, mySide, theirSide, rating.ScoreWin, domain.StageBracket, 7)  // July, semifinal
+	f.playStaged(t, late.ID, mySide, theirSide, rating.ScoreLoss, domain.StageGroup, 27)  // July, last group round
+	f.playStaged(t, early.ID, mySide, theirSide, rating.ScoreWin, domain.StageGroup, 7)   // June, synced last
 
 	entries, err := f.svc.History(ctx, f.season.ID, me.ID)
 	if err != nil {
 		t.Fatalf("history: %v", err)
 	}
-	if len(entries) != 3 {
-		t.Fatalf("history = %d rows, want 3", len(entries))
+	if len(entries) != 4 {
+		t.Fatalf("history = %d rows, want 4", len(entries))
 	}
 	want := []struct {
 		event     string
+		stage     string
 		playOrder int64
 		date      time.Time
 	}{
-		{"July Cup", 2, july},
-		{"July Cup", 1, july},
-		{"June Cup", 7, june},
+		{"July Cup", domain.StageBracket, 15, july},
+		{"July Cup", domain.StageBracket, 7, july},
+		{"July Cup", domain.StageGroup, 27, july},
+		{"June Cup", domain.StageGroup, 7, june},
 	}
 	for i, w := range want {
-		if entries[i].EventName != w.event || entries[i].PlayOrder != w.playOrder {
-			t.Errorf("row %d = %s/play %d, want %s/play %d",
-				i, entries[i].EventName, entries[i].PlayOrder, w.event, w.playOrder)
+		if entries[i].EventName != w.event || entries[i].Stage != w.stage || entries[i].PlayOrder != w.playOrder {
+			t.Errorf("row %d = %s/%s/play %d, want %s/%s/play %d",
+				i, entries[i].EventName, entries[i].Stage, entries[i].PlayOrder,
+				w.event, w.stage, w.playOrder)
 		}
 		if !entries[i].Date.Equal(w.date) {
 			t.Errorf("row %d date = %v, want the event's date %v",

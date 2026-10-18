@@ -2383,6 +2383,25 @@ input[type="datetime-local"].input {
   gap: 7px;
   flex-wrap: wrap;
 }
+/* R10.2 — the match's category: the round-robin group stage, or the top cut.
+   A quiet outline for the group stage; the top cut gets the brand tint, since
+   those are the matches that decide the event. */
+.match__stage {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--faint);
+}
+.match__stage.is-bracket {
+  color: var(--brand-bright);
+  border-color: rgba(189, 214, 49, 0.4);
+  background: rgba(189, 214, 49, 0.08);
+}
 .match__delta {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-weight: 800;

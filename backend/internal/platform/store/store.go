@@ -83,6 +83,10 @@ type Store interface {
 	RecordMatch(ctx context.Context, m domain.MatchResult) error                                     // ErrMatchExists on a duplicate external id; one match row, atomically
 	GetMatchByExternalID(ctx context.Context, source, externalID string) (domain.MatchResult, error) // ErrNotFound when absent
 	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
+	// UpdateMatchOrdering refreshes where an existing match sits in its event —
+	// its stage and the bracket's own play order (R10.2/D57). A re-sync uses it
+	// to heal rows recorded before the stage was stored; the result is untouched.
+	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64) error // ErrNotFound when absent
 	// ReplaceSeasonRatings is the rebuild's write (R9.5): the season's rating
 	// rows become exactly `ratings`, so a player whose last match was removed
 	// leaves the board rather than lingering. Derived state only — nothing else

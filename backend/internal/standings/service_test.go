@@ -508,8 +508,11 @@ func TestRebuildIsIdempotent(t *testing.T) {
 }
 
 // AC-R9.5 — the replay runs newest-match-first inside an event: with the same
-// two players meeting in the group stage (A beats B) and again in the final (B
-// beats A), folding the final first leaves A on 1201 and B on 1199.
+// two players meeting in the group stage's last round (A beats B, play 27) and
+// again in the top-cut final (B beats A, play 2), the top cut still folds first
+// because both of Challonge's stages restart their play order at 1. Folding the
+// final first leaves A on 1201 and B on 1199, and the final's own ±RP at 12 —
+// folding the group match first would leave it at 11.
 func TestRebuildFoldsNewestMatchFirst(t *testing.T) {
 	svc, st, seasonID := newSeason(t)
 	ctx := context.Background()
@@ -518,18 +521,19 @@ func TestRebuildFoldsNewestMatchFirst(t *testing.T) {
 	seedEvent(t, st, seasonID, "ev1", time.Now())
 
 	// Recorded in played order — group first, final last — so the fold has to
-	// impose the replay order itself (R10.2).
+	// impose the replay order itself (R10.2/D57).
 	for _, m := range []struct {
 		id    string
+		stage string
 		order int64
 		score float64
 	}{
-		{"group", 1, rating.ScoreWin},    // A beats B
-		{"final", 150, rating.ScoreLoss}, // B beats A
+		{"group", domain.StageGroup, 27, rating.ScoreWin},   // A beats B
+		{"final", domain.StageBracket, 2, rating.ScoreLoss}, // B beats A
 	} {
 		if _, _, err := svc.RecordResult(ctx, ApplyInput{
 			SeasonID: seasonID, EventID: "ev1", Source: "challonge",
-			ExternalID: m.id, PlayOrder: m.order,
+			ExternalID: m.id, Stage: m.stage, PlayOrder: m.order,
 			A: domain.MatchSide{UserID: a.ID, Name: "a"},
 			B: domain.MatchSide{UserID: b.ID, Name: "b"}, ScoreA: m.score,
 		}); err != nil {
@@ -551,6 +555,12 @@ func TestRebuildFoldsNewestMatchFirst(t *testing.T) {
 	if rating.DisplayRating(ra.Rating) != 1201 || rating.DisplayRating(rb.Rating) != 1199 {
 		t.Errorf("final-first fold = %d / %d, want 1201 / 1199",
 			rating.DisplayRating(ra.Rating), rating.DisplayRating(rb.Rating))
+	}
+	// A lost the final from the base, so the final's ±RP on A's side is -12.
+	// If the group match had been folded first, A would have entered it on 1212
+	// and the stored delta would be -11.
+	if got := deltaOf(t, st, seasonID, "final"); got != -12 {
+		t.Errorf("the final's ±RP = %d, want -12 when the top cut folds first", got)
 	}
 }
 

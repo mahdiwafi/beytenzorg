@@ -138,8 +138,12 @@ type ApplyInput struct {
 	ExternalID string
 	A, B       domain.MatchSide
 	ScoreA     float64
+	// Stage is which half of the event the match belongs to — the group stage
+	// or the top cut (R10.2). The rebuild folds the top cut first; each stage's
+	// play order restarts at 1, so Stage must be compared before PlayOrder.
+	Stage string
 	// PlayOrder is the bracket's own ordering of this match (R10.2). The
-	// rebuild folds an event's matches by it, newest first (D57).
+	// rebuild folds an event's matches stage by stage, newest first (D57).
 	PlayOrder int64
 }
 
@@ -148,9 +152,11 @@ type ApplyInput struct {
 // (R9.5/D59), so recording and rating are two steps and only the second can
 // move the board.
 //
-// Re-recording the same (source, external id) changes nothing and reports
-// applied=false, which is what makes an admin-triggered Challonge sync safe to
-// re-run (D19).
+// Re-recording the same (source, external id) never counts the result twice and
+// reports applied=false, which is what makes an admin-triggered Challonge sync
+// safe to re-run (D19). Its stage and play order are refreshed from the bracket
+// on the way through, so a re-sync also heals rows recorded before those were
+// stored (D57).
 func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.MatchResult, bool, error) {
 	scoreA, ok := normalizeScore(in.ScoreA)
 	if !ok {
@@ -166,6 +172,16 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 	if in.ExternalID != "" {
 		existing, err := s.st.GetMatchByExternalID(ctx, in.Source, in.ExternalID)
 		if err == nil {
+			// The result is already counted and stays untouched, but the
+			// bracket is still the source of truth for where the match sits in
+			// the event. A re-sync refreshes the stage and play order, which is
+			// how rows recorded before the stage was stored get healed (D57).
+			if existing.Stage != in.Stage || existing.PlayOrder != in.PlayOrder {
+				if err := s.st.UpdateMatchOrdering(ctx, existing.ID, in.Stage, in.PlayOrder); err != nil {
+					return domain.MatchResult{}, false, err
+				}
+				existing.Stage, existing.PlayOrder = in.Stage, in.PlayOrder
+			}
 			return existing, false, nil
 		}
 		if !errors.Is(err, domain.ErrNotFound) {
@@ -177,7 +193,7 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 		ID: id.New(), SeasonID: in.SeasonID, EventID: in.EventID,
 		Source: in.Source, ExternalID: in.ExternalID,
 		A: in.A, B: in.B, ScoreA: scoreA,
-		PlayOrder: in.PlayOrder, CreatedAt: s.now().UTC(),
+		Stage: in.Stage, PlayOrder: in.PlayOrder, CreatedAt: s.now().UTC(),
 	}
 	if err := s.st.RecordMatch(ctx, match); err != nil {
 		if errors.Is(err, domain.ErrMatchExists) {
@@ -206,9 +222,10 @@ type RebuildReport struct {
 }
 
 // Rebuild recomputes a season's Rank Points from its stored matches alone
-// (R9.5/D59): the season's events in date order, each event's matches in
-// DESCENDING play order — the final first, the group stage last (D57) — every
-// player starting from the base rating at a constant K. It then rewrites
+// (R9.5/D59): the season's events in date order, each event's top cut replayed
+// before its group stage and each stage in DESCENDING play order — the final
+// first, the first group round last (D57) — every player starting from the base
+// rating at a constant K. It then rewrites
 // player_ratings wholesale and stamps each match's ±RP, which is what the
 // profile history reads instead of replaying (R11.2).
 //
@@ -322,12 +339,19 @@ func stateFor(states map[string]rating.State, userID string) rating.State {
 }
 
 // newestFirst orders one event's matches the way the replay folds them: the
-// final first, the group stage last (D57). Ties break on the match id so a
-// rebuild is reproducible even when a source reports no play order.
+// top cut before the group stage, and inside a stage the final first (D57).
+// Stage must come first because Challonge restarts suggested_play_order at each
+// stage — a top cut final can carry play order 3 while the group stage still
+// has play orders in the twenties. Ties break on the match id so a rebuild is
+// reproducible even when a source reports no play order.
 func newestFirst(ms []domain.MatchResult) []domain.MatchResult {
 	out := make([]domain.MatchResult, len(ms))
 	copy(out, ms)
 	sort.Slice(out, func(i, j int) bool {
+		si, sj := domain.StageRank(out[i].Stage), domain.StageRank(out[j].Stage)
+		if si != sj {
+			return si > sj
+		}
 		if out[i].PlayOrder != out[j].PlayOrder {
 			return out[i].PlayOrder > out[j].PlayOrder
 		}
