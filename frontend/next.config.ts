@@ -5,7 +5,7 @@ import type { NextConfig } from "next";
 // at request time instead, in app/api/[...path]/route.ts, which reads the env
 // var on every call (falls back to localhost:8080 for local dev).
 //
-// `output: "standalone"` is what our Dockerfile ships (Render/Northflank/Azure
+// `output: "standalone"` is what our Dockerfile ships (Northflank/Azure
 // all run the self-hosted container, and the Dockerfile copies `.next/standalone`).
 // Vercel does its own bundling of the same app and FAILS the build when
 // standalone is set — "ENOENT: .next/next-server.js.nft.json" — so we only turn

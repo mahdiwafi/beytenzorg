@@ -18,7 +18,7 @@ Community platform for **Beyblade X** at Beytenzorg: a public season leaderboard
 - **Frontend:** Next.js (React) responsive web app (`frontend/`)
 - **DB:** PostgreSQL
 - **Integrations:** Challonge (brackets), WhatsApp (photo record), later QRIS + AI part recognition
-- **Deploy:** Vercel (frontend) + Neon (Postgres) + a free API host — [`infra/DEPLOY_FREE.md`](infra/DEPLOY_FREE.md) for Render, [`infra/DEPLOY_NORTHFLANK.md`](infra/DEPLOY_NORTHFLANK.md) for Northflank (always-on, so no cold starts). The earlier Azure Container Apps path (`infra/deploy.sh`) is retained but blocked by the disabled subscription.
+- **Deploy:** Vercel (frontend) + Neon (Postgres) + Northflank (Go API, always-on) — [`infra/DEPLOY_FREE.md`](infra/DEPLOY_FREE.md) for the stack and [`infra/DEPLOY_NORTHFLANK.md`](infra/DEPLOY_NORTHFLANK.md) for the API service. The earlier Azure Container Apps path (`infra/deploy.sh`) is retained but blocked by the disabled subscription.
 
 ## Repo layout
 

@@ -1,9 +1,9 @@
 # Swap the API to Northflank (free, always-on)
 
-**Why:** Render's free plan sleeps after ~15 minutes idle, so the first request
-after a quiet spell pays a 30–60s cold start — and it will do that on tournament
-day, exactly when people are refreshing brackets. Northflank's **Sandbox** tier
-is free and, in their own words on <https://northflank.com/pricing>:
+**Why:** a free API host that sleeps pays a 30–60s cold start on the first
+request after a quiet spell — and it will do that on tournament day, exactly
+when people are refreshing brackets. Northflank's **Sandbox** tier is free,
+always-on and, in their own words on <https://northflank.com/pricing>:
 
 > Always-on-compute – **no sleeping** :) · 2× free services · 1× free database · 2× free cron jobs
 
@@ -22,8 +22,9 @@ as-is — no code changes.
 ## 1. Create the service
 
 1. Sign up at <https://northflank.com>, add a card for verification (no charge).
-2. **Create project** — name it `beytenzorg`, region **Asia East** (closest to
-   Indonesia; Northflank's regions are US West/Central/East, EU West, Asia East).
+2. **Create project** — name it `beytenzorg`. Only **US - Central** and
+   **Europe - West (London)** are free on the Sandbox tier; every Asia-Pacific
+   region requires pay-as-you-go. London is the closer of the two to Indonesia.
 3. Link your GitHub account and grant it access to `mahdiwafi/beytenzorg`.
 4. **Create service → Build from a Git repository** → pick the repo, branch `main`.
    - **Build type:** Dockerfile
@@ -32,8 +33,8 @@ as-is — no code changes.
 
    > Both paths are relative to the repo root, and Dockerfile commands stay
    > relative to the build context. Since `backend/Dockerfile` sits inside the
-   > `/backend` context, its `COPY . .` behaves exactly as it does on Render or
-   > Azure — the monorepo layout needs no special handling.
+   > `/backend` context, its `COPY . .` behaves exactly as it does on Azure —
+   > the monorepo layout needs no special handling.
 
 5. **Ports:** add `8080`, protocol **HTTP**, mark it **public** (this is the
    port `backend/Dockerfile` exposes).
@@ -68,7 +69,7 @@ curl -fsS https://<your-app>.vercel.app/api/events
 ```
 
 Because the Next proxy reads `BACKEND_INTERNAL_URL` **per request**, changing
-the Render URL to the Northflank URL needs no rebuild.
+the API URL needs no rebuild.
 
 ## 3. Where the database lives
 
@@ -88,9 +89,9 @@ the Render URL to the Northflank URL needs no rebuild.
 
 ## 4. Rollback
 
-Delete the service. Nothing else is touched: `render.yaml` still defines the
-Render path, `infra/deploy.sh` still defines the Azure path, and all three read
-the same three env vars. Switching back is a `BACKEND_INTERNAL_URL` change.
+Delete the service. Nothing else is touched: `infra/deploy.sh` still defines
+the Azure path, and both hosts read the same three env vars. Switching back is
+a `BACKEND_INTERNAL_URL` change.
 
 ---
 
