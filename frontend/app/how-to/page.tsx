@@ -124,6 +124,71 @@ export default function HowToPage() {
 
         <section className="guide-section">
           <div className="section-head">
+            <h2 className="h2">How Rank Points are scored</h2>
+          </div>
+          <div className="panel guide-rp">
+            <p className="guide-rp__lead">
+              Everyone begins a season at <b>1200 RP</b>. Every rated match
+              compares you with your opponent and moves both ratings by the same
+              amount, in opposite directions — one player’s gain is the other’s
+              loss.
+            </p>
+
+            <div className="guide-rp-grid">
+              <div>
+                <h3>Who you beat</h3>
+                <p>
+                  A player 200 points above you is roughly a 76% favourite. Beating
+                  them earns more than beating someone below you; losing to them
+                  costs less.
+                </p>
+              </div>
+              <div>
+                <h3>By how much you won</h3>
+                <p>A match is first to 4 rounds. The wider the margin, the closer to a full swing it is worth.</p>
+                <ul className="guide-margins">
+                  <li><span>4–3</span><b>×0.625</b></li>
+                  <li><span>4–2</span><b>×0.75</b></li>
+                  <li><span>4–1</span><b>×0.875</b></li>
+                  <li><span>4–0 or better</span><b>×1</b></li>
+                </ul>
+              </div>
+              <div>
+                <h3>What counts</h3>
+                <p>
+                  Both players move together, so a match is zero-sum. A scoreless
+                  0–0 is a no-show and is not rated. A match against someone
+                  without an account still counts, with them treated as a
+                  1200-rated guest.
+                </p>
+              </div>
+            </div>
+
+            <div className="guide-example">
+              <p className="kicker">A worked example</p>
+              <p>
+                Two players at 1200. A <b>4–0</b> win moves the winner to{" "}
+                <b>1212</b> and the loser to <b>1188</b>. A <b>4–3</b> win moves
+                them to <b>1207.5</b> and <b>1192.5</b>, shown as{" "}
+                <b>1208</b> / <b>1193</b> — the history’s ±RP reads{" "}
+                <b>+8</b> / <b>−7</b> because each displayed rating is rounded on
+                its own.
+              </p>
+            </div>
+
+            <p className="guide-rp__note">
+              The engine uses a constant K of 24, so a first game is scored
+              exactly like a fiftieth. Your first 5 rated matches calibrate you
+              and put you on the board; before that your RP is hidden. Inside an
+              event the season is graded newest match first, so a group win over
+              someone who later reached the final is measured against the rating
+              they finished with.
+            </p>
+          </div>
+        </section>
+
+        <section className="guide-section">
+          <div className="section-head">
             <h2 className="h2">Quick answers</h2>
           </div>
           <div className="panel guide-faq">
