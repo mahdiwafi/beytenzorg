@@ -144,13 +144,42 @@ export default function HowToPage() {
                 </p>
               </div>
               <div>
-                <h3>By how much you won</h3>
-                <p>A match is first to 4 rounds. The wider the margin, the closer to a full swing it is worth.</p>
+                <h3>By the score difference</h3>
+                <p>
+                  It is the <b>difference</b> between the two scores that matters,
+                  not the score itself. Matches are first to 4, but an extreme
+                  finish can take the winner to 5 or 6 — so 6–3, 5–2 and 4–1 are
+                  all a three-point win.
+                </p>
                 <ul className="guide-margins">
-                  <li><span>4–3</span><b>×0.625</b></li>
-                  <li><span>4–2</span><b>×0.75</b></li>
-                  <li><span>4–1</span><b>×0.875</b></li>
-                  <li><span>4–0 or better</span><b>×1</b></li>
+                  <li>
+                    <span>
+                      1 point
+                      <small>4–3 · 5–4 · 6–5</small>
+                    </span>
+                    <b>×0.625</b>
+                  </li>
+                  <li>
+                    <span>
+                      2 points
+                      <small>4–2 · 5–3 · 6–4</small>
+                    </span>
+                    <b>×0.75</b>
+                  </li>
+                  <li>
+                    <span>
+                      3 points
+                      <small>4–1 · 5–2 · 6–3</small>
+                    </span>
+                    <b>×0.875</b>
+                  </li>
+                  <li>
+                    <span>
+                      4+ points
+                      <small>4–0 · 5–1 · 6–2 · 6–0</small>
+                    </span>
+                    <b>×1</b>
+                  </li>
                 </ul>
               </div>
               <div>
@@ -172,7 +201,8 @@ export default function HowToPage() {
                 them to <b>1207.5</b> and <b>1192.5</b>, shown as{" "}
                 <b>1208</b> / <b>1193</b> — the history’s ±RP reads{" "}
                 <b>+8</b> / <b>−7</b> because each displayed rating is rounded on
-                its own.
+                its own. The same rule reads a <b>6–3</b> as three points — the
+                same margin as <b>4–1</b>, and the same RP swing.
               </p>
             </div>
 
