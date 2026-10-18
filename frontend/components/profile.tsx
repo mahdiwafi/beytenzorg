@@ -352,15 +352,10 @@ function History({
               {card.calibrated ? card.season.name : "not ranked yet"}
             </p>
           </div>
-          {own && matches.length > rows.length && (
-            <Link className="link" href="/me/matches">
+          {matches.length > rows.length && (
+            <Link className="link" href={own ? "/me/matches" : `/players/${card.user_id}/matches`}>
               All {matches.length} matches →
             </Link>
-          )}
-          {!own && matches.length > 6 && (
-            <span className="faint" style={{ fontSize: 12 }}>
-              Last {rows.length} of {matches.length}
-            </span>
           )}
         </div>
       )}
