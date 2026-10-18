@@ -33,6 +33,7 @@ func syncRatingsView(stats ratingsync.Stats) map[string]any {
 		"applied":       stats.Applied,
 		"already_rated": stats.AlreadyRated,
 		"draws":         stats.Draws,
+		"removed":       stats.Removed,
 		"skipped":       stats.Skipped,
 		"players":       stats.Players,
 		"guests":        guests,
@@ -49,7 +50,10 @@ func syncRatingsMessage(stats ratingsync.Stats) string {
 	}
 	drawNote := ""
 	if stats.Draws > 0 {
-		drawNote = fmt.Sprintf(" %d scoreless/tied match(es) rated as draws.", stats.Draws)
+		drawNote = fmt.Sprintf(" %d scoreless/tied match(es) left unrated (no-shows).", stats.Draws)
+	}
+	if stats.Removed > 0 {
+		drawNote += fmt.Sprintf(" Removed %d previously rated scoreless match(es).", stats.Removed)
 	}
 	switch {
 	case stats.BracketURL == "":
@@ -64,7 +68,7 @@ func syncRatingsMessage(stats ratingsync.Stats) string {
 			stats.AlreadyRated, stats.Players, drawNote, guestNote)
 	default:
 		return fmt.Sprintf("Nothing to rate: %d finished match(es) were all unrated-able "+
-			"(byes, no winner, or guest vs guest).%s%s", stats.Skipped, drawNote, guestNote)
+			"(scoreless, byes, no winner, or guest vs guest).%s%s", stats.Skipped, drawNote, guestNote)
 	}
 }
 

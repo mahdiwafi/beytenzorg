@@ -99,10 +99,17 @@ func (f fixture) play(t *testing.T, eventID string, a, b domain.MatchSide, score
 // stage's own play order (D57).
 func (f fixture) playStaged(t *testing.T, eventID string, a, b domain.MatchSide, scoreA float64, stage string, playOrder int64) {
 	t.Helper()
+	f.playRecorded(t, eventID, a, b, scoreA, stage, playOrder, time.Time{})
+}
+
+// playRecorded also carries when the bracket recorded the result — the first
+// ordering key inside a stage (R11.2).
+func (f fixture) playRecorded(t *testing.T, eventID string, a, b domain.MatchSide, scoreA float64, stage string, playOrder int64, playedAt time.Time) {
+	t.Helper()
 	ctx := context.Background()
 	if _, applied, err := f.board.RecordResult(ctx, standings.ApplyInput{
 		SeasonID: f.season.ID, EventID: eventID, Source: "challonge", ExternalID: id.New(),
-		A: a, B: b, ScoreA: scoreA, Stage: stage, PlayOrder: playOrder,
+		A: a, B: b, ScoreA: scoreA, Stage: stage, PlayOrder: playOrder, PlayedAt: playedAt,
 	}); err != nil || !applied {
 		t.Fatalf("play %s vs %s: applied=%v err=%v", a.Name, b.Name, applied, err)
 	}
@@ -355,6 +362,48 @@ func TestHistoryFollowsTheRatingOrder(t *testing.T) {
 		if !entries[i].Date.Equal(w.date) {
 			t.Errorf("row %d date = %v, want the event's date %v",
 				i, entries[i].Date, w.date)
+		}
+	}
+}
+
+// The recorded time orders a stage's rows, and the page can print it: a match
+// finished last is listed first even when its play order is lower, exactly as
+// the rebuild folded it (R11.2).
+func TestHistoryFollowsRecordedTimeInsideAStage(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	me := f.user(t, "me")
+	rival := f.user(t, "rival")
+	mySide := domain.MatchSide{UserID: me.ID, Name: "me"}
+	theirSide := domain.MatchSide{UserID: rival.ID, Name: "rival"}
+	ev := f.eventAt(t, "October Cup", time.Date(2026, 10, 17, 9, 0, 0, 0, time.UTC))
+
+	early := time.Date(2026, 10, 17, 7, 0, 0, 0, time.UTC)
+	middle := early.Add(time.Hour)
+	late := middle.Add(time.Hour)
+	f.playRecorded(t, ev.ID, mySide, theirSide, rating.ScoreWin, domain.StageGroup, 5, early)
+	f.playRecorded(t, ev.ID, mySide, theirSide, rating.ScoreLoss, domain.StageGroup, 9, middle)
+	f.playRecorded(t, ev.ID, mySide, theirSide, rating.ScoreWin, domain.StageGroup, 1, late)
+
+	entries, err := f.svc.History(ctx, f.season.ID, me.ID)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	want := []struct {
+		playOrder int64
+		playedAt  time.Time
+	}{
+		{1, late},
+		{9, middle},
+		{5, early},
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("history = %d rows, want %d", len(entries), len(want))
+	}
+	for i, w := range want {
+		if entries[i].PlayOrder != w.playOrder || !entries[i].PlayedAt.Equal(w.playedAt) {
+			t.Errorf("row %d = play %d at %v, want play %d at %v",
+				i, entries[i].PlayOrder, entries[i].PlayedAt, w.playOrder, w.playedAt)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
@@ -253,7 +254,11 @@ func TestHTTPAPI_ListMatches_PagesUntilShort(t *testing.T) {
 				"type": "match",
 				"attributes": map[string]any{
 					"state": "complete", "scores": "2 - 1", "round": 1, "identifier": "A",
-					"winner_id": float64(p1),
+					"winner_id":            float64(p1),
+					"suggested_play_order": float64(7),
+					"timestamps": map[string]any{
+						"updated_at": "2026-10-17T07:20:47.775Z",
+					},
 				},
 				"relationships": map[string]any{
 					"player1": map[string]any{"data": map[string]any{"id": fmt.Sprint(p1), "type": "participant"}},
@@ -284,6 +289,13 @@ func TestHTTPAPI_ListMatches_PagesUntilShort(t *testing.T) {
 	if first.Player1ID == nil || *first.Player1ID != 1000 || first.Player2ID == nil || *first.Player2ID != 1001 ||
 		first.WinnerID == nil || *first.WinnerID != 1000 || first.Scores != "2 - 1" || first.Identifier != "A" {
 		t.Fatalf("first match = %+v", first)
+	}
+	if first.PlayOrder != 7 {
+		t.Errorf("play order = %d, want 7", first.PlayOrder)
+	}
+	wantAt := time.Date(2026, 10, 17, 7, 20, 47, 775_000_000, time.UTC)
+	if first.PlayedAt == nil || !first.PlayedAt.Equal(wantAt) {
+		t.Errorf("played at = %v, want %v (timestamps.updated_at)", first.PlayedAt, wantAt)
 	}
 	last := ms[len(ms)-1]
 	if last.Player1ID == nil || *last.Player1ID != 1002 || last.Player2ID == nil || *last.Player2ID != 1003 {

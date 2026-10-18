@@ -10,7 +10,6 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/id"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
-	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
 
@@ -91,6 +90,8 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	row := complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo"))
 	row.Stage = domain.StageBracket
 	row.PlayOrder = 150 // the final
+	playedAt := time.Date(2026, 10, 17, 7, 20, 47, 0, time.UTC)
+	row.PlayedAt = &playedAt // the bracket's timestamps.updated_at
 	src.view = bracket.EventMatchesView{
 		BracketURL: "https://challonge.com/abc",
 		Matches:    []bracket.MatchRow{row},
@@ -129,16 +130,18 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	if matches[0].Stage != domain.StageBracket || matches[0].PlayOrder != 150 {
 		t.Errorf("stage/play order = %q/%d, want bracket/150", matches[0].Stage, matches[0].PlayOrder)
 	}
+	if !matches[0].PlayedAt.Equal(playedAt) {
+		t.Errorf("played at = %v, want %v", matches[0].PlayedAt, playedAt)
+	}
 	if matches[0].ARPDelta == nil || *matches[0].ARPDelta != 12 || matches[0].BRPDelta == nil || *matches[0].BRPDelta != -12 {
 		t.Errorf("±RP = %v / %v, want +12 / -12", matches[0].ARPDelta, matches[0].BRPDelta)
 	}
 }
 
-// R10.4 — a scoreless 0–0 match is a draw, not an invented win and not a
-// skipped tie. Challonge keeps a winner_id so its bracket can advance; the RP
-// replay ignores it and scores both sides ScoreDraw, so the match counts as a
-// game for both.
-func TestSyncScorelessMatchIsADraw(t *testing.T) {
+// R10.4 — a scoreless 0–0 match is not a game: it is a no-show (someone left
+// early or never came), even though Challonge keeps a winner_id so its bracket
+// can advance. The sync counts it as a draw, records no match and moves no RP.
+func TestSyncLeavesScorelessMatchUnrated(t *testing.T) {
 	svc, st, ev, src := newSync(t)
 	ava := link(t, st, ev, "ava", "11")
 	bo := link(t, st, ev, "bo", "22")
@@ -155,23 +158,45 @@ func TestSyncScorelessMatchIsADraw(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	if stats.Applied != 1 || stats.Skipped != 0 {
-		t.Fatalf("stats = %+v, want the 0–0 rated, not skipped", stats)
+	if stats.Applied != 0 || stats.Skipped != 0 || stats.Draws != 1 || stats.Removed != 0 {
+		t.Fatalf("stats = %+v, want 0 applied, 0 skipped, 1 draw", stats)
 	}
 	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
 	if err != nil {
 		t.Fatalf("list matches: %v", err)
 	}
-	if len(matches) != 1 || matches[0].ScoreA != rating.ScoreDraw {
-		t.Fatalf("match = %+v, want a 0.5 draw", matches)
+	if len(matches) != 0 {
+		t.Fatalf("matches = %+v, want nothing recorded for a scoreless no-show", matches)
 	}
-	// Equal ratings: a draw moves neither number, but it is a played game and
-	// the record says so — that is the difference from skipping it.
 	for _, u := range []domain.User{ava, bo} {
-		got := ratingOf(t, st, ev.SeasonID, u.ID)
-		if got.Rating != 1200 || got.Games != 1 || got.Draws != 1 || got.Wins != 0 || got.Losses != 0 {
-			t.Fatalf("%s = %+v, want 1200 after one draw", u.Username, got)
+		if _, err := st.GetPlayerRating(context.Background(), ev.SeasonID, u.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s rating = %v, want ErrNotFound (a no-show rated nobody)", u.Username, err)
 		}
+	}
+}
+
+// R10.4 — a played match against an early leaver still counts. Only the
+// scoreless result is ignored; a 4–2 result against a guest is a real game and
+// moves the linked player.
+func TestSyncCountsPlayedMatchAgainstEarlyLeaver(t *testing.T) {
+	svc, st, ev, src := newSync(t)
+	ava := link(t, st, ev, "ava", "11")
+	row := complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("999", "Walkin"))
+	row.Scores = "4 - 2"
+	src.view = bracket.EventMatchesView{
+		BracketURL: "https://challonge.com/abc",
+		Matches:    []bracket.MatchRow{row},
+	}
+
+	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if stats.Applied != 1 || stats.Draws != 0 || stats.Skipped != 0 {
+		t.Fatalf("stats = %+v, want the played match rated", stats)
+	}
+	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1212 || got.Wins != 1 {
+		t.Fatalf("ava = %+v, want 1212 W1", got)
 	}
 }
 
@@ -298,10 +323,10 @@ func TestSyncIsIdempotent(t *testing.T) {
 	}
 }
 
-// R10.2/R10.4 — a re-sync keeps the row and its external id but refreshes the
-// bracket-owned score. A result recorded as a win before the 0–0 rule is
-// therefore healed into a draw by the same sync button, without a second row.
-func TestResyncCorrectsAScore(t *testing.T) {
+// R10.4 — a scoreless match an older rule had rated does not linger. The
+// re-sync deletes the recorded row, and the rebuild that follows drops its RP
+// from the board — the sync button is the repair as well as the first pass.
+func TestResyncRemovesAScorelessMatch(t *testing.T) {
 	svc, st, ev, src := newSync(t)
 	ava := link(t, st, ev, "ava", "11")
 	bo := link(t, st, ev, "bo", "22")
@@ -318,26 +343,25 @@ func TestResyncCorrectsAScore(t *testing.T) {
 		t.Fatalf("bo before the correction = %+v, want the win", got)
 	}
 
-	// The bracket's score is corrected to scoreless; the sync trusts it.
+	// The bracket now says the game was scoreless — a no-show, not a result.
 	src.view.Matches[0].Scores = "0 - 0"
 	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
-	if stats.Applied != 0 || stats.AlreadyRated != 1 {
-		t.Fatalf("stats = %+v, want the same row updated, not a new one", stats)
+	if stats.Applied != 0 || stats.AlreadyRated != 0 || stats.Draws != 1 || stats.Removed != 1 {
+		t.Fatalf("stats = %+v, want 1 draw, 1 removed, nothing applied", stats)
 	}
 	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
 	if err != nil {
 		t.Fatalf("list matches: %v", err)
 	}
-	if len(matches) != 1 || matches[0].ScoreA != rating.ScoreDraw {
-		t.Fatalf("matches = %+v, want one row with a 0.5 draw", matches)
+	if len(matches) != 0 {
+		t.Fatalf("matches = %+v, want the rated 0–0 row gone", matches)
 	}
 	for _, u := range []domain.User{ava, bo} {
-		got := ratingOf(t, st, ev.SeasonID, u.ID)
-		if got.Rating != 1200 || got.Games != 1 || got.Draws != 1 || got.Wins != 0 {
-			t.Fatalf("%s after the correction = %+v, want 1200 after one draw", u.Username, got)
+		if _, err := st.GetPlayerRating(context.Background(), ev.SeasonID, u.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s rating = %v, want ErrNotFound after the only match was removed", u.Username, err)
 		}
 	}
 }

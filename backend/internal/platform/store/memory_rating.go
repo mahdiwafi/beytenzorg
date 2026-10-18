@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
@@ -98,6 +99,7 @@ func (m *MemoryStore) RecordMatches(_ context.Context, matches []domain.MatchRes
 				// score recorded under older rules as well as the ordering.
 				existing.Stage, existing.PlayOrder = match.Stage, match.PlayOrder
 				existing.ScoreA = match.ScoreA
+				existing.PlayedAt = match.PlayedAt
 				m.matchesByID[id] = existing
 				continue
 			}
@@ -115,6 +117,29 @@ func (m *MemoryStore) RecordMatches(_ context.Context, matches []domain.MatchRes
 		applied++
 	}
 	return applied, nil
+}
+
+// DeleteMatches removes recorded matches by (source, external id). One match
+// recorded under an older rule disappears in full — the row and the external-id
+// index — so a rebuild no longer folds it (R10.4).
+func (m *MemoryStore) DeleteMatches(_ context.Context, source string, externalIDs []string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	removed := 0
+	for _, ext := range externalIDs {
+		if ext == "" {
+			continue
+		}
+		key := matchExtKey(source, ext)
+		id, ok := m.matchByExt[key]
+		if !ok {
+			continue
+		}
+		delete(m.matchByExt, key)
+		delete(m.matchesByID, id)
+		removed++
+	}
+	return removed, nil
 }
 
 // ReplaceSeasonRatings makes the season's rating rows exactly `ratings` (R9.5).
@@ -148,16 +173,16 @@ func (m *MemoryStore) SetMatchRPDeltas(_ context.Context, deltas []domain.MatchD
 	return nil
 }
 
-// UpdateMatchOrdering refreshes an existing match's stage and play order
-// (R10.2/D57). The result itself is never touched.
-func (m *MemoryStore) UpdateMatchOrdering(_ context.Context, matchID, stage string, playOrder int64) error {
+// UpdateMatchOrdering refreshes an existing match's stage, play order and
+// recorded time (R10.2/D57/R11.2). The result itself is never touched.
+func (m *MemoryStore) UpdateMatchOrdering(_ context.Context, matchID, stage string, playOrder int64, playedAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	match, ok := m.matchesByID[matchID]
 	if !ok {
 		return domain.ErrNotFound
 	}
-	match.Stage, match.PlayOrder = stage, playOrder
+	match.Stage, match.PlayOrder, match.PlayedAt = stage, playOrder, playedAt
 	m.matchesByID[matchID] = match
 	return nil
 }
@@ -184,8 +209,8 @@ func (m *MemoryStore) ListMatchesBySeason(_ context.Context, seasonID string) ([
 			out = append(out, match)
 		}
 	}
-	// Event, then stage, then descending play order within it — the order the
-	// rebuild folds by, and stable so two reads never disagree (R9.5/D57).
+	// Event, then stage, then the recorded time, then play order — the order
+	// the rebuild folds by, and stable so two reads never disagree (R9.5/D57).
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if a.EventID != b.EventID {
@@ -193,6 +218,9 @@ func (m *MemoryStore) ListMatchesBySeason(_ context.Context, seasonID string) ([
 		}
 		if sa, sb := domain.StageRank(a.Stage), domain.StageRank(b.Stage); sa != sb {
 			return sa > sb
+		}
+		if c, ok := domain.ComparePlayedAt(a.PlayedAt, b.PlayedAt); ok {
+			return c > 0
 		}
 		if a.PlayOrder != b.PlayOrder {
 			return a.PlayOrder > b.PlayOrder

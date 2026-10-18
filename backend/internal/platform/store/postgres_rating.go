@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -55,11 +56,11 @@ func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult) e
 	_, err := p.pool.Exec(ctx, `
 INSERT INTO matches (id, season_id, event_id, source, external_id,
                      a_user_id, a_name, b_user_id, b_name, a_score, stage,
-                     play_order, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                     play_order, played_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
 		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
-		m.PlayOrder, m.CreatedAt)
+		m.PlayOrder, nullTime(m.PlayedAt), m.CreatedAt)
 	if isUniqueViolation(err) {
 		return domain.ErrMatchExists
 	}
@@ -87,15 +88,15 @@ func (p *PostgresStore) RecordMatches(ctx context.Context, matches []domain.Matc
 		batch.Queue(`
 INSERT INTO matches (id, season_id, event_id, source, external_id,
                      a_user_id, a_name, b_user_id, b_name, a_score, stage,
-                     play_order, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                     play_order, played_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (source, external_id) WHERE external_id <> ''
 DO UPDATE SET stage = EXCLUDED.stage, play_order = EXCLUDED.play_order,
-              a_score = EXCLUDED.a_score
+              a_score = EXCLUDED.a_score, played_at = EXCLUDED.played_at
 RETURNING (xmax = 0)`,
 			m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
 			m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
-			m.PlayOrder, m.CreatedAt)
+			m.PlayOrder, nullTime(m.PlayedAt), m.CreatedAt)
 	}
 	br := p.pool.SendBatch(ctx, batch)
 	applied := 0
@@ -113,6 +114,22 @@ RETURNING (xmax = 0)`,
 		return 0, err
 	}
 	return applied, nil
+}
+
+// DeleteMatches removes recorded matches by (source, external id) in one
+// statement, returning how many existed. It is how a scoreless no-show that an
+// older rule had rated leaves the replay (R10.4).
+func (p *PostgresStore) DeleteMatches(ctx context.Context, source string, externalIDs []string) (int, error) {
+	if len(externalIDs) == 0 {
+		return 0, nil
+	}
+	tag, err := p.pool.Exec(ctx,
+		`DELETE FROM matches WHERE source = $1 AND external_id = ANY($2)`,
+		source, externalIDs)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // ReplaceSeasonRatings makes the season's rating rows exactly `ratings`. The
@@ -188,17 +205,18 @@ func (p *PostgresStore) GetMatchByExternalID(ctx context.Context, source, extern
 	row := p.pool.QueryRow(ctx, `
 SELECT id, season_id, event_id, source, external_id,
        a_user_id, a_name, b_user_id, b_name, a_score, stage, play_order,
-       a_rp_delta, b_rp_delta, created_at
+       played_at, a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 	return scanMatch(row)
 }
 
-// UpdateMatchOrdering refreshes an existing match's stage and play order
-// (R10.2/D57); a re-sync uses it to heal rows recorded before stages existed.
-func (p *PostgresStore) UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64) error {
+// UpdateMatchOrdering refreshes an existing match's stage, play order and
+// recorded time (R10.2/D57/R11.2); a re-sync uses it to heal rows recorded
+// before any of those were stored.
+func (p *PostgresStore) UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time) error {
 	tag, err := p.pool.Exec(ctx,
-		`UPDATE matches SET stage = $2, play_order = $3 WHERE id = $1`,
-		matchID, stage, playOrder)
+		`UPDATE matches SET stage = $2, play_order = $3, played_at = $4 WHERE id = $1`,
+		matchID, stage, playOrder, nullTime(playedAt))
 	if err != nil {
 		return err
 	}
@@ -212,7 +230,7 @@ func (p *PostgresStore) ListMatchesBySeason(ctx context.Context, seasonID string
 	rows, err := p.pool.Query(ctx, `
 SELECT id, season_id, event_id, source, external_id,
        a_user_id, a_name, b_user_id, b_name, a_score, stage, play_order,
-       a_rp_delta, b_rp_delta, created_at
+       played_at, a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE season_id = $1 ORDER BY event_id, stage, play_order, id`, seasonID)
 	if err != nil {
 		return nil, err
@@ -240,10 +258,23 @@ func scanRating(row interface{ Scan(...any) error }) (domain.PlayerRating, error
 
 func scanMatch(row interface{ Scan(...any) error }) (domain.MatchResult, error) {
 	var m domain.MatchResult
+	var playedAt *time.Time
 	if err := row.Scan(&m.ID, &m.SeasonID, &m.EventID, &m.Source, &m.ExternalID,
 		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.Stage, &m.PlayOrder,
-		&m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
+		&playedAt, &m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
 		return domain.MatchResult{}, mapNoRows(err)
 	}
+	if playedAt != nil {
+		m.PlayedAt = *playedAt
+	}
 	return m, nil
+}
+
+// nullTime writes a zero time as SQL NULL, so a match with no bracket timestamp
+// does not claim to have been played in year 1.
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }

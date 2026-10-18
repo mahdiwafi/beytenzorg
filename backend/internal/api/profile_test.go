@@ -50,10 +50,17 @@ func seedPlayedMatchAt(t *testing.T, st *store.MemoryStore, seasonID, eventID st
 // order, because Challonge restarts play order at each stage (D57).
 func seedPlayedMatchStage(t *testing.T, st *store.MemoryStore, seasonID, eventID string, a, b domain.MatchSide, scoreA float64, aDelta, bDelta *int, stage string, playOrder int64) {
 	t.Helper()
+	seedPlayedMatchPlayedAt(t, st, seasonID, eventID, a, b, scoreA, aDelta, bDelta, stage, playOrder, time.Time{})
+}
+
+// seedPlayedMatchPlayedAt also carries when the bracket recorded the result —
+// the ordering key inside a stage and the timestamp the page prints (R11.2).
+func seedPlayedMatchPlayedAt(t *testing.T, st *store.MemoryStore, seasonID, eventID string, a, b domain.MatchSide, scoreA float64, aDelta, bDelta *int, stage string, playOrder int64, playedAt time.Time) {
+	t.Helper()
 	if err := st.RecordMatch(context.Background(), domain.MatchResult{
 		ID: id.New(), SeasonID: seasonID, EventID: eventID, Source: "challonge",
 		ExternalID: id.New(), A: a, B: b, ScoreA: scoreA, Stage: stage, PlayOrder: playOrder,
-		ARPDelta: aDelta, BRPDelta: bDelta, CreatedAt: time.Now(),
+		ARPDelta: aDelta, BRPDelta: bDelta, PlayedAt: playedAt, CreatedAt: time.Now(),
 	}); err != nil {
 		t.Fatalf("seed match: %v", err)
 	}
@@ -196,7 +203,8 @@ func TestPlayerMatchesHistory(t *testing.T) {
 	// is LOWER than the group's last round, because Challonge restarts at each
 	// stage — the stage still puts it first. A match I am not in must not
 	// appear at all.
-	seedPlayedMatchStage(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, domain.StageBracket, 2)
+	finalAt := time.Date(2026, 10, 17, 7, 20, 47, 0, time.UTC)
+	seedPlayedMatchPlayedAt(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, domain.StageBracket, 2, finalAt)
 	seedPlayedMatchStage(t, st, seasonID, evID, mine, rival, rating.ScoreWin, &win, &loss, domain.StageGroup, 27)
 	seedPlayedMatchStage(t, st, seasonID, evID, guest, mine, rating.ScoreWin, nil, &loss, domain.StageGroup, 5)
 	seedPlayedMatchStage(t, st, seasonID, evID, rival, guest, rating.ScoreWin, &win, nil, domain.StageGroup, 30)
@@ -229,6 +237,9 @@ func TestPlayerMatchesHistory(t *testing.T) {
 	}
 	if first["date"] == nil || first["date"] == "" {
 		t.Errorf("newest row has no date: %v", first)
+	}
+	if first["played_at"] != finalAt.Format(time.RFC3339) {
+		t.Errorf("newest row played_at = %v, want %v", first["played_at"], finalAt.Format(time.RFC3339))
 	}
 	groupRow, _ := rows[1].(map[string]any)
 	if groupRow["stage"] != domain.StageGroup || groupRow["opponent"] != "rival_player" {

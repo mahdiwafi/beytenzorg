@@ -178,6 +178,11 @@ export function ParticipantBeyCard({
   const [slots, setSlots] = useState<Record<number, Slot>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // The deck is hidden by default while its value is being rethought (D58):
+  // an empty deck list and "deck photo missing" read as chores, and nothing
+  // about the event requires them. The toggle keeps the whole flow one click
+  // away for players who do want their parts on record.
+  const [deckOpen, setDeckOpen] = useState(false);
   const count = beys?.length ?? 0;
   const deckFull = beys !== null && count >= deck;
   // One row for each bey still missing, never fewer than one.
@@ -329,32 +334,6 @@ export function ParticipantBeyCard({
         <StatusPill status={reg.status} />
       </div>
 
-      <p className="muted">
-        Format: <strong>{gFormat(deck)}</strong>
-        {beys !== null && (
-          <>
-            {" "}· {count}/{deck} {deck === 1 ? "bey" : "beys"} declared
-            {" · "}deck photo {hasDeckPhoto ? "✓" : "missing"}
-          </>
-        )}
-      </p>
-
-      {/* What is left of the deck, while it can still change (R4/D58) — said as
-          an invitation, because leaving it empty is a valid registration. */}
-      {canEdit && beys !== null && !deckReady && (
-        <p className="muted">
-          {count === 0 && !hasDeckPhoto ? (
-            <>
-              Declaring your deck is <strong>optional</strong> — if you want it on record, add your bey parts
-              below and <strong>one photo of your whole deck</strong>{" "}
-              {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`}.
-            </>
-          ) : (
-            hint
-          )}
-        </p>
-      )}
-
       {reg.proof_code ? (
         <div className="proof">
           {/* The desk QR is here from registration onward (D58, superseding
@@ -382,6 +361,48 @@ export function ParticipantBeyCard({
         </div>
       ) : (
         <p className="muted">This registration was cancelled.</p>
+      )}
+
+      <div style={{ marginTop: 14 }}>
+        <button
+          className="btn btn--ghost btn--sm"
+          type="button"
+          onClick={() => setDeckOpen((open) => !open)}
+          aria-expanded={deckOpen}
+        >
+          {deckOpen ? "Hide deck details" : "Deck details (optional)"}
+        </button>
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+          Optional — you do not need to fill this in. Your registration and desk QR work without it.
+        </p>
+      </div>
+
+      {deckOpen && (
+        <>
+      <p className="muted">
+        Format: <strong>{gFormat(deck)}</strong>
+        {beys !== null && (
+          <>
+            {" "}· {count}/{deck} {deck === 1 ? "bey" : "beys"} declared
+            {" · "}deck photo {hasDeckPhoto ? "✓" : "missing"}
+          </>
+        )}
+      </p>
+
+      {/* What is left of the deck, while it can still change (R4/D58) — said as
+          an invitation, because leaving it empty is a valid registration. */}
+      {canEdit && beys !== null && !deckReady && (
+        <p className="muted">
+          {count === 0 && !hasDeckPhoto ? (
+            <>
+              Declaring your deck is <strong>optional</strong> — if you want it on record, add your bey parts
+              below and <strong>one photo of your whole deck</strong>{" "}
+              {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`}.
+            </>
+          ) : (
+            hint
+          )}
+        </p>
       )}
 
       {beys && beys.length > 0 && (
@@ -459,6 +480,8 @@ export function ParticipantBeyCard({
                   : "Add the next bey"}
           </button>
         </form>
+      )}
+        </>
       )}
       {canEdit && err && <p className="alert alert--err">{err}</p>}
     </article>

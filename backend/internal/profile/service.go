@@ -150,9 +150,14 @@ type HistoryEntry struct {
 	// restarts play order at each stage. The client labels the row with it.
 	Stage string
 	// PlayOrder is the bracket's own ordering of this match (R10.2). It is the
-	// history's last sort key inside a stage, so the list reads in the order the
-	// rebuild folded the event: the final first, the first group round last (D57).
+	// history's fallback sort key inside a stage for a row with no recorded
+	// time, so the list still reads in the order the rebuild folded the event.
 	PlayOrder int64
+	// PlayedAt is when the bracket recorded the result (Challonge's
+	// timestamps.updated_at) — the timestamp the page prints, and the key that
+	// orders a stage's rows the same way the rebuild graded them (R11.2). Zero
+	// when the source reported none.
+	PlayedAt  time.Time
 	EventID   string
 	EventName string
 	// Date is the event's date — the day the match was actually played — not
@@ -185,15 +190,14 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 	}
 	// Newest first, in the order the season was graded (D57): events by their
 	// own date, latest first; inside one event the top cut before the group
-	// stage; inside a stage the bracket's play order descending — the final
-	// before the first group round; and within one play order the fold's own id
-	// tie-break. Stage must come before play order because each stage's play
-	// order restarts at 1, which otherwise buried a top-cut final in the middle
-	// of the group stage. The event id keeps two events on the same day
-	// together, in the fold's same-day order reversed, so one tournament's rows
-	// never interleave with another's. Sorting by the insert time instead (what
-	// this used to do) listed a whole event in sync order and dated every row
-	// with the moment the admin happened to press the button.
+	// stage; inside a stage the recorded time descending — the last match
+	// played first, exactly as the rebuild folded it — falling back to play
+	// order descending for rows with no timestamp, then the fold's own id
+	// tie-break. Stage must come before either because each stage's play order
+	// restarts at 1, which otherwise buried a top-cut final in the middle of
+	// the group stage. The event id keeps two events on the same day together,
+	// in the fold's same-day order reversed, so one tournament's rows never
+	// interleave with another's.
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Date.Equal(out[j].Date) {
 			return out[i].Date.After(out[j].Date)
@@ -204,6 +208,9 @@ func (s *Service) History(ctx context.Context, seasonID, userID string) ([]Histo
 		si, sj := domain.StageRank(out[i].Stage), domain.StageRank(out[j].Stage)
 		if si != sj {
 			return si > sj
+		}
+		if c, ok := domain.ComparePlayedAt(out[i].PlayedAt, out[j].PlayedAt); ok {
+			return c > 0
 		}
 		if out[i].PlayOrder != out[j].PlayOrder {
 			return out[i].PlayOrder > out[j].PlayOrder
@@ -250,6 +257,7 @@ func (n *namer) entry(ctx context.Context, m domain.MatchResult, userID string) 
 		Result:    resultOf(score),
 		Stage:     m.Stage,
 		PlayOrder: m.PlayOrder,
+		PlayedAt:  m.PlayedAt,
 		EventID:   m.EventID,
 		EventName: ev.Name,
 		Date:      date,

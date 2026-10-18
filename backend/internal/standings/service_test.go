@@ -564,6 +564,46 @@ func TestRebuildFoldsNewestMatchFirst(t *testing.T) {
 	}
 }
 
+// AC-R9.5/R10.2 — inside a stage the recorded time outranks Challonge's play
+// order, so the replay follows when games were actually finished. The group
+// match with the LOWER play order is recorded later; folding by play order would
+// replay it first and leave the final's ±RP at 11 instead of 12.
+func TestRebuildFoldsByRecordedTimeInsideAStage(t *testing.T) {
+	svc, st, seasonID := newSeason(t)
+	ctx := context.Background()
+	a := seedUser(t, st, "a")
+	b := seedUser(t, st, "b")
+	seedEvent(t, st, seasonID, "ev1", time.Now())
+
+	early := time.Date(2026, 10, 17, 7, 0, 0, 0, time.UTC)
+	late := early.Add(2 * time.Hour)
+	for _, m := range []struct {
+		id       string
+		order    int64
+		score    float64
+		playedAt time.Time
+	}{
+		{"late", 2, rating.ScoreWin, late},     // A beats B, recorded last
+		{"early", 27, rating.ScoreLoss, early}, // B beats A, recorded first
+	} {
+		if _, _, err := svc.RecordResult(ctx, ApplyInput{
+			SeasonID: seasonID, EventID: "ev1", Source: "challonge",
+			ExternalID: m.id, Stage: domain.StageGroup, PlayOrder: m.order,
+			PlayedAt: m.playedAt,
+			A:        domain.MatchSide{UserID: a.ID, Name: "a"},
+			B:        domain.MatchSide{UserID: b.ID, Name: "b"}, ScoreA: m.score,
+		}); err != nil {
+			t.Fatalf("record %s: %v", m.id, err)
+		}
+	}
+	if _, err := svc.Rebuild(ctx, seasonID); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if got := deltaOf(t, st, seasonID, "late"); got != 12 {
+		t.Errorf("the last-recorded match's ±RP = %d, want 12 (recorded time folds first)", got)
+	}
+}
+
 // AC-R9.5 — a rebuild after a later event leaves the earlier event's
 // contribution alone: the season is a fold, not a running total that decays.
 func TestRebuildKeepsEarlierEventsIntact(t *testing.T) {

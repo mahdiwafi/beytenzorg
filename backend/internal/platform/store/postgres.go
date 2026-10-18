@@ -203,6 +203,11 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// stage. Empty on rows recorded before stages were stored; a re-sync
 		// fills them in.
 		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS stage TEXT NOT NULL DEFAULT '';`,
+		// R9.5/R11.2 — when the bracket recorded the result (Challonge's
+		// timestamps.updated_at). Inside a stage it orders the replay and the
+		// history by when matches were actually finished; NULL on rows recorded
+		// before it was stored, which fall back to play order.
+		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS played_at TIMESTAMPTZ;`,
 		// Idempotent sync: a match reported twice by the same source is one row.
 		// Partial, so matches with no external id are never deduplicated.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external

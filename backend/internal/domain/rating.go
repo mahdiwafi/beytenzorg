@@ -57,6 +57,20 @@ func StageRank(stage string) int {
 	return 0
 }
 
+// ComparePlayedAt orders two optional recorded times. The second result is
+// false when either time is missing or the two are equal — the caller then
+// falls back to the bracket's play order, so legacy rows still sort
+// deterministically (R10.2/R11.2).
+func ComparePlayedAt(a, b time.Time) (int, bool) {
+	if a.IsZero() || b.IsZero() || a.Equal(b) {
+		return 0, false
+	}
+	if a.Before(b) {
+		return -1, true
+	}
+	return 1, true
+}
+
 // MatchResult is one completed rated match inside a season (SPEC §6): the
 // unit the RP engine scores. One Challonge match is one rated game.
 type MatchResult struct {
@@ -79,6 +93,12 @@ type MatchResult struct {
 	// stored rows alone rather than from the order results arrived in (D57).
 	// Zero when the source has none.
 	PlayOrder int64
+	// PlayedAt is when the bracket recorded the result — Challonge's
+	// timestamps.updated_at (`played_at` in the table). Inside a stage it is
+	// what the replay folds on first, so the history, the graph and the RP
+	// arithmetic all follow the real order the matches were finished (R9.5/
+	// R11.2). Zero when the source reports no timestamp.
+	PlayedAt time.Time
 	// ARPDelta and BRPDelta are the ±RP this match moved each side, as the
 	// player sees it: DisplayRating(after) − DisplayRating(before), so a
 	// player's deltas sum to the change in their displayed RP across those

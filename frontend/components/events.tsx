@@ -199,7 +199,8 @@ function MatchStageSection(props: { title: string; subtitle: string; rows: Match
 
 function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
   const done = m.state === "complete";
-  // A draw is a played match with no winning side — neither name gets the ✓.
+  // A draw is a scoreless/tied no-show: neither name gets the ✓, and the sync
+  // leaves the match out of Rank Points (R10.4).
   const p1Win = done && !m.draw && m.winner === "player1";
   const p2Win = done && !m.draw && m.winner === "player2";
   return (
@@ -210,7 +211,7 @@ function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
           m.draw ? (
             <>
               {m.scores || "0 - 0"}
-              <em className="match-draw"> · draw</em>
+              <em className="match-draw"> · draw, not rated</em>
             </>
           ) : (
             m.scores || "win"

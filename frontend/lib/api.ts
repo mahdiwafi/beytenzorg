@@ -288,7 +288,12 @@ export type HistoryMatch = {
   // "bracket" (the top cut). Empty on a match recorded before stages were
   // stored, in which case the row simply shows no category.
   stage: string;
+  // The event's day, in ISO form.
   date: string;
+  // When the bracket recorded the result (Challonge's timestamps.updated_at),
+  // or null on a row that has none. This is the timestamp the history prints
+  // and the key the replay orders a stage by (R11.2).
+  played_at: string | null;
 };
 
 // Any player's card and history — your own and everyone else's are the same
@@ -590,7 +595,8 @@ export type RatingSyncResult = {
   completed: number; // of those, finished
   applied: number; // newly folded into RP
   already_rated: number; // finished but recorded by an earlier sync
-  draws: number; // scoreless/tied matches rated as draws (a 0–0 is not skipped)
+  draws: number; // scoreless/tied matches left unrated (a 0–0 is a no-show)
+  removed: number; // previously rated scoreless matches deleted by this run
   skipped: number; // finished but unratable: bye, no winner, or guest v guest
   players: number; // distinct accounts whose RP moved
   guests: string[]; // participants with no account — rated at the anchor (D34)
@@ -618,7 +624,8 @@ export type MatchRow = {
   player1?: MatchPlayer;
   player2?: MatchPlayer;
   winner: "" | "player1" | "player2"; // which side won ("" when not decided)
-  draw: boolean; // a completed draw (Challonge tie, or a scoreless 0–0)
+  draw: boolean; // a completed draw (Challonge tie, or a scoreless 0–0) — left unrated
+  played_at?: string; // when the bracket recorded it, absent when unknown
 };
 
 export type EventMatchesResult = {

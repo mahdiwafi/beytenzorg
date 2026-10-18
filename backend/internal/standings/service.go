@@ -145,6 +145,11 @@ type ApplyInput struct {
 	// PlayOrder is the bracket's own ordering of this match (R10.2). The
 	// rebuild folds an event's matches stage by stage, newest first (D57).
 	PlayOrder int64
+	// PlayedAt is when the bracket recorded the result (R9.5/R11.2). Inside a
+	// stage it is the first sort key, so the replay follows the real order the
+	// matches were finished; zero when the source reports no timestamp, and the
+	// fold then falls back to PlayOrder.
+	PlayedAt time.Time
 }
 
 // RecordResult records one finished rated match (R9.1/R9.2). It changes no
@@ -176,11 +181,12 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 			// bracket is still the source of truth for where the match sits in
 			// the event. A re-sync refreshes the stage and play order, which is
 			// how rows recorded before the stage was stored get healed (D57).
-			if existing.Stage != in.Stage || existing.PlayOrder != in.PlayOrder {
-				if err := s.st.UpdateMatchOrdering(ctx, existing.ID, in.Stage, in.PlayOrder); err != nil {
+			if existing.Stage != in.Stage || existing.PlayOrder != in.PlayOrder ||
+				!existing.PlayedAt.Equal(in.PlayedAt) {
+				if err := s.st.UpdateMatchOrdering(ctx, existing.ID, in.Stage, in.PlayOrder, in.PlayedAt); err != nil {
 					return domain.MatchResult{}, false, err
 				}
-				existing.Stage, existing.PlayOrder = in.Stage, in.PlayOrder
+				existing.Stage, existing.PlayOrder, existing.PlayedAt = in.Stage, in.PlayOrder, in.PlayedAt
 			}
 			return existing, false, nil
 		}
@@ -193,7 +199,8 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 		ID: id.New(), SeasonID: in.SeasonID, EventID: in.EventID,
 		Source: in.Source, ExternalID: in.ExternalID,
 		A: in.A, B: in.B, ScoreA: scoreA,
-		Stage: in.Stage, PlayOrder: in.PlayOrder, CreatedAt: s.now().UTC(),
+		Stage: in.Stage, PlayOrder: in.PlayOrder, PlayedAt: in.PlayedAt,
+		CreatedAt: s.now().UTC(),
 	}
 	if err := s.st.RecordMatch(ctx, match); err != nil {
 		if errors.Is(err, domain.ErrMatchExists) {
@@ -238,7 +245,8 @@ func (s *Service) RecordResults(ctx context.Context, ins []ApplyInput) (applied,
 			ID: id.New(), SeasonID: in.SeasonID, EventID: in.EventID,
 			Source: in.Source, ExternalID: in.ExternalID,
 			A: in.A, B: in.B, ScoreA: scoreA,
-			Stage: in.Stage, PlayOrder: in.PlayOrder, CreatedAt: s.now().UTC(),
+			Stage: in.Stage, PlayOrder: in.PlayOrder, PlayedAt: in.PlayedAt,
+			CreatedAt: s.now().UTC(),
 		})
 	}
 	applied, err = s.st.RecordMatches(ctx, matches)
@@ -380,11 +388,13 @@ func stateFor(states map[string]rating.State, userID string) rating.State {
 }
 
 // newestFirst orders one event's matches the way the replay folds them: the
-// top cut before the group stage, and inside a stage the final first (D57).
-// Stage must come first because Challonge restarts suggested_play_order at each
-// stage — a top cut final can carry play order 3 while the group stage still
-// has play orders in the twenties. Ties break on the match id so a rebuild is
-// reproducible even when a source reports no play order.
+// top cut before the group stage, and inside a stage the latest recorded match
+// first (D57). Stage must come first because Challonge restarts
+// suggested_play_order at each stage — a top cut final can carry play order 3
+// while the group stage still has play orders in the twenties. The bracket's
+// recorded time is the finest key the source gives us, so it orders matches
+// finished out of suggested order; play order remains the fallback for rows
+// with no timestamp. Ties break on the match id so a rebuild is reproducible.
 func newestFirst(ms []domain.MatchResult) []domain.MatchResult {
 	out := make([]domain.MatchResult, len(ms))
 	copy(out, ms)
@@ -392,6 +402,9 @@ func newestFirst(ms []domain.MatchResult) []domain.MatchResult {
 		si, sj := domain.StageRank(out[i].Stage), domain.StageRank(out[j].Stage)
 		if si != sj {
 			return si > sj
+		}
+		if c, ok := domain.ComparePlayedAt(out[i].PlayedAt, out[j].PlayedAt); ok {
+			return c > 0
 		}
 		if out[i].PlayOrder != out[j].PlayOrder {
 			return out[i].PlayOrder > out[j].PlayOrder

@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/bracket"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -63,12 +64,17 @@ type Stats struct {
 	// matches a previous run had already recorded (a re-run is a no-op).
 	Applied      int `json:"applied"`
 	AlreadyRated int `json:"already_rated"`
-	// Draws is how many of the bracket's rateable matches were scoreless/tied
-	// (R10.4) — counted on a re-run too, because it describes the bracket.
+	// Draws is how many of the bracket's matches were scoreless or tied (R10.4)
+	// — a no-show, not a game — and are therefore left out of RP entirely.
+	// Counted on a re-run too, because it describes the bracket.
 	Draws int `json:"draws"`
-	// Skipped counts completed matches that cannot move RP: a bye (one side
-	// empty), a match with no decided winner and no draw, or a guest-vs-guest
-	// pairing. A draw is not skipped — it is rated as a draw (R10.4).
+	// Removed is how many previously recorded matches this run deleted: a draw
+	// that an older rule had rated. The season is rebuilt afterwards, so their
+	// RP leaves the board (R10.4).
+	Removed int `json:"removed"`
+	// Skipped counts completed matches that cannot move RP for another reason:
+	// a bye (one side empty), a match with no decided winner, or a
+	// guest-vs-guest pairing.
 	Skipped int `json:"skipped"`
 	// Players is the number of distinct accounts whose RP actually moved when
 	// the season was rebuilt (R10.6). A re-run of an unchanged bracket moves
@@ -120,18 +126,24 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 
 	guests := map[string]struct{}{}
 	pending := make([]standings.ApplyInput, 0, len(view.Matches))
+	draws := make([]string, 0, 4)
 	for _, m := range view.Matches {
-		// A bye has a single side; a finished match with neither a winner nor a
-		// draw is unusable.
+		// A bye has a single side; a finished match with no winner is unusable.
 		if m.Player1 == nil || m.Player2 == nil {
 			stats.Skipped++
 			continue
 		}
-		// 0–0 is a draw even when Challonge keeps a winner_id for the bracket's
-		// sake: no game was scored, so both sides take ScoreDraw (R10.4). A
-		// genuine tie flag counts the same way.
-		draw := m.Draw || bracket.IsDraw(m.Scores, false)
-		if !draw && m.Winner != bracket.WinnerPlayer1 && m.Winner != bracket.WinnerPlayer2 {
+		// A scoreless 0–0 or a tied match is a no-show, not a game: someone left
+		// early or never came. It is left out of RP entirely (R10.4), even though
+		// Challonge keeps a winner_id on a 0–0 so the bracket can advance. A
+		// played match against a guest or an early leaver still counts — only the
+		// scoreless result is ignored.
+		if m.Draw || bracket.IsDraw(m.Scores, false) {
+			stats.Draws++
+			draws = append(draws, m.ID)
+			continue
+		}
+		if m.Winner != bracket.WinnerPlayer1 && m.Winner != bracket.WinnerPlayer2 {
 			stats.Skipped++
 			continue
 		}
@@ -141,20 +153,27 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 			stats.Skipped++ // two guests: nobody's RP could move
 			continue
 		}
-		scoreA := rating.ScoreDraw
-		if !draw {
-			scoreA = rating.ScoreLoss
-			if m.Winner == bracket.WinnerPlayer1 {
-				scoreA = rating.ScoreWin
-			}
-		} else {
-			stats.Draws++
+		scoreA := rating.ScoreLoss
+		if m.Winner == bracket.WinnerPlayer1 {
+			scoreA = rating.ScoreWin
+		}
+		var playedAt time.Time
+		if m.PlayedAt != nil {
+			playedAt = *m.PlayedAt
 		}
 		pending = append(pending, standings.ApplyInput{
 			SeasonID: ev.SeasonID, EventID: ev.ID,
 			Source: sourceChallonge, ExternalID: m.ID,
 			A: a, B: b, ScoreA: scoreA, Stage: m.Stage, PlayOrder: m.PlayOrder,
+			PlayedAt: playedAt,
 		})
+	}
+	// A draw an older rule recorded as a result must leave the replay too, not
+	// just be skipped on this pass — otherwise its RP would survive every later
+	// sync (R10.4). One statement for the whole bracket.
+	stats.Removed, err = s.st.DeleteMatches(ctx, sourceChallonge, draws)
+	if err != nil {
+		return stats, fmt.Errorf("removing scoreless matches: %w", err)
 	}
 	// One store roundtrip for the whole bracket (R10.4) — a 119-match event
 	// otherwise spends one per match and can outlive the request.

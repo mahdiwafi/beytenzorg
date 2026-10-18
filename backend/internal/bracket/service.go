@@ -62,9 +62,12 @@ type Match struct {
 	// reproducible from the stored results (R10.2). Zero when the API does not
 	// report one.
 	PlayOrder int64
+	// PlayedAt is when Challonge last recorded the result
+	// (timestamps.updated_at). It orders the replay and the history by when a
+	// match was actually finished, inside its stage (R9.5/R11.2).
+	PlayedAt *time.Time
 	// Tie is Challonge's own draw flag. A round-robin game may be scored as a
-	// draw (no winner), which the RP replay records as ScoreDraw rather than
-	// skipping (R10.4).
+	// draw (no winner), which the sync leaves unrated (R10.4).
 	Tie       bool
 	Player1ID *int64
 	Player2ID *int64
@@ -301,7 +304,11 @@ type MatchRow struct {
 	ID string `json:"id"`
 	// PlayOrder is the bracket's own ordering, carried so the RP sync can store
 	// it and the replay can fold newest-first (R10.2/D57).
-	PlayOrder  int64        `json:"play_order"`
+	PlayOrder int64 `json:"play_order"`
+	// PlayedAt is when the bracket recorded the result (Challonge's
+	// timestamps.updated_at), carried so the RP sync can store it and both the
+	// replay and the history can order inside a stage by real time (R9.5/R11.2).
+	PlayedAt   *time.Time   `json:"played_at,omitempty"`
 	Stage      string       `json:"stage"`
 	Round      int          `json:"round"`
 	Identifier string       `json:"identifier"`
@@ -311,8 +318,8 @@ type MatchRow struct {
 	Player2    *MatchPlayer `json:"player2,omitempty"`
 	Winner     string       `json:"winner"`
 	// Draw marks a completed match nobody won on points — Challonge's `tie`
-	// flag, or a scoreless 0–0 result. It is what the sync records as a draw
-	// (R10.4), and the match list must not draw a winner's check on it.
+	// flag, or a scoreless 0–0 result. The sync leaves it out of RP (R10.4) and
+	// the match list must not draw a winner's check on it.
 	Draw bool `json:"draw"`
 }
 
@@ -392,7 +399,8 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 			stage = domain.StageGroup
 		}
 		row := MatchRow{
-			ID: m.ID, PlayOrder: m.PlayOrder, Stage: stage, Round: m.Round,
+			ID: m.ID, PlayOrder: m.PlayOrder, PlayedAt: m.PlayedAt,
+			Stage: stage, Round: m.Round,
 			Identifier: m.Identifier, State: m.State, Scores: m.Scores,
 		}
 		row.Player1 = playerOf(byID, m.Player1ID)
@@ -426,12 +434,13 @@ func playerOf(byID map[int64]Participant, id *int64) *MatchPlayer {
 	return &MatchPlayer{ID: fmt.Sprintf("%d", p.ID), Name: p.Name}
 }
 
-// IsDraw reports whether a finished match counts as a draw (R10.4): either
-// Challonge's own tie flag or a scoreless 0–0 result. The scoreless rule matters
-// because Challonge still carries a winner_id on a 0–0 match so the bracket can
-// advance, but no game was actually scored — the RP replay scores it as
-// ScoreDraw for both sides instead of inventing a win. Spaces and either dash
-// are tolerated because the score arrives as a display string ("0 - 0").
+// IsDraw reports whether a finished match is a draw (R10.4): either Challonge's
+// own tie flag or a scoreless 0–0 result. The scoreless rule matters because
+// Challonge still carries a winner_id on a 0–0 match so the bracket can
+// advance, but no game was actually scored — in practice a no-show, so the RP
+// sync leaves the match unrated rather than inventing a result for two players
+// who never played. Spaces and either dash are tolerated because the score
+// arrives as a display string ("0 - 0").
 func IsDraw(scores string, tie bool) bool {
 	if tie {
 		return true

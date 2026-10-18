@@ -288,7 +288,7 @@ function Trend({ card, matches }: { card: Card; matches: HistoryMatch[] }) {
           <div className="kicker">Rank Points trend</div>
           <div className="muted" style={{ fontSize: 12.5 }}>
             {card.season.name} · {signed(chart.change)} over {chart.played} rated{" "}
-            {chart.played === 1 ? "match" : "matches"}
+            {chart.played === 1 ? "match" : "matches"} · graded newest first
           </div>
         </div>
       </div>
@@ -333,7 +333,9 @@ function History({
     return matches.filter((m) => {
       if (filter !== "all" && m.result !== filter) return false;
       if (!term) return true;
-      return `${m.opponent} ${m.event_name} ${date(m.date)}`.toLowerCase().includes(term);
+      return `${m.opponent} ${m.event_name} ${date(m.date)} ${m.played_at ? dateTime(m.played_at) : ""}`
+        .toLowerCase()
+        .includes(term);
     });
   }, [matches, q, filter]);
 
@@ -415,7 +417,10 @@ function History({
                       {m.stage === "bracket" ? "Top cut" : "Group stage"}
                     </span>
                   ) : null}
-                  <span>{m.event_name || "Unnamed event"}</span> · <span>{date(m.date)}</span>
+                  <span>{m.event_name || "Unnamed event"}</span> ·{" "}
+                  <span title={m.played_at ? "When the bracket recorded this match" : undefined}>
+                    {m.played_at ? `recorded ${dateTime(m.played_at)}` : date(m.date)}
+                  </span>
                 </span>
               </span>
               <span className="match__delta">
@@ -443,13 +448,32 @@ export function date(iso: string): string {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
+// dateTime prints the bracket's recorded timestamp: the day and the clock time,
+// so a history row answers "when was this result recorded?", not only which day
+// the event ran (R11.2).
+export function dateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 // sparkline draws the season's ±RP added up: an opening zero and a point per
 // match that stored one, so the last point is the total the line describes. The
 // anchor is arbitrary — the curve is normalised to its own range, so starting at
 // the base rating would draw the same picture — which keeps the client from
 // hard-coding a number only the engine owns. Null until there is a line to draw.
 function sparkline(matches: HistoryMatch[]) {
-  const played = matches.filter((m) => m.rp_delta !== null).reverse();
+  // The history arrives newest first, in the order the season was graded. The
+  // line walks that list as it is, so the graph and the rows below it always
+  // describe the same sequence — the last match played is the leftmost point
+  // (R11.2).
+  const played = matches.filter((m) => m.rp_delta !== null);
   if (played.length < 2) return null;
 
   const series = [0];

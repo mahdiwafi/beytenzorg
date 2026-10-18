@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
@@ -49,9 +50,20 @@ func (s *Server) handlePlayerMatches(w http.ResponseWriter, r *http.Request) {
 			"event_name":       e.EventName,
 			"stage":            e.Stage,
 			"date":             e.Date,
+			"played_at":        playedAtView(e.PlayedAt),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"matches": out})
+}
+
+// playedAtView renders the bracket's recorded time, or null on a row that has
+// none (recorded before timestamps were stored). The client then falls back to
+// the event date it already shows (R11.2).
+func playedAtView(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }
 
 // handleUploadAvatar sets the signed-in player's avatar (R11.3). It takes the

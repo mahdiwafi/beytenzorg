@@ -3,6 +3,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
@@ -89,11 +90,17 @@ type Store interface {
 	// many rows were new. A cross-continent sync of a big bracket would
 	// otherwise spend one roundtrip per match and outlive the request timeout.
 	RecordMatches(ctx context.Context, matches []domain.MatchResult) (applied int, err error)
+	// DeleteMatches removes recorded rows by (source, external id) — one
+	// statement — and returns how many existed. The sync uses it when the
+	// bracket now says a match was invalid (a scoreless no-show that an older
+	// rule had rated), so the result disappears from the replay (R10.4).
+	DeleteMatches(ctx context.Context, source string, externalIDs []string) (int, error)
 	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
 	// UpdateMatchOrdering refreshes where an existing match sits in its event —
-	// its stage and the bracket's own play order (R10.2/D57). A re-sync uses it
-	// to heal rows recorded before the stage was stored; the result is untouched.
-	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64) error // ErrNotFound when absent
+	// its stage, the bracket's own play order, and when the bracket recorded the
+	// result (R10.2/D57/R11.2). A re-sync uses it to heal rows recorded before
+	// any of those were stored; the result is untouched.
+	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time) error // ErrNotFound when absent
 	// ReplaceSeasonRatings is the rebuild's write (R9.5): the season's rating
 	// rows become exactly `ratings`, so a player whose last match was removed
 	// leaves the board rather than lingering. Derived state only — nothing else

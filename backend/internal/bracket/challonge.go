@@ -213,7 +213,13 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 					PlayOrder int64  `json:"suggested_play_order"`
 					WinnerID  *int64 `json:"winner_id"`
 					// Challonge's own draw flag (R10.4).
-					Tie    bool `json:"tie"`
+					Tie bool `json:"tie"`
+					// When the bracket recorded the result (R9.5/R11.2). Challonge
+					// writes updated_at on every change, so for a finished match it
+					// is the closest thing to "when this game was played".
+					Timestamps struct {
+						UpdatedAt string `json:"updated_at"`
+					} `json:"timestamps"`
 					Points []struct {
 						ParticipantID int64 `json:"participant_id"`
 					} `json:"points_by_participant"`
@@ -242,7 +248,7 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 				ID: d.ID, Round: d.Attributes.Round, Identifier: d.Attributes.Identifier,
 				State: d.Attributes.State, Scores: d.Attributes.Scores,
 				PlayOrder: d.Attributes.PlayOrder, WinnerID: d.Attributes.WinnerID,
-				Tie: d.Attributes.Tie,
+				Tie: d.Attributes.Tie, PlayedAt: parseBracketTime(d.Attributes.Timestamps.UpdatedAt),
 			}
 			if d.Relationships.Player1.Data != nil {
 				if v := parseMatchPlayer(d.Relationships.Player1.Data.ID); v != nil {
@@ -279,6 +285,22 @@ func parseMatchPlayer(id string) *int64 {
 		return nil
 	}
 	return &n
+}
+
+// parseBracketTime reads a Challonge RFC 3339 timestamp (it carries fractional
+// seconds, e.g. "2026-10-17T07:20:47.775Z"). An absent or unreadable value is
+// nil — the row then falls back to play order, which is how rows recorded
+// before timestamps existed still sort deterministically (R11.2).
+func parseBracketTime(s string) *time.Time {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return nil
+	}
+	t = t.UTC()
+	return &t
 }
 
 // do performs one JSON:API round trip. Every non-2xx becomes a wrapped
