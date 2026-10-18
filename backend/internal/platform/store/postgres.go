@@ -208,6 +208,10 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		// history by when matches were actually finished; NULL on rows recorded
 		// before it was stored, which fall back to play order.
 		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS played_at TIMESTAMPTZ;`,
+		// R8.7/D70 — the winner's round-point margin (4–3 = 1, 4–0 = 4),
+		// parsed from Challonge's score string. 0 means unknown or scoreless;
+		// the replay then keeps the full K. A re-sync backfills it.
+		`ALTER TABLE matches ADD COLUMN IF NOT EXISTS point_diff BIGINT NOT NULL DEFAULT 0;`,
 		// Idempotent sync: a match reported twice by the same source is one row.
 		// Partial, so matches with no external id are never deduplicated.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external

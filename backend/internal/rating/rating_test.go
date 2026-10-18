@@ -162,3 +162,46 @@ func TestDisplayRating(t *testing.T) {
 		t.Errorf("DisplayRating(1212.4) = %d, want 1212", got)
 	}
 }
+
+// R8.7/D70 — the margin coefficient is a property of the game, capped at four
+// rounds, and a missing score keeps the full swing.
+func TestMarginCoefficient(t *testing.T) {
+	cases := []struct {
+		diff int
+		want float64
+	}{
+		{0, 1},     // unknown / scoreless: full K
+		{1, 0.625}, // 4–3
+		{2, 0.75},  // 4–2
+		{3, 0.875}, // 4–1
+		{4, 1},     // 4–0
+		{6, 1},     // 6–0 is capped with 4–0
+		{-2, 1},    // defensive: an impossible negative margin is unknown
+	}
+	for _, c := range cases {
+		if got := MarginCoefficient(c.diff); got != c.want {
+			t.Errorf("MarginCoefficient(%d) = %v, want %v", c.diff, got, c.want)
+		}
+	}
+}
+
+// R8.7/D70 — both sides share one coefficient, so a decisive game stays
+// zero-sum; a 4–3 between equals is worth a little over half a 4–0.
+func TestMarginWeightedPairStaysZeroSum(t *testing.T) {
+	a, b := NewState("a"), NewState("b")
+	na, nb := ApplyPairWeighted(a, b, ScoreWin, MarginCoefficient(1))
+	approx(t, "4–3 winner", na.Rating, 1207.5, 1e-9)
+	approx(t, "4–3 loser", nb.Rating, 1192.5, 1e-9)
+	approx(t, "zero sum", na.Rating+nb.Rating, BaseRating*2, 1e-9)
+
+	na, nb = ApplyPairWeighted(a, b, ScoreWin, MarginCoefficient(4))
+	approx(t, "4–0 winner", na.Rating, 1212, 1e-9)
+	approx(t, "4–0 loser", nb.Rating, 1188, 1e-9)
+
+	// An unknown margin must reproduce the unweighted engine exactly.
+	plainA, plainB := ApplyPair(a, b, ScoreWin)
+	weightedA, weightedB := ApplyPairWeighted(a, b, ScoreWin, MarginCoefficient(0))
+	if plainA.Rating != weightedA.Rating || plainB.Rating != weightedB.Rating {
+		t.Errorf("unknown margin = %v/%v, want %v/%v", weightedA.Rating, weightedB.Rating, plainA.Rating, plainB.Rating)
+	}
+}

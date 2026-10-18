@@ -100,6 +100,7 @@ func (m *MemoryStore) RecordMatches(_ context.Context, matches []domain.MatchRes
 				existing.Stage, existing.PlayOrder = match.Stage, match.PlayOrder
 				existing.ScoreA = match.ScoreA
 				existing.PlayedAt = match.PlayedAt
+				existing.PointDiff = match.PointDiff
 				m.matchesByID[id] = existing
 				continue
 			}
@@ -175,14 +176,14 @@ func (m *MemoryStore) SetMatchRPDeltas(_ context.Context, deltas []domain.MatchD
 
 // UpdateMatchOrdering refreshes an existing match's stage, play order and
 // recorded time (R10.2/D57/R11.2). The result itself is never touched.
-func (m *MemoryStore) UpdateMatchOrdering(_ context.Context, matchID, stage string, playOrder int64, playedAt time.Time) error {
+func (m *MemoryStore) UpdateMatchOrdering(_ context.Context, matchID, stage string, playOrder int64, playedAt time.Time, pointDiff int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	match, ok := m.matchesByID[matchID]
 	if !ok {
 		return domain.ErrNotFound
 	}
-	match.Stage, match.PlayOrder, match.PlayedAt = stage, playOrder, playedAt
+	match.Stage, match.PlayOrder, match.PlayedAt, match.PointDiff = stage, playOrder, playedAt, pointDiff
 	m.matchesByID[matchID] = match
 	return nil
 }

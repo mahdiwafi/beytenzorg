@@ -177,7 +177,8 @@ func TestSyncLeavesScorelessMatchUnrated(t *testing.T) {
 
 // R10.4 — a played match against an early leaver still counts. Only the
 // scoreless result is ignored; a 4–2 result against a guest is a real game and
-// moves the linked player.
+// moves the linked player — though under R8.7 its two-round margin scales the
+// swing to 0.75 × +12 = +9.
 func TestSyncCountsPlayedMatchAgainstEarlyLeaver(t *testing.T) {
 	svc, st, ev, src := newSync(t)
 	ava := link(t, st, ev, "ava", "11")
@@ -195,8 +196,41 @@ func TestSyncCountsPlayedMatchAgainstEarlyLeaver(t *testing.T) {
 	if stats.Applied != 1 || stats.Draws != 0 || stats.Skipped != 0 {
 		t.Fatalf("stats = %+v, want the played match rated", stats)
 	}
-	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1212 || got.Wins != 1 {
-		t.Fatalf("ava = %+v, want 1212 W1", got)
+	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1209 || got.Wins != 1 {
+		t.Fatalf("ava = %+v, want 1209 W1 (a 4–2 is worth 0.75 of full K)", got)
+	}
+}
+
+// R8.7/D70 — the bracket's score string is stored as the game's point margin,
+// and the rebuild uses it: a 4–3 win between equals moves less than a 4–0.
+func TestSyncStoresPointMargin(t *testing.T) {
+	svc, st, ev, src := newSync(t)
+	ava := link(t, st, ev, "ava", "11")
+	link(t, st, ev, "bo", "22")
+	row := complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo"))
+	row.Scores = "4 - 3"
+	src.view = bracket.EventMatchesView{
+		BracketURL: "https://challonge.com/abc",
+		Matches:    []bracket.MatchRow{row},
+	}
+
+	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if stats.Applied != 1 {
+		t.Fatalf("stats = %+v, want the match rated", stats)
+	}
+	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if len(matches) != 1 || matches[0].PointDiff != 1 {
+		t.Fatalf("matches = %+v, want point diff 1 from a 4–3", matches)
+	}
+	// Equal players, coefficient 0.625: 1200 + 0.625×12 = 1207.5, shown as 1208.
+	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1207.5 || got.Games != 1 {
+		t.Fatalf("ava = %+v, want 1207.5 after one 4–3 win", got)
 	}
 }
 

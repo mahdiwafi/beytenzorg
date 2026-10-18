@@ -540,3 +540,30 @@ func TestAC_R6_6_ListEventMatchesChallongeDown(t *testing.T) {
 		t.Fatalf("error = %v, want domain.ErrChallonge", err)
 	}
 }
+
+// R8.7/D70 — the bracket's score string is where the rating margin comes from.
+func TestPointDiff(t *testing.T) {
+	cases := []struct {
+		scores string
+		want   int
+		ok     bool
+	}{
+		{"4 - 3", 1, true},
+		{"4 - 0", 4, true},
+		{"5 - 1", 4, true},
+		{"6 - 2", 4, true},
+		{"6 - 3", 3, true},
+		{"0 - 0", 0, true},
+		{"3 – 4", 1, true}, // either dash and either side order
+		{"3-4", 1, true},
+		{"", 0, false},
+		{"win", 0, false},
+		{"4", 0, false},
+	}
+	for _, c := range cases {
+		got, ok := PointDiff(c.scores)
+		if got != c.want || ok != c.ok {
+			t.Errorf("PointDiff(%q) = (%d, %v), want (%d, %v)", c.scores, got, ok, c.want, c.ok)
+		}
+	}
+}

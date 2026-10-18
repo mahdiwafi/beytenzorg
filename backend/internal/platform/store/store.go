@@ -96,11 +96,11 @@ type Store interface {
 	// rule had rated), so the result disappears from the replay (R10.4).
 	DeleteMatches(ctx context.Context, source string, externalIDs []string) (int, error)
 	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
-	// UpdateMatchOrdering refreshes where an existing match sits in its event —
-	// its stage, the bracket's own play order, and when the bracket recorded the
-	// result (R10.2/D57/R11.2). A re-sync uses it to heal rows recorded before
-	// any of those were stored; the result is untouched.
-	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time) error // ErrNotFound when absent
+	// UpdateMatchOrdering refreshes the bracket-owned facts about an existing
+	// match — its stage and play order, when it was recorded, and its point
+	// margin (R10.2/D57/R11.2/R8.7). A re-sync uses it to heal rows recorded
+	// before any of those were stored; the outcome is untouched.
+	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time, pointDiff int) error // ErrNotFound when absent
 	// ReplaceSeasonRatings is the rebuild's write (R9.5): the season's rating
 	// rows become exactly `ratings`, so a player whose last match was removed
 	// leaves the board rather than lingering. Derived state only — nothing else

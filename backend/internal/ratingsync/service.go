@@ -161,11 +161,15 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 		if m.PlayedAt != nil {
 			playedAt = *m.PlayedAt
 		}
+		// How decisively the game ended (R8.7/D70). An unparseable score leaves
+		// this at zero, which the replay treats as "full K" — the same swing a
+		// match had before margins were stored.
+		pointDiff, _ := bracket.PointDiff(m.Scores)
 		pending = append(pending, standings.ApplyInput{
 			SeasonID: ev.SeasonID, EventID: ev.ID,
 			Source: sourceChallonge, ExternalID: m.ID,
 			A: a, B: b, ScoreA: scoreA, Stage: m.Stage, PlayOrder: m.PlayOrder,
-			PlayedAt: playedAt,
+			PlayedAt: playedAt, PointDiff: pointDiff,
 		})
 	}
 	// A draw an older rule recorded as a result must leave the replay too, not

@@ -35,6 +35,17 @@ const (
 	// bracket actually produced rather than against a flat base rating, and the
 	// engine no longer needs to know how many games anyone has played.
 	K = 24.0
+	// MarginWeight is how much of a game's swing is decided by its point
+	// margin (R8.7/D70): 0 means a win is a win regardless of score; 1 would
+	// make a 4–3 win worth a quarter of a 4–0. At 0.5 a close win still moves
+	// more than half a blowout — enough to reward decisiveness without letting
+	// a merely-winning record fall below a more dominant one.
+	MarginWeight = 0.5
+	// MarginCap is the largest point difference the coefficient distinguishes:
+	// 4–0, 5–1, 6–2 and 6–0 are all "decisive" because Beyblade X games are
+	// first to 4, and beyond a four-point gap the extra rounds say nothing
+	// about the match. A 4–3 is the closest a completed game can be.
+	MarginCap = 4
 )
 
 // A player's score in one game. One Challonge match = one rated game.
@@ -68,9 +79,22 @@ func Expected(rating, oppRating float64) float64 {
 // Apply returns the player's state after one rated game against oppRating.
 // `score` is ScoreWin, ScoreDraw or ScoreLoss. The game is scored at the
 // constant K (R8.2) no matter how many games came before it, and ratings can
-// fall to the floor but never below it.
+// fall to the floor but never below it. A caller that knows the game's point
+// margin uses ApplyWeighted instead (R8.7).
 func Apply(s State, oppRating, score float64) State {
-	s.Rating = clamp(s.Rating + K*(score-Expected(s.Rating, oppRating)))
+	return ApplyWeighted(s, oppRating, score, 1)
+}
+
+// ApplyWeighted is Apply with the game's margin coefficient (R8.7/D70): the
+// same c is applied to both sides, so a match remains zero-sum. c is clamped
+// to 0–1; a match with no known score passes 1 and behaves exactly as before.
+func ApplyWeighted(s State, oppRating, score, c float64) State {
+	if c < 0 {
+		c = 0
+	} else if c > 1 {
+		c = 1
+	}
+	s.Rating = clamp(s.Rating + c*K*(score-Expected(s.Rating, oppRating)))
 	s.Games++
 	switch {
 	case score > ScoreDraw:
@@ -87,7 +111,34 @@ func Apply(s State, oppRating, score float64) State {
 // scored against the other's PRE-match rating, so neither delta depends on
 // which player is passed first.
 func ApplyPair(a, b State, scoreA float64) (State, State) {
-	return Apply(a, b.Rating, scoreA), Apply(b, a.Rating, 1-scoreA)
+	return ApplyPairWeighted(a, b, scoreA, 1)
+}
+
+// ApplyPairWeighted is ApplyPair with one margin coefficient for both sides
+// (R8.7/D70) — the coefficient is a property of the game, not of a side, so
+// the pair stays zero-sum.
+func ApplyPairWeighted(a, b State, scoreA, c float64) (State, State) {
+	return ApplyWeighted(a, b.Rating, scoreA, c), ApplyWeighted(b, a.Rating, 1-scoreA, c)
+}
+
+// MarginCoefficient turns a game's point difference into the factor that
+// scales K (R8.7/D70). The difference is capped at MarginCap, where 4–0, 5–1
+// and 6–2 are equally decisive. A non-positive difference means the score is
+// unknown (or the match is a draw, which is never rated) and returns 1, so
+// legacy rows keep the full swing.
+//
+// With MarginWeight = 0.5 the factors are:
+//
+//	diff 1 (4–3): 0.625   diff 2 (4–2): 0.75
+//	diff 3 (4–1): 0.875   diff 4+ (4–0, 5–1, 6–2, 6–0): 1
+func MarginCoefficient(pointDiff int) float64 {
+	if pointDiff > MarginCap {
+		pointDiff = MarginCap
+	}
+	if pointDiff < 1 {
+		return 1
+	}
+	return 1 - MarginWeight*(1-float64(pointDiff)/float64(MarginCap))
 }
 
 // Calibrated reports whether a player with `games` rated games this season is

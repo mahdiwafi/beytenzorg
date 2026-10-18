@@ -604,6 +604,83 @@ func TestRebuildFoldsByRecordedTimeInsideAStage(t *testing.T) {
 	}
 }
 
+// AC-R8.7/D70 — the point margin scales the swing. A 4–3 between equals moves
+// both sides by 7.5 (displayed +8 / −7 because each number rounds on its own);
+// a 4–0 moves the full 12. The coefficient is shared, so every game stays
+// zero-sum, and a row with no score keeps the unweighted behaviour.
+func TestRebuildScalesByPointMargin(t *testing.T) {
+	svc, st, seasonID := newSeason(t)
+	ctx := context.Background()
+	closeA := seedUser(t, st, "close_a")
+	closeB := seedUser(t, st, "close_b")
+	blowA := seedUser(t, st, "blow_a")
+	blowB := seedUser(t, st, "blow_b")
+	seedEvent(t, st, seasonID, "ev1", time.Now())
+
+	for _, m := range []struct {
+		id        string
+		a, b      domain.User
+		pointDiff int
+	}{
+		{"close", closeA, closeB, 1}, // 4–3
+		{"blowout", blowA, blowB, 4}, // 4–0
+	} {
+		if _, _, err := svc.RecordResult(ctx, ApplyInput{
+			SeasonID: seasonID, EventID: "ev1", Source: "challonge",
+			ExternalID: m.id, Stage: domain.StageGroup, PlayOrder: 1,
+			PointDiff: m.pointDiff,
+			A:         domain.MatchSide{UserID: m.a.ID, Name: m.a.Username},
+			B:         domain.MatchSide{UserID: m.b.ID, Name: m.b.Username},
+			ScoreA:    rating.ScoreWin,
+		}); err != nil {
+			t.Fatalf("record %s: %v", m.id, err)
+		}
+	}
+	if _, err := svc.Rebuild(ctx, seasonID); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+
+	for _, m := range []struct {
+		id        string
+		a, b      domain.User
+		wantA     int
+		wantB     int
+		wantDelta int
+	}{
+		{"close", closeA, closeB, 1208, 1193, 8},
+		{"blowout", blowA, blowB, 1212, 1188, 12},
+	} {
+		ra, err := st.GetPlayerRating(ctx, seasonID, m.a.ID)
+		if err != nil {
+			t.Fatalf("%s: %v", m.id, err)
+		}
+		rb, err := st.GetPlayerRating(ctx, seasonID, m.b.ID)
+		if err != nil {
+			t.Fatalf("%s: %v", m.id, err)
+		}
+		if rating.DisplayRating(ra.Rating) != m.wantA || rating.DisplayRating(rb.Rating) != m.wantB {
+			t.Errorf("%s ratings = %d / %d, want %d / %d",
+				m.id, rating.DisplayRating(ra.Rating), rating.DisplayRating(rb.Rating), m.wantA, m.wantB)
+		}
+		if got := deltaOf(t, st, seasonID, m.id); got != m.wantDelta {
+			t.Errorf("%s ±RP = %d, want %d", m.id, got, m.wantDelta)
+		}
+	}
+	// The stored margin survives the round trip (the re-sync reads it back).
+	ms, err := st.ListMatchesBySeason(ctx, seasonID)
+	if err != nil {
+		t.Fatalf("matches: %v", err)
+	}
+	for _, m := range ms {
+		if m.ExternalID == "close" && m.PointDiff != 1 {
+			t.Errorf("close point diff = %d, want 1", m.PointDiff)
+		}
+		if m.ExternalID == "blowout" && m.PointDiff != 4 {
+			t.Errorf("blowout point diff = %d, want 4", m.PointDiff)
+		}
+	}
+}
+
 // AC-R9.5 — a rebuild after a later event leaves the earlier event's
 // contribution alone: the season is a fold, not a running total that decays.
 func TestRebuildKeepsEarlierEventsIntact(t *testing.T) {
