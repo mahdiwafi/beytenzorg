@@ -618,20 +618,20 @@ func TestRebuildScalesByPointMargin(t *testing.T) {
 	seedEvent(t, st, seasonID, "ev1", time.Now())
 
 	for _, m := range []struct {
-		id        string
-		a, b      domain.User
-		pointDiff int
+		id               string
+		a, b             domain.User
+		aPoints, bPoints int
 	}{
-		{"close", closeA, closeB, 1}, // 4–3
-		{"blowout", blowA, blowB, 4}, // 4–0
+		{"close", closeA, closeB, 4, 3}, // 4–3
+		{"blowout", blowA, blowB, 4, 0}, // 4–0
 	} {
 		if _, _, err := svc.RecordResult(ctx, ApplyInput{
 			SeasonID: seasonID, EventID: "ev1", Source: "challonge",
 			ExternalID: m.id, Stage: domain.StageGroup, PlayOrder: 1,
-			PointDiff: m.pointDiff,
-			A:         domain.MatchSide{UserID: m.a.ID, Name: m.a.Username},
-			B:         domain.MatchSide{UserID: m.b.ID, Name: m.b.Username},
-			ScoreA:    rating.ScoreWin,
+			APoints: m.aPoints, BPoints: m.bPoints,
+			A:      domain.MatchSide{UserID: m.a.ID, Name: m.a.Username},
+			B:      domain.MatchSide{UserID: m.b.ID, Name: m.b.Username},
+			ScoreA: rating.ScoreWin,
 		}); err != nil {
 			t.Fatalf("record %s: %v", m.id, err)
 		}
@@ -672,11 +672,11 @@ func TestRebuildScalesByPointMargin(t *testing.T) {
 		t.Fatalf("matches: %v", err)
 	}
 	for _, m := range ms {
-		if m.ExternalID == "close" && m.PointDiff != 1 {
-			t.Errorf("close point diff = %d, want 1", m.PointDiff)
+		if m.ExternalID == "close" && (m.APoints != 4 || m.BPoints != 3) {
+			t.Errorf("close score = %d–%d, want 4–3", m.APoints, m.BPoints)
 		}
-		if m.ExternalID == "blowout" && m.PointDiff != 4 {
-			t.Errorf("blowout point diff = %d, want 4", m.PointDiff)
+		if m.ExternalID == "blowout" && (m.APoints != 4 || m.BPoints != 0) {
+			t.Errorf("blowout score = %d–%d, want 4–0", m.APoints, m.BPoints)
 		}
 	}
 }

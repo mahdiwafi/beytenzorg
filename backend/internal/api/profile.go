@@ -51,6 +51,8 @@ func (s *Server) handlePlayerMatches(w http.ResponseWriter, r *http.Request) {
 			"stage":            e.Stage,
 			"date":             e.Date,
 			"played_at":        playedAtView(e.PlayedAt),
+			"points_for":       e.PointsFor,
+			"points_against":   e.PointsAgainst,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"matches": out})

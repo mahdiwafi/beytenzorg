@@ -97,10 +97,10 @@ type Store interface {
 	DeleteMatches(ctx context.Context, source string, externalIDs []string) (int, error)
 	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
 	// UpdateMatchOrdering refreshes the bracket-owned facts about an existing
-	// match — its stage and play order, when it was recorded, and its point
-	// margin (R10.2/D57/R11.2/R8.7). A re-sync uses it to heal rows recorded
-	// before any of those were stored; the outcome is untouched.
-	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time, pointDiff int) error // ErrNotFound when absent
+	// match — its stage and play order, when it was recorded, and the round
+	// totals on either side (R10.2/D57/R11.2/R8.7). A re-sync uses it to heal
+	// rows recorded before any of those were stored; the outcome is untouched.
+	UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time, aPoints, bPoints int) error // ErrNotFound when absent
 	// ReplaceSeasonRatings is the rebuild's write (R9.5): the season's rating
 	// rows become exactly `ratings`, so a player whose last match was removed
 	// leaves the board rather than lingering. Derived state only — nothing else

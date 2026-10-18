@@ -294,6 +294,11 @@ export type HistoryMatch = {
   // or null on a row that has none. This is the timestamp the history prints
   // and the key the replay orders a stage by (R11.2).
   played_at: string | null;
+  // The round totals from this player's side (R11.2): a 4–3 win is 4 and 3,
+  // the same match on the opponent's page is 3 and 4. Both 0 when the match
+  // carries no stored score, and the row then shows no score.
+  points_for: number;
+  points_against: number;
 };
 
 // Any player's card and history — your own and everyone else's are the same

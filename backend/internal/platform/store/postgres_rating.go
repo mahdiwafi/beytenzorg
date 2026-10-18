@@ -56,11 +56,11 @@ func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult) e
 	_, err := p.pool.Exec(ctx, `
 INSERT INTO matches (id, season_id, event_id, source, external_id,
                      a_user_id, a_name, b_user_id, b_name, a_score, stage,
-                     play_order, played_at, point_diff, created_at)
+                     play_order, played_at, a_points, b_points, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
 		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
-		m.PlayOrder, nullTime(m.PlayedAt), m.PointDiff, m.CreatedAt)
+		m.PlayOrder, nullTime(m.PlayedAt), m.APoints, m.BPoints, m.CreatedAt)
 	if isUniqueViolation(err) {
 		return domain.ErrMatchExists
 	}
@@ -88,16 +88,16 @@ func (p *PostgresStore) RecordMatches(ctx context.Context, matches []domain.Matc
 		batch.Queue(`
 INSERT INTO matches (id, season_id, event_id, source, external_id,
                      a_user_id, a_name, b_user_id, b_name, a_score, stage,
-                     play_order, played_at, point_diff, created_at)
+                     play_order, played_at, a_points, b_points, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (source, external_id) WHERE external_id <> ''
 DO UPDATE SET stage = EXCLUDED.stage, play_order = EXCLUDED.play_order,
               a_score = EXCLUDED.a_score, played_at = EXCLUDED.played_at,
-              point_diff = EXCLUDED.point_diff
+              a_points = EXCLUDED.a_points, b_points = EXCLUDED.b_points
 RETURNING (xmax = 0)`,
 			m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
 			m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
-			m.PlayOrder, nullTime(m.PlayedAt), m.PointDiff, m.CreatedAt)
+			m.PlayOrder, nullTime(m.PlayedAt), m.APoints, m.BPoints, m.CreatedAt)
 	}
 	br := p.pool.SendBatch(ctx, batch)
 	applied := 0
@@ -206,18 +206,18 @@ func (p *PostgresStore) GetMatchByExternalID(ctx context.Context, source, extern
 	row := p.pool.QueryRow(ctx, `
 SELECT id, season_id, event_id, source, external_id,
        a_user_id, a_name, b_user_id, b_name, a_score, stage, play_order,
-       played_at, point_diff, a_rp_delta, b_rp_delta, created_at
+       played_at, a_points, b_points, a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE source = $1 AND external_id = $2`, source, externalID)
 	return scanMatch(row)
 }
 
-// UpdateMatchOrdering refreshes an existing match's stage, play order and
-// recorded time (R10.2/D57/R11.2); a re-sync uses it to heal rows recorded
-// before any of those were stored.
-func (p *PostgresStore) UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time, pointDiff int) error {
+// UpdateMatchOrdering refreshes an existing match's stage, play order,
+// recorded time and round totals (R10.2/D57/R11.2/R8.7); a re-sync uses it to
+// heal rows recorded before any of those were stored.
+func (p *PostgresStore) UpdateMatchOrdering(ctx context.Context, matchID, stage string, playOrder int64, playedAt time.Time, aPoints, bPoints int) error {
 	tag, err := p.pool.Exec(ctx,
-		`UPDATE matches SET stage = $2, play_order = $3, played_at = $4, point_diff = $5 WHERE id = $1`,
-		matchID, stage, playOrder, nullTime(playedAt), pointDiff)
+		`UPDATE matches SET stage = $2, play_order = $3, played_at = $4, a_points = $5, b_points = $6 WHERE id = $1`,
+		matchID, stage, playOrder, nullTime(playedAt), aPoints, bPoints)
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func (p *PostgresStore) ListMatchesBySeason(ctx context.Context, seasonID string
 	rows, err := p.pool.Query(ctx, `
 SELECT id, season_id, event_id, source, external_id,
        a_user_id, a_name, b_user_id, b_name, a_score, stage, play_order,
-       played_at, point_diff, a_rp_delta, b_rp_delta, created_at
+       played_at, a_points, b_points, a_rp_delta, b_rp_delta, created_at
 FROM matches WHERE season_id = $1 ORDER BY event_id, stage, play_order, id`, seasonID)
 	if err != nil {
 		return nil, err
@@ -262,7 +262,7 @@ func scanMatch(row interface{ Scan(...any) error }) (domain.MatchResult, error) 
 	var playedAt *time.Time
 	if err := row.Scan(&m.ID, &m.SeasonID, &m.EventID, &m.Source, &m.ExternalID,
 		&m.A.UserID, &m.A.Name, &m.B.UserID, &m.B.Name, &m.ScoreA, &m.Stage, &m.PlayOrder,
-		&playedAt, &m.PointDiff, &m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
+		&playedAt, &m.APoints, &m.BPoints, &m.ARPDelta, &m.BRPDelta, &m.CreatedAt); err != nil {
 		return domain.MatchResult{}, mapNoRows(err)
 	}
 	if playedAt != nil {

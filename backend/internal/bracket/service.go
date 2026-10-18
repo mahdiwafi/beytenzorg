@@ -449,27 +449,24 @@ func IsDraw(scores string, tie bool) bool {
 	return clean == "0-0"
 }
 
-// PointDiff reads the two round totals out of a Challonge score string
-// ("4 - 3") and returns the absolute margin between them (R8.7/D70). It
-// reports false when the string does not hold exactly two totals, so a row
-// with no usable score keeps the full rating swing. A scoreless 0–0 parses
-// (margin 0) but is never rated (R10.4).
-func PointDiff(scores string) (int, bool) {
+// ScoreRounds reads the two round totals out of a Challonge score string
+// ("4 - 3"), in the bracket's player-1, player-2 order (R8.7/D70). It reports
+// false when the string does not hold exactly two totals, so a row with no
+// usable score keeps the full rating swing and shows no score in the history.
+// A scoreless 0–0 still parses as (0, 0) but is never rated (R10.4).
+func ScoreRounds(scores string) (a, b int, ok bool) {
 	fields := strings.FieldsFunc(strings.TrimSpace(scores), func(r rune) bool {
 		return r < '0' || r > '9'
 	})
 	if len(fields) != 2 {
-		return 0, false
+		return 0, 0, false
 	}
 	a, errA := strconv.Atoi(fields[0])
 	b, errB := strconv.Atoi(fields[1])
 	if errA != nil || errB != nil {
-		return 0, false
+		return 0, 0, false
 	}
-	if a < b {
-		a, b = b, a
-	}
-	return a - b, true
+	return a, b, true
 }
 
 func winnerLabel(m Match, p1, p2 *MatchPlayer) string {

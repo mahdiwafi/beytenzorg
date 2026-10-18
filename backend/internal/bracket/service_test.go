@@ -542,28 +542,26 @@ func TestAC_R6_6_ListEventMatchesChallongeDown(t *testing.T) {
 }
 
 // R8.7/D70 — the bracket's score string is where the rating margin comes from.
-func TestPointDiff(t *testing.T) {
+func TestScoreRounds(t *testing.T) {
 	cases := []struct {
 		scores string
-		want   int
+		a, b   int
 		ok     bool
 	}{
-		{"4 - 3", 1, true},
-		{"4 - 0", 4, true},
-		{"5 - 1", 4, true},
-		{"6 - 2", 4, true},
-		{"6 - 3", 3, true},
-		{"0 - 0", 0, true},
-		{"3 – 4", 1, true}, // either dash and either side order
-		{"3-4", 1, true},
-		{"", 0, false},
-		{"win", 0, false},
-		{"4", 0, false},
+		{"4 - 3", 4, 3, true},
+		{"4 - 0", 4, 0, true},
+		{"3 - 4", 3, 4, true}, // the player-2 win: the string keeps bracket order
+		{"5 - 1", 5, 1, true},
+		{"6 - 2", 6, 2, true},
+		{"0 - 0", 0, 0, true},
+		{"4–3", 4, 3, true}, // an en dash is tolerated
+		{"4 - 3, 2 - 1", 0, 0, false},
+		{"", 0, 0, false},
 	}
 	for _, c := range cases {
-		got, ok := PointDiff(c.scores)
-		if got != c.want || ok != c.ok {
-			t.Errorf("PointDiff(%q) = (%d, %v), want (%d, %v)", c.scores, got, ok, c.want, c.ok)
+		a, b, ok := ScoreRounds(c.scores)
+		if a != c.a || b != c.b || ok != c.ok {
+			t.Errorf("ScoreRounds(%q) = (%d, %d, %v), want (%d, %d, %v)", c.scores, a, b, ok, c.a, c.b, c.ok)
 		}
 	}
 }

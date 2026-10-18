@@ -409,7 +409,13 @@ function History({
               </span>
               <span className="match__opp">
                 <span className="match__vs">
-                  <span className="pre">vs</span> {m.opponent}
+                  <span className="pre">vs</span>
+                  <span className="match__name">{m.opponent}</span>
+                  {(m.points_for > 0 || m.points_against > 0) && (
+                    <span className="match__score" title="Rounds won – rounds lost">
+                      {m.points_for}–{m.points_against}
+                    </span>
+                  )}
                 </span>
                 <span className="match__meta">
                   {m.stage === "group" || m.stage === "bracket" ? (

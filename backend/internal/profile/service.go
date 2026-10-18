@@ -157,9 +157,13 @@ type HistoryEntry struct {
 	// timestamps.updated_at) — the timestamp the page prints, and the key that
 	// orders a stage's rows the same way the rebuild graded them (R11.2). Zero
 	// when the source reported none.
-	PlayedAt  time.Time
-	EventID   string
-	EventName string
+	PlayedAt time.Time
+	// PointsFor and PointsAgainst are the round totals from this player's side
+	// (R11.2): a 4–3 win is 4 and 3, and the same match reads 3 and 4 on the
+	// opponent's page. Both zero when the match carries no usable score.
+	PointsFor, PointsAgainst int
+	EventID                  string
+	EventName                string
 	// Date is the event's date — the day the match was actually played — not
 	// the moment an admin pressed sync. A match whose event is gone falls back
 	// to the only timestamp it still carries.
@@ -239,11 +243,14 @@ func (n *namer) entry(ctx context.Context, m domain.MatchResult, userID string) 
 	var opponent domain.MatchSide
 	var delta *int
 	var score float64
+	var pointsFor, pointsAgainst int
 	switch {
 	case m.A.UserID == userID:
 		opponent, delta, score = m.B, m.ARPDelta, m.ScoreA
+		pointsFor, pointsAgainst = m.APoints, m.BPoints
 	case m.B.UserID == userID:
 		opponent, delta, score = m.A, m.BRPDelta, 1-m.ScoreA
+		pointsFor, pointsAgainst = m.BPoints, m.APoints
 	default:
 		return HistoryEntry{}, false
 	}
@@ -258,6 +265,7 @@ func (n *namer) entry(ctx context.Context, m domain.MatchResult, userID string) 
 		Stage:     m.Stage,
 		PlayOrder: m.PlayOrder,
 		PlayedAt:  m.PlayedAt,
+		PointsFor: pointsFor, PointsAgainst: pointsAgainst,
 		EventID:   m.EventID,
 		EventName: ev.Name,
 		Date:      date,

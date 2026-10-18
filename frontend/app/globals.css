@@ -2424,6 +2424,35 @@ input[type="datetime-local"].input {
 .match.is-loss .match__delta {
   color: #ffb3ba;
 }
+/* The opponent's name yields the line to the score rather than pushing it out
+   of the row. */
+.match__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* R11.2 — the round totals from the player's side. It sits beside the name so
+   the result reads as one line: who, and by how much. */
+.match__score {
+  flex-shrink: 0;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.match.is-win .match__score {
+  color: var(--brand-bright);
+  border-color: rgba(189, 214, 49, 0.35);
+}
+.match.is-loss .match__score {
+  color: #ffb3ba;
+  border-color: rgba(255, 179, 186, 0.28);
+}
 
 @media (max-width: 900px) {
   .stat-grid {

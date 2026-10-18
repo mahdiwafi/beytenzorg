@@ -99,12 +99,13 @@ type MatchResult struct {
 	// arithmetic all follow the real order the matches were finished (R9.5/
 	// R11.2). Zero when the source reports no timestamp.
 	PlayedAt time.Time
-	// PointDiff is the winner's round-point margin (4–3 is 1, 4–0 is 4),
-	// parsed from the bracket's score string (R8.7/D70). The replay scales the
-	// game's swing by it. Zero means the source reported no usable score — the
-	// game then moves the full K, which is how rows recorded before this was
-	// stored keep their old arithmetic.
-	PointDiff int
+	// APoints and BPoints are each side's round total (A 4, B 3), parsed from
+	// the bracket's score string in player order (R8.7/D70). The replay scales
+	// the game's swing by their difference, and the history prints the score
+	// from the reader's side (R11.2). Both zero means the source reported no
+	// usable score — the game then moves the full K, which is how rows
+	// recorded before this was stored keep their old arithmetic.
+	APoints, BPoints int
 	// ARPDelta and BRPDelta are the ±RP this match moved each side, as the
 	// player sees it: DisplayRating(after) − DisplayRating(before), so a
 	// player's deltas sum to the change in their displayed RP across those

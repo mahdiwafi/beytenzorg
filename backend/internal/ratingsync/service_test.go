@@ -225,8 +225,8 @@ func TestSyncStoresPointMargin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list matches: %v", err)
 	}
-	if len(matches) != 1 || matches[0].PointDiff != 1 {
-		t.Fatalf("matches = %+v, want point diff 1 from a 4–3", matches)
+	if len(matches) != 1 || matches[0].APoints != 4 || matches[0].BPoints != 3 {
+		t.Fatalf("matches = %+v, want the 4–3 score stored as A 4 / B 3", matches)
 	}
 	// Equal players, coefficient 0.625: 1200 + 0.625×12 = 1207.5, shown as 1208.
 	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Rating != 1207.5 || got.Games != 1 {

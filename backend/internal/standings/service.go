@@ -150,10 +150,11 @@ type ApplyInput struct {
 	// matches were finished; zero when the source reports no timestamp, and the
 	// fold then falls back to PlayOrder.
 	PlayedAt time.Time
-	// PointDiff is the winner's round-point margin (R8.7/D70). The fold scales
-	// the game's swing by it; zero means the source reported no usable score
+	// APoints and BPoints are each side's round total in player order (R8.7/
+	// D70). The fold scales the game's swing by their difference and the
+	// history prints the score; 0/0 means the source reported no usable score
 	// and the game moves the full K.
-	PointDiff int
+	APoints, BPoints int
 }
 
 // RecordResult records one finished rated match (R9.1/R9.2). It changes no
@@ -186,12 +187,13 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 			// the event. A re-sync refreshes the stage and play order, which is
 			// how rows recorded before the stage was stored get healed (D57).
 			if existing.Stage != in.Stage || existing.PlayOrder != in.PlayOrder ||
-				!existing.PlayedAt.Equal(in.PlayedAt) || existing.PointDiff != in.PointDiff {
-				if err := s.st.UpdateMatchOrdering(ctx, existing.ID, in.Stage, in.PlayOrder, in.PlayedAt, in.PointDiff); err != nil {
+				!existing.PlayedAt.Equal(in.PlayedAt) ||
+				existing.APoints != in.APoints || existing.BPoints != in.BPoints {
+				if err := s.st.UpdateMatchOrdering(ctx, existing.ID, in.Stage, in.PlayOrder, in.PlayedAt, in.APoints, in.BPoints); err != nil {
 					return domain.MatchResult{}, false, err
 				}
-				existing.Stage, existing.PlayOrder, existing.PlayedAt, existing.PointDiff =
-					in.Stage, in.PlayOrder, in.PlayedAt, in.PointDiff
+				existing.Stage, existing.PlayOrder, existing.PlayedAt = in.Stage, in.PlayOrder, in.PlayedAt
+				existing.APoints, existing.BPoints = in.APoints, in.BPoints
 			}
 			return existing, false, nil
 		}
@@ -205,7 +207,7 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 		Source: in.Source, ExternalID: in.ExternalID,
 		A: in.A, B: in.B, ScoreA: scoreA,
 		Stage: in.Stage, PlayOrder: in.PlayOrder, PlayedAt: in.PlayedAt,
-		PointDiff: in.PointDiff, CreatedAt: s.now().UTC(),
+		APoints: in.APoints, BPoints: in.BPoints, CreatedAt: s.now().UTC(),
 	}
 	if err := s.st.RecordMatch(ctx, match); err != nil {
 		if errors.Is(err, domain.ErrMatchExists) {
@@ -251,7 +253,7 @@ func (s *Service) RecordResults(ctx context.Context, ins []ApplyInput) (applied,
 			Source: in.Source, ExternalID: in.ExternalID,
 			A: in.A, B: in.B, ScoreA: scoreA,
 			Stage: in.Stage, PlayOrder: in.PlayOrder, PlayedAt: in.PlayedAt,
-			PointDiff: in.PointDiff, CreatedAt: s.now().UTC(),
+			APoints: in.APoints, BPoints: in.BPoints, CreatedAt: s.now().UTC(),
 		})
 	}
 	applied, err = s.st.RecordMatches(ctx, matches)
@@ -355,7 +357,11 @@ func fold(states map[string]rating.State, m domain.MatchResult) domain.MatchDelt
 	delta := domain.MatchDelta{MatchID: m.ID}
 	// How decisive the win was (R8.7/D70). One coefficient for the whole game,
 	// so a match stays zero-sum; a row with no usable score moves the full K.
-	c := rating.MarginCoefficient(m.PointDiff)
+	margin := m.APoints - m.BPoints
+	if margin < 0 {
+		margin = -margin
+	}
+	c := rating.MarginCoefficient(margin)
 	aTracked, bTracked := m.A.UserID != "", m.B.UserID != ""
 	switch {
 	case aTracked && bTracked:
