@@ -1,0 +1,156 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Navbar } from "@/components/navbar";
+
+// The new-player guide (R12/D71). Public on purpose: it is the instruction
+// sheet for entering the club, so it has to be readable before someone has an
+// account. It carries no player data — the board is still the only page that
+// shows anyone else's numbers.
+
+export const metadata: Metadata = {
+  title: "How to play — Beytenzorg",
+  description:
+    "Create an account, register for an event, check in at the desk and see how Rank Points work.",
+};
+
+type Step = {
+  n: string;
+  title: string;
+  body: string;
+  link?: { href: string; label: string };
+};
+
+const STEPS: Step[] = [
+  {
+    n: "01",
+    title: "Create your account",
+    body: "Sign up with an email and password, or with Google. Pick a username — it is the name the bracket and the leaderboard will show for you.",
+    link: { href: "/register", label: "Create an account" },
+  },
+  {
+    n: "02",
+    title: "Join an event",
+    body: "Open Events, or tap the join link or QR the organizer shares. Registration is free. Your deck details are optional and can be filled in later.",
+    link: { href: "/events", label: "Browse events" },
+  },
+  {
+    n: "03",
+    title: "Check in at the desk",
+    body: "At the venue, open Registrations and show your desk QR. The admin scans it to verify you — or to mark you arriving late — and pushes you into the bracket. Your QR works without a deck.",
+    link: { href: "/me/registrations", label: "Open my registrations" },
+  },
+  {
+    n: "04",
+    title: "Play your matches",
+    body: "The event starts with a round-robin group stage, then a top cut for the qualifiers. Each game is first to 4 rounds. Tell the admin the final score — the bracket keeps it.",
+  },
+  {
+    n: "05",
+    title: "Get your Rank Points",
+    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your first 5 rated matches calibrate you onto the leaderboard.",
+  },
+  {
+    n: "06",
+    title: "Follow your season",
+    body: "Me shows your RP, win %, band and trend. Match history lists every game with its score and ±RP, newest first. Open any player on the board to see their card and history.",
+    link: { href: "/me", label: "Open my profile" },
+  },
+];
+
+const FAQ = [
+  {
+    q: "Why is my RP still hidden?",
+    a: "Rank Points appear after 5 rated matches. Until then your profile shows how many games are left. RP also only moves once a finished bracket has been synced by an admin.",
+  },
+  {
+    q: "Why is a 0–0 match missing?",
+    a: "A scoreless result is treated as a no-show — someone left early or never came — so it is left out of Rank Points. A played match against someone who later left still counts.",
+  },
+  {
+    q: "Do I have to fill in my deck?",
+    a: "No. The deck list and photo are optional. Your registration and desk QR work without them, and you can add a deck whenever you want.",
+  },
+  {
+    q: "How does the score affect my RP?",
+    a: "A win is worth more when your opponent is rated above you, and a decisive 4–0 moves a little more than a close 4–3. Both players’ ratings move by the same amount in opposite directions.",
+  },
+  {
+    q: "How do I get into the bracket?",
+    a: "Register on the Events page, then check in at the desk on tournament day. The admin builds the bracket from the players who checked in.",
+  },
+  {
+    q: "I forgot my password.",
+    a: "Use Forgot password on the sign-in page. An admin will issue a one-time temporary password, which you can replace from Account after signing in.",
+  },
+  {
+    q: "What are the bands?",
+    a: "Ranked players are grouped into Top 20%, Top 60% and Participant by Rank Points. The board always shows where you stand this season.",
+  },
+];
+
+export default function HowToPage() {
+  return (
+    <>
+      <Navbar />
+      <main className="page-wrap guide">
+        <header className="guide-head rise">
+          <p className="eyebrow">
+            <span className="pulse" />
+            New player guide
+          </p>
+          <h1>How to play</h1>
+          <p className="guide-sub">
+            Everything from your first account to your first Rank Points, in the
+            order it happens on a tournament day.
+          </p>
+        </header>
+
+        <ol className="guide-steps">
+          {STEPS.map((s) => (
+            <li key={s.n} className="card guide-step">
+              <span className="guide-step__n">{s.n}</span>
+              <div className="guide-step__body">
+                <h2 className="card-title">{s.title}</h2>
+                <p>{s.body}</p>
+                {s.link && (
+                  <Link className="link" href={s.link.href}>
+                    {s.link.label} →
+                  </Link>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <section className="guide-section">
+          <div className="section-head">
+            <h2 className="h2">Quick answers</h2>
+          </div>
+          <div className="panel guide-faq">
+            {FAQ.map((f) => (
+              <details key={f.q}>
+                <summary>{f.q}</summary>
+                <p>{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        <section className="guide-cta">
+          <div>
+            <h2>Ready for your first match?</h2>
+            <p>Make an account, join an event, and bring your QR to the desk.</p>
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <Link className="btn btn--primary" href="/register">
+              Create an account
+            </Link>
+            <Link className="btn btn--ghost" href="/">
+              See the leaderboard
+            </Link>
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}

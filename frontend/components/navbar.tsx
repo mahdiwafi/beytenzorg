@@ -3,8 +3,8 @@
 // The app's navigation (D63). Every page has a real URL now, so this is the one
 // piece of chrome shared by all of them: it marks the section you are in, and it
 // is honest about the wall — signed out it offers the board and the way in, and
-// nothing that would land a visitor on a login page, because only the board is
-// public.
+// nothing that would land a visitor on a login page, because only the board
+// and the how-to-play guide are public.
 //
 // It reads the session from the store, so signing in or out re-renders the bar
 // without a reload.
@@ -23,6 +23,7 @@ import { signOut, useSession } from "@/lib/session";
 // would bounce them.
 const TABS = [
   { href: "/", label: "Leaderboard", auth: false, admin: false },
+  { href: "/how-to", label: "How to play", auth: false, admin: false },
   { href: "/me", label: "Me", auth: true, admin: false },
   { href: "/events", label: "Events", auth: true, admin: false },
   { href: "/me/registrations", label: "Registrations", auth: true, admin: false },
