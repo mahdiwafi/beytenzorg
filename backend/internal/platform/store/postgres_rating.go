@@ -49,15 +49,24 @@ ORDER BY r.rating DESC, u.username`, seasonID)
 	return out, rows.Err()
 }
 
+// The match insert is shared by RecordMatch and the RecordMatches batch. Its
+// column list and placeholder list sit together so a new column cannot be
+// added to one without the other — a mismatch is a Postgres error that the
+// in-memory store's tests can never see.
+const (
+	matchInsertCols = `(id, season_id, event_id, source, external_id,
+                     a_user_id, a_name, b_user_id, b_name, a_score, stage,
+                     play_order, played_at, a_points, b_points, created_at)`
+	matchInsertValues = `($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
+)
+
 // RecordMatch writes one match row. It is the season's source of truth (R9.1),
 // and it is written once and atomically: the ratings that follow from it belong
 // to the rebuild (R9.5), which recomputes them from the matches alone.
 func (p *PostgresStore) RecordMatch(ctx context.Context, m domain.MatchResult) error {
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO matches (id, season_id, event_id, source, external_id,
-                     a_user_id, a_name, b_user_id, b_name, a_score, stage,
-                     play_order, played_at, a_points, b_points, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+INSERT INTO matches `+matchInsertCols+`
+VALUES `+matchInsertValues,
 		m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
 		m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
 		m.PlayOrder, nullTime(m.PlayedAt), m.APoints, m.BPoints, m.CreatedAt)
@@ -86,10 +95,8 @@ func (p *PostgresStore) RecordMatches(ctx context.Context, matches []domain.Matc
 	batch := &pgx.Batch{}
 	for _, m := range matches {
 		batch.Queue(`
-INSERT INTO matches (id, season_id, event_id, source, external_id,
-                     a_user_id, a_name, b_user_id, b_name, a_score, stage,
-                     play_order, played_at, a_points, b_points, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+INSERT INTO matches `+matchInsertCols+`
+VALUES `+matchInsertValues+`
 ON CONFLICT (source, external_id) WHERE external_id <> ''
 DO UPDATE SET stage = EXCLUDED.stage, play_order = EXCLUDED.play_order,
               a_score = EXCLUDED.a_score, played_at = EXCLUDED.played_at,
