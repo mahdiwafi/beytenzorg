@@ -28,8 +28,24 @@ func TestKIsConstant(t *testing.T) {
 	}
 }
 
-// Calibration is now only a visibility gate (R8.4/D57).
-func TestCalibrationGate(t *testing.T) {
+// D72 — RP becomes visible at five games and is ranked at fifteen. Between the
+// two the player is provisional: the number exists, the rank does not.
+func TestVisibilityAndCalibrationGates(t *testing.T) {
+	if RatingVisible(RatingVisibleGames - 1) {
+		t.Errorf("player with %d games should not see RP", RatingVisibleGames-1)
+	}
+	if !RatingVisible(RatingVisibleGames) {
+		t.Errorf("player with %d games should see RP", RatingVisibleGames)
+	}
+	if !Provisional(RatingVisibleGames) {
+		t.Errorf("player with %d games should be provisional", RatingVisibleGames)
+	}
+	if !Provisional(CalibrationGames - 1) {
+		t.Errorf("player with %d games should still be provisional", CalibrationGames-1)
+	}
+	if Provisional(CalibrationGames) {
+		t.Errorf("player with %d games should no longer be provisional", CalibrationGames)
+	}
 	if Calibrated(CalibrationGames - 1) {
 		t.Errorf("player with %d games should not be calibrated", CalibrationGames-1)
 	}
@@ -126,9 +142,35 @@ func TestGuestOpponent(t *testing.T) {
 	approx(t, "anchor unchanged", GuestRating, 1200, 1e-9)
 }
 
-// A full calibration window: a player winning every game against guests climbs
-// monotonically and lands calibrated. The anchor never moves, so each win is
-// worth a little less than the last — the first is +12, the fifth is under it.
+// The visibility window: five wins over the unmoving anchor climb monotonically
+// and reveal the RP, but do not rank the player yet. The anchor never moves, so
+// each win is worth a little less than the last.
+func TestVisibilityWindowAgainstGuests(t *testing.T) {
+	s := NewState("u1")
+	prev := s.Rating
+	for i := 0; i < RatingVisibleGames; i++ {
+		s = Apply(s, GuestRating, ScoreWin)
+		gain := s.Rating - prev
+		if gain <= 0 {
+			t.Fatalf("rating did not rise on game %d: %v -> %v", i+1, prev, s.Rating)
+		}
+		if gain > 12 {
+			t.Fatalf("win %d gained %.4f, want at most +12 against a fixed anchor", i+1, gain)
+		}
+		prev = s.Rating
+	}
+	if !RatingVisible(s.Games) || Calibrated(s.Games) || !Provisional(s.Games) {
+		t.Errorf("after %d games: visible %v, calibrated %v, provisional %v; want true/false/true",
+			s.Games, RatingVisible(s.Games), Calibrated(s.Games), Provisional(s.Games))
+	}
+	// AC-R8.6 — five wins over the unmoving anchor: the first is +12 and the
+	// last about +10.4, summing to 1256.01.
+	approx(t, "5-0 from base", s.Rating, 1256.01, 0.01)
+}
+
+// A full calibration window: fifteen wins against guests climb monotonically
+// and land calibrated. The anchor never moves, so each win is worth a little
+// less than the last — the first is +12, the fifteenth is under it.
 func TestCalibrationWindowAgainstGuests(t *testing.T) {
 	s := NewState("u1")
 	prev := s.Rating
@@ -149,9 +191,6 @@ func TestCalibrationWindowAgainstGuests(t *testing.T) {
 	if s.Wins != CalibrationGames || s.Losses != 0 || s.Draws != 0 {
 		t.Errorf("record = %dW-%dL-%dD", s.Wins, s.Losses, s.Draws)
 	}
-	// AC-R8.6 — five wins over the unmoving anchor: the first is +12 and the
-	// last about +10.4, summing to 1256.01.
-	approx(t, "5-0 from base", s.Rating, 1256.01, 0.01)
 }
 
 func TestDisplayRating(t *testing.T) {

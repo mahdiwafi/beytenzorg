@@ -253,19 +253,24 @@ export function leaderboard(seasonId?: string) {
 // --- player profile & match history (R11) ---
 
 // One player's identity card. Rank, band and RP are the board's own numbers —
-// the profile reads the standings rather than computing its own — and an
-// uncalibrated player has no RP at all: `rating`/`rank` are null and
-// `games_needed` says how many rated matches are still in front of them (R11.5).
+// the profile reads the standings rather than computing its own. RP appears
+// after five rated games; from then until fifteen the card carries
+// `provisional: true` and no rank or band. Until five games `rating` is null and
+// `games_to_rating` says how many are still needed; `games_needed` counts the
+// games left until the player is ranked (D72).
 export type PlayerProfile = {
   user_id: string;
   username: string;
   avatar_url: string; // "" when they have none — the client draws its placeholder
   season: Season;
+  rating_visible: boolean;
   calibrated: boolean;
+  provisional: boolean;
   rating: number | null;
   rank: number | null;
   band: string;
   games_needed: number;
+  games_to_rating: number;
   games: number;
   wins: number;
   losses: number;

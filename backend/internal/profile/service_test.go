@@ -119,16 +119,18 @@ func (f fixture) playRecorded(t *testing.T, eventID string, a, b domain.MatchSid
 	}
 }
 
-// AC-R11.1 — a calibrated player's card carries RP, record, win % and rank;
-// an uncalibrated player's card says how many games are still needed instead,
-// with no RP and no rank, and both come out of the same call.
-func TestProfileCalibratedAndCalibrating(t *testing.T) {
+// AC-R11.1/D72 — a ranked player's card carries RP, record, win % and rank;
+// a provisional player (five to fourteen games) carries the RP but no rank or
+// band; a player under five games carries neither RP nor rank, only the games
+// still needed. All three come out of the same call.
+func TestProfileCalibratedProvisionalAndHidden(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	leader := f.rank(t, "leader", 1400, 10, 8, 2, 0)
-	mid := f.rank(t, "mid", 1300, 12, 9, 3, 0)
-	low := f.rank(t, "low", 1100, 8, 2, 5, 1)
-	rookie := f.rank(t, "rookie", 1600, rating.CalibrationGames-3, 4, 1, 0)
+	leader := f.rank(t, "leader", 1400, 18, 14, 4, 0)
+	mid := f.rank(t, "mid", 1300, 16, 12, 4, 0)
+	low := f.rank(t, "low", 1100, 15, 3, 12, 0)
+	provisional := f.rank(t, "provisional", 1600, rating.CalibrationGames-3, 9, 3, 0)
+	hidden := f.rank(t, "hidden", 1500, rating.RatingVisibleGames-3, 1, 1, 0)
 
 	cases := []struct {
 		name       string
@@ -138,9 +140,9 @@ func TestProfileCalibratedAndCalibrating(t *testing.T) {
 		wantRating float64
 		wantWinPct int
 	}{
-		{"rank 1 sits in the top band", leader, 1, standings.BandLabelTop20, 1400, 80},
+		{"rank 1 sits in the top band", leader, 1, standings.BandLabelTop20, 1400, 78},
 		{"rank 2 falls in the second band", mid, 2, standings.BandLabelTop60, 1300, 75},
-		{"the last player is only a participant", low, 3, standings.BandLabelParticipant, 1100, 25},
+		{"the last player is only a participant", low, 3, standings.BandLabelParticipant, 1100, 20},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -148,8 +150,9 @@ func TestProfileCalibratedAndCalibrating(t *testing.T) {
 			if err != nil {
 				t.Fatalf("profile: %v", err)
 			}
-			if !p.Calibrated {
-				t.Fatal("calibrated = false, want true")
+			if !p.Calibrated || !p.RatingVisible || p.Provisional {
+				t.Fatalf("calibrated/visible/provisional = %v/%v/%v, want true/true/false",
+					p.Calibrated, p.RatingVisible, p.Provisional)
 			}
 			if p.Rank != tc.wantRank || p.Band != tc.wantBand {
 				t.Errorf("rank/band = %d/%q, want %d/%q", p.Rank, p.Band, tc.wantRank, tc.wantBand)
@@ -160,40 +163,52 @@ func TestProfileCalibratedAndCalibrating(t *testing.T) {
 			if p.WinPercent != tc.wantWinPct {
 				t.Errorf("win %% = %d, want %d", p.WinPercent, tc.wantWinPct)
 			}
-			if p.GamesNeeded != 0 {
-				t.Errorf("games needed = %d, want 0 once calibrated", p.GamesNeeded)
+			if p.GamesNeeded != 0 || p.GamesToRating != 0 {
+				t.Errorf("games needed/to-rating = %d/%d, want 0/0 once calibrated",
+					p.GamesNeeded, p.GamesToRating)
 			}
 			if p.Username != tc.user.Username || p.Season.ID != f.season.ID {
 				t.Errorf("profile names %q in season %q, want %q in %q",
 					p.Username, p.Season.ID, tc.user.Username, f.season.ID)
 			}
-			// An uncalibrated player sits on more RP than anyone here: a
-			// profile may not leak it (D25 — they are simply not ranked yet).
-			if tc.user.ID == leader.ID {
-				rookieProfile, err := f.svc.Profile(ctx, f.season.ID, rookie.ID)
-				if err != nil {
-					t.Fatalf("rookie profile: %v", err)
-				}
-				if rookieProfile.Rating != 0 || rookieProfile.Rank != 0 || rookieProfile.Band != "" {
-					t.Errorf("uncalibrated card = %v/%d/%q, want no RP, rank or band",
-						rookieProfile.Rating, rookieProfile.Rank, rookieProfile.Band)
-				}
-			}
 		})
 	}
 
-	rookieProfile, err := f.svc.Profile(ctx, f.season.ID, rookie.ID)
+	// The provisional player sits on more RP than the rank-1 player: the
+	// number is shown, but it must not buy a rank or a band (D72).
+	pp, err := f.svc.Profile(ctx, f.season.ID, provisional.ID)
 	if err != nil {
-		t.Fatalf("rookie profile: %v", err)
+		t.Fatalf("provisional profile: %v", err)
 	}
-	if rookieProfile.Calibrated {
-		t.Error("calibrated = true, want false for a player with games to go")
+	if pp.Calibrated || pp.Provisional != true || pp.RatingVisible != true {
+		t.Errorf("provisional flags = calibrated %v, provisional %v, visible %v; want false/true/true",
+			pp.Calibrated, pp.Provisional, pp.RatingVisible)
 	}
-	if rookieProfile.GamesNeeded != 3 {
-		t.Errorf("games needed = %d, want 3", rookieProfile.GamesNeeded)
+	if pp.Rating != 1600 || pp.Rank != 0 || pp.Band != "" {
+		t.Errorf("provisional card = %v/%d/%q, want 1600 with no rank or band", pp.Rating, pp.Rank, pp.Band)
 	}
-	if rookieProfile.Games != rating.CalibrationGames-3 {
-		t.Errorf("games = %d, want %d", rookieProfile.Games, rating.CalibrationGames-3)
+	if pp.GamesNeeded != 3 || pp.GamesToRating != 0 {
+		t.Errorf("provisional games needed/to-rating = %d/%d, want 3/0", pp.GamesNeeded, pp.GamesToRating)
+	}
+	if pp.Games != rating.CalibrationGames-3 {
+		t.Errorf("games = %d, want %d", pp.Games, rating.CalibrationGames-3)
+	}
+
+	// Under five games there is no RP yet — not even on the player's own card.
+	hp, err := f.svc.Profile(ctx, f.season.ID, hidden.ID)
+	if err != nil {
+		t.Fatalf("hidden profile: %v", err)
+	}
+	if hp.Calibrated || hp.Provisional || hp.RatingVisible {
+		t.Errorf("hidden flags = calibrated %v, provisional %v, visible %v; want false/false/false",
+			hp.Calibrated, hp.Provisional, hp.RatingVisible)
+	}
+	if hp.Rating != 0 || hp.Rank != 0 || hp.Band != "" {
+		t.Errorf("hidden card = %v/%d/%q, want no RP, rank or band", hp.Rating, hp.Rank, hp.Band)
+	}
+	if hp.GamesToRating != 3 || hp.GamesNeeded != rating.CalibrationGames-(rating.RatingVisibleGames-3) {
+		t.Errorf("hidden games to-rating/needed = %d/%d, want 3/%d",
+			hp.GamesToRating, hp.GamesNeeded, rating.CalibrationGames-(rating.RatingVisibleGames-3))
 	}
 }
 

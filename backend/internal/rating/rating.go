@@ -26,9 +26,16 @@ const (
 	// Divisor is the Elo curve width — the standard 400, so a 200-point gap is
 	// about a 76% expected win.
 	Divisor = 400.0
-	// CalibrationGames is the rated games needed before a player appears on the
-	// leaderboard (R8.4/D69). With K constant it is only a visibility gate (D57).
-	CalibrationGames = 5
+	// RatingVisibleGames is the rated games needed before a player sees their
+	// own RP (D25/D69). Five games is enough to stop the number being a bare
+	// opening 1200, but not enough to rank anyone.
+	RatingVisibleGames = 5
+	// CalibrationGames is the rated games needed before a player is ranked and
+	// appears on the leaderboard (R8.4/D69/D72). Between RatingVisibleGames and
+	// this the card shows the RP with a Provisional tag, and the player is
+	// deliberately left out of the bands: a five-game run must not displace an
+	// established player (D72).
+	CalibrationGames = 15
 	// K is the one K-factor every rated game is scored with (R8.2/D57). It used
 	// to ramp 40 → 24 across the calibration window; the replay folds an event's
 	// matches newest-first, so a game is measured against the opponent the
@@ -140,6 +147,14 @@ func MarginCoefficient(pointDiff int) float64 {
 	}
 	return 1 - MarginWeight*(1-float64(pointDiff)/float64(MarginCap))
 }
+
+// RatingVisible reports whether a player with `games` rated games this season
+// may see their own RP. From here until CalibrationGames the number is shown
+// with a Provisional tag (D72).
+func RatingVisible(games int) bool { return games >= RatingVisibleGames }
+
+// Provisional reports whether a player's RP is visible but not yet ranked.
+func Provisional(games int) bool { return RatingVisible(games) && !Calibrated(games) }
 
 // Calibrated reports whether a player with `games` rated games this season is
 // ranked (and therefore listed on the leaderboard).

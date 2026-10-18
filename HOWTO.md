@@ -14,8 +14,9 @@ your account — this page is the whole manual.
    tells you the format (`1G`, `3G`, …) — that's how many beys you must enter.
 4. **At the desk**, show the **QR** on your registration. It appears once the
    admin accepts you (deck checked + paid).
-5. **Leaderboard tab** — your Rank Points show up once you've played **8 rated
-   matches** (about one tournament). Until then you're "calibrating".
+5. **Leaderboard tab** — your Rank Points show up once you've played **5 rated
+   matches**, tagged **Provisional**. At **15 rated matches** the tag clears and
+   you join the leaderboard. Before five you're "calibrating".
 
 **Forgot your password?** On the sign-in screen, **Forgot password?** → enter your
 email. There's no email service here, so that sends a request to the admins:

@@ -38,10 +38,11 @@ func boardPlayers(t *testing.T, h http.Handler) int {
 // season's RP; the route is admin-only and reports what it did. The board moves
 // only after that sync, which is also what invalidates the memoized read (R9.6).
 func TestSyncRatings_HTTP(t *testing.T) {
-	// Nine matches between the same two players, so both finish the tournament
-	// calibrated and the board visibly moves; the last one starts unfinished.
+	// Fifteen matches between the same two players, so both clear the
+	// calibration gate and the board visibly moves; the last one starts
+	// unfinished.
 	fake := &fakeR6API{participants: []bracket.Participant{{ID: 1, Name: "alice"}, {ID: 2, Name: "bob"}}}
-	for i := 1; i <= 9; i++ {
+	for i := 1; i <= 15; i++ {
 		winner := int64(1)
 		if i%2 == 0 {
 			winner = 2
@@ -51,7 +52,7 @@ func TestSyncRatings_HTTP(t *testing.T) {
 			PlayOrder: int64(i), Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(winner),
 		})
 	}
-	fake.matches[8].State, fake.matches[8].WinnerID = "open", nil
+	fake.matches[14].State, fake.matches[14].WinnerID = "open", nil
 	h, st, _ := newR6App(t, fake)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
 	registerToken(t, h, "alice@example.com", "alice")
@@ -113,13 +114,13 @@ func TestSyncRatings_HTTP(t *testing.T) {
 	}
 
 	// The final match completes; the same sync now records the whole bracket.
-	fake.matches[8].State, fake.matches[8].WinnerID = "complete", i64p(1)
+	fake.matches[14].State, fake.matches[14].WinnerID = "complete", i64p(1)
 	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/events/"+ev.ID+"/sync-ratings", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("sync: got %d; body=%v", rec.Code, body)
 	}
-	if body["applied"] != float64(9) || body["completed"] != float64(9) || body["players"] != float64(2) {
-		t.Fatalf("body = %v, want 9 applied / 9 completed / 2 players", body)
+	if body["applied"] != float64(15) || body["completed"] != float64(15) || body["players"] != float64(2) {
+		t.Fatalf("body = %v, want 15 applied / 15 completed / 2 players", body)
 	}
 	if body["bracket_url"] != url {
 		t.Fatalf("bracket_url = %v", body["bracket_url"])
@@ -131,8 +132,8 @@ func TestSyncRatings_HTTP(t *testing.T) {
 		t.Fatalf("guests = %v, want none", guests)
 	}
 
-	// AC-R10.5/R9.6 — nine games each is a full calibration, so the board now
-	// carries both players; the ETag changed, proving the memo was dropped.
+	// AC-R10.5/R9.6 — fifteen games each is a full calibration, so the board
+	// now carries both players; the ETag changed, proving the memo was dropped.
 	alice, err := st.GetUserByUsername(ctx, "alice")
 	if err != nil {
 		t.Fatalf("alice: %v", err)
@@ -141,8 +142,8 @@ func TestSyncRatings_HTTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("alice rating: %v", err)
 	}
-	if got.Games != 9 || got.Wins != 5 || got.Losses != 4 {
-		t.Fatalf("alice = %+v, want 5-4 over 9 games", got)
+	if got.Games != 15 || got.Wins != 8 || got.Losses != 7 {
+		t.Fatalf("alice = %+v, want 8-7 over 15 games", got)
 	}
 	if n := boardPlayers(t, h); n != 2 {
 		t.Fatalf("players after the sync = %d, want 2", n)
@@ -153,10 +154,10 @@ func TestSyncRatings_HTTP(t *testing.T) {
 
 	// A re-sync of the finished bracket records nothing and moves nobody.
 	_, again := doJSON(t, h, http.MethodPost, "/api/admin/events/"+ev.ID+"/sync-ratings", "", admin)
-	if again["applied"] != float64(0) || again["already_rated"] != float64(9) || again["players"] != float64(0) {
-		t.Fatalf("re-sync = %v, want 0 applied / 9 already rated / nobody moved", again)
+	if again["applied"] != float64(0) || again["already_rated"] != float64(15) || again["players"] != float64(0) {
+		t.Fatalf("re-sync = %v, want 0 applied / 15 already rated / nobody moved", again)
 	}
-	if after, err := st.GetPlayerRating(ctx, seasonID, alice.ID); err != nil || after.Rating != got.Rating || after.Games != 9 {
+	if after, err := st.GetPlayerRating(ctx, seasonID, alice.ID); err != nil || after.Rating != got.Rating || after.Games != 15 {
 		t.Fatalf("alice after re-sync = %+v (err %v), want unchanged", after, err)
 	}
 

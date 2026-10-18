@@ -26,9 +26,16 @@ type PlayerRating struct {
 	UpdatedAt time.Time
 }
 
+// RatingVisible reports whether this player has played enough rated games to
+// see their own RP — with a Provisional tag until they are calibrated (D72).
+func (r PlayerRating) RatingVisible() bool { return rating.RatingVisible(r.Games) }
+
+// Provisional reports whether the RP is visible but the player is not ranked.
+func (r PlayerRating) Provisional() bool { return rating.Provisional(r.Games) }
+
 // Calibrated reports whether this player has played enough rated games to be
-// ranked (R8.4, D25). The threshold comes from the engine so that the K ramp and
-// the calibration window stay a single parameter.
+// ranked (R8.4, D25). The threshold comes from the engine so callers never
+// hard-code the number.
 func (r PlayerRating) Calibrated() bool { return rating.Calibrated(r.Games) }
 
 // MatchSide is one competitor in a rated match. UserID is empty for a guest

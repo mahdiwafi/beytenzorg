@@ -6,9 +6,10 @@
 // replace the avatar and step into the signed-in app.
 //
 // Every number here comes from the API ready-made: the RP, rank and band are the
-// board's own (D64), the ±RP is the stored replay value (R11.2), and an
-// uncalibrated player has no RP to show — the card says how many games are still
-// in front of them instead (R11.5).
+// board's own (D64) and the ±RP is the stored replay value (R11.2). RP appears
+// after five rated games; until fifteen the card tags it Provisional and holds
+// back the rank and band (D72). Under five games the card says how many are
+// still in front of them instead (R11.5).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
@@ -183,6 +184,8 @@ function Hero({
           {card.username}
           {card.calibrated ? (
             <span className="chip chip--lime">{card.band}</span>
+          ) : card.provisional ? (
+            <span className="chip chip--warn">Provisional</span>
           ) : (
             <span className="chip">Calibrating</span>
           )}
@@ -209,16 +212,23 @@ function Hero({
       </div>
 
       <div className="hero__rp">
-        {card.calibrated && card.rating !== null ? (
+        {card.rating !== null ? (
           <>
             <b>{card.rating.toLocaleString()}</b>
-            <span>Rank Points</span>
+            <span>
+              {card.provisional
+                ? `Provisional · ${card.games_needed} ${
+                    card.games_needed === 1 ? "match" : "matches"
+                  } to be ranked`
+                : "Rank Points"}
+            </span>
           </>
         ) : (
           <>
             <b className="is-muted">Calibrating</b>
             <span>
-              {card.games_needed} {card.games_needed === 1 ? "match" : "matches"} to go
+              {card.games_to_rating}{" "}
+              {card.games_to_rating === 1 ? "match" : "matches"} to go
             </span>
           </>
         )}
@@ -269,7 +279,11 @@ function Stats({ card }: { card: Card }) {
         <div className="stat__lbl">Rank</div>
         <div className="stat__num">{card.calibrated && card.rank ? `#${card.rank}` : "—"}</div>
         <div className="stat__sub">
-          {card.calibrated ? card.band : `${card.games_needed} more to be ranked`}
+          {card.calibrated
+            ? card.band
+            : card.provisional
+              ? `${card.games_needed} more to be ranked`
+              : `${card.games_to_rating} more for Rank Points`}
         </div>
       </div>
     </section>
@@ -351,7 +365,11 @@ function History({
             <h2 className="h3">Match history</h2>
             <p className="muted" style={{ fontSize: 12.5 }}>
               {matches.length} {matches.length === 1 ? "match" : "matches"} ·{" "}
-              {card.calibrated ? card.season.name : "not ranked yet"}
+              {card.calibrated
+                ? card.season.name
+                : card.provisional
+                  ? "provisional"
+                  : "not ranked yet"}
             </p>
           </div>
           {matches.length > rows.length && (

@@ -47,7 +47,7 @@ const STEPS: Step[] = [
   {
     n: "05",
     title: "Get your Rank Points",
-    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your first 5 rated matches calibrate you onto the leaderboard.",
+    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your RP appears after 5 rated matches, tagged Provisional; after 15 you are calibrated and join the leaderboard.",
   },
   {
     n: "06",
@@ -61,6 +61,10 @@ const FAQ = [
   {
     q: "Why is my RP still hidden?",
     a: "Rank Points appear after 5 rated matches. Until then your profile shows how many games are left. RP also only moves once a finished bracket has been synced by an admin.",
+  },
+  {
+    q: "Why does my card say Provisional?",
+    a: "Between 5 and 15 rated matches your RP is shown, but you are not ranked yet. A short run is still too noisy to compare with a full season, so the card tags it Provisional and keeps you off the leaderboard. At 15 rated matches the tag clears and your rank and band appear.",
   },
   {
     q: "Why is a 0–0 match missing?",
@@ -232,8 +236,9 @@ export default function HowToPage() {
 
             <p className="guide-rp__note">
               The engine uses a constant K of 24, so a first game is scored
-              exactly like a fiftieth. Your first 5 rated matches calibrate you
-              and put you on the board; before that your RP is hidden.
+              exactly like a fiftieth. Your first 5 rated matches reveal your
+              RP; your first 15 calibrate you and put you on the board. Until
+              then your card is tagged <b>Provisional</b>.
             </p>
           </div>
         </section>

@@ -2162,7 +2162,7 @@ input[type="datetime-local"].input {
   color: var(--brand-bright);
   font-variant-numeric: tabular-nums;
 }
-/* An uncalibrated player's card is not a smaller number — it is no number. */
+/* A player under five rated games has no number yet — not a smaller one. */
 .hero__rp b.is-muted {
   font-size: 22px;
   color: var(--muted);

@@ -103,28 +103,35 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(photo)
 }
 
-// profileView renders the identity card. An uncalibrated player gets nulls for
-// the numbers they have not earned yet, plus how many games are still needed —
-// never a made-up RP (AC-R11.1).
+// profileView renders the identity card. RP appears once it is earned (five
+// rated games) and carries a Provisional flag until the player is ranked
+// (fifteen); rank and band stay null until then. A player who has not yet
+// reached five games gets how many are still needed — never a made-up RP
+// (AC-R11.1/D72).
 func profileView(p profile.Profile) map[string]any {
 	view := map[string]any{
-		"user_id":      p.UserID,
-		"username":     p.Username,
-		"avatar_url":   p.AvatarPath,
-		"season":       seasonView(p.Season),
-		"calibrated":   p.Calibrated,
-		"rating":       nil,
-		"rank":         nil,
-		"band":         "",
-		"games_needed": p.GamesNeeded,
-		"games":        p.Games,
-		"wins":         p.Wins,
-		"losses":       p.Losses,
-		"draws":        p.Draws,
-		"win_percent":  p.WinPercent,
+		"user_id":         p.UserID,
+		"username":        p.Username,
+		"avatar_url":      p.AvatarPath,
+		"season":          seasonView(p.Season),
+		"rating_visible":  p.RatingVisible,
+		"calibrated":      p.Calibrated,
+		"provisional":     p.Provisional,
+		"rating":          nil,
+		"rank":            nil,
+		"band":            "",
+		"games_needed":    p.GamesNeeded,
+		"games_to_rating": p.GamesToRating,
+		"games":           p.Games,
+		"wins":            p.Wins,
+		"losses":          p.Losses,
+		"draws":           p.Draws,
+		"win_percent":     p.WinPercent,
+	}
+	if p.RatingVisible {
+		view["rating"] = rating.DisplayRating(p.Rating)
 	}
 	if p.Calibrated {
-		view["rating"] = rating.DisplayRating(p.Rating)
 		view["rank"] = p.Rank
 		view["band"] = p.Band
 	}

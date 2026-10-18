@@ -56,13 +56,21 @@ type Profile struct {
 	AvatarPath string
 	Season     domain.Season
 
-	// Calibrated is false until the player has played enough rated games. Until
-	// then the page shows GameNeeded instead of RP, rank and band (R11.1).
-	Calibrated  bool
+	// RatingVisible is true once the player may see their own RP (five rated
+	// games). Before that the card shows GamesToRating instead (R11.1/D72).
+	RatingVisible bool
+	// Calibrated is true once the player is ranked (fifteen rated games). Until
+	// then there is no rank or band, but the RP is still shown when visible.
+	Calibrated bool
+	// Provisional is the window between the two: RP visible, not ranked.
+	Provisional bool
 	Rating      float64
 	Rank        int
 	Band        string
-	GamesNeeded int
+	// GamesToRating is how many rated games remain before RP appears, and
+	// GamesNeeded how many remain before the player is ranked (D72).
+	GamesToRating int
+	GamesNeeded   int
 
 	Games      int
 	Wins       int
@@ -100,10 +108,12 @@ func (s *Service) Profile(ctx context.Context, seasonID, userID string) (Profile
 	}
 	if err == nil {
 		p.Games, p.Wins, p.Losses, p.Draws = r.Games, r.Wins, r.Losses, r.Draws
+		p.RatingVisible = r.RatingVisible()
 		p.Calibrated = r.Calibrated()
-		// An uncalibrated player's RP is nobody's business yet — not even their
-		// own profile's: a half-calibrated card shows games to go instead (D25).
-		if p.Calibrated {
+		p.Provisional = r.Provisional()
+		// Five rated games earn the number, even though rank and band wait for
+		// the calibration gate (D25/D72).
+		if p.RatingVisible {
 			p.Rating = r.Rating
 		}
 	}
@@ -112,6 +122,9 @@ func (s *Service) Profile(ctx context.Context, seasonID, userID string) (Profile
 	}
 	if !p.Calibrated {
 		p.GamesNeeded = rating.CalibrationGames - p.Games
+		if !p.RatingVisible {
+			p.GamesToRating = rating.RatingVisibleGames - p.Games
+		}
 		return p, nil
 	}
 	if row, band, ok := ranked(board, userID); ok {

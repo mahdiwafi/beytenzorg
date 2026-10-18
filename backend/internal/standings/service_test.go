@@ -334,9 +334,10 @@ func TestRecordResultValidation(t *testing.T) {
 	}
 }
 
-// AC-R8.4/D23 — one tournament (≥8 rated games) is enough to calibrate, and the
-// player appears on the leaderboard only at the end of it.
-func TestCalibrationCompletesWithinOneEvent(t *testing.T) {
+// AC-R8.4/D72 — the leaderboard admits a player only at the fifteen-game
+// calibration gate; before that the RP may be visible, but the player is not
+// ranked.
+func TestCalibrationGateExcludesProvisionalPlayers(t *testing.T) {
 	svc, st, seasonID := newSeason(t)
 	p := seedUser(t, st, "grinder")
 	ctx := context.Background()

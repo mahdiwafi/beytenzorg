@@ -116,10 +116,11 @@ func TestProfileRoutesAuthBoundary(t *testing.T) {
 	}
 }
 
-// AC-R11.1 — a calibrated player's card carries RP, record, win % and rank; an
-// uncalibrated player's card carries how many games are still needed and no RP
-// at all — out of the same endpoint, for anyone signed in.
-func TestProfileViewCalibratedAndCalibrating(t *testing.T) {
+// AC-R11.1/D72 — a ranked player's card carries RP, record, win % and rank; a
+// provisional player's card carries the RP and the games left before ranking,
+// but no rank or band; a player under five games carries no RP at all. All out
+// of the same endpoint, for anyone signed in.
+func TestProfileViewCalibratedProvisionalAndHidden(t *testing.T) {
 	h, st := newApp(t)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
 	seasonID := createSeason(t, h, admin)
@@ -130,44 +131,71 @@ func TestProfileViewCalibratedAndCalibrating(t *testing.T) {
 	if err != nil {
 		t.Fatalf("user: %v", err)
 	}
-	seedCard(t, st, seasonID, top.ID, 1380, 12, 9, 3, 0)
+	seedCard(t, st, seasonID, top.ID, 1380, 18, 14, 4, 0)
+
+	registerToken(t, h, "provisional@example.com", "provisional_player")
+	provisional, err := st.GetUserByUsername(context.Background(), "provisional_player")
+	if err != nil {
+		t.Fatalf("provisional: %v", err)
+	}
+	seedCard(t, st, seasonID, provisional.ID, 1420, rating.CalibrationGames-3, 9, 3, 0)
 
 	registerToken(t, h, "rookie@example.com", "rookie")
 	rookie, err := st.GetUserByUsername(context.Background(), "rookie")
 	if err != nil {
 		t.Fatalf("rookie: %v", err)
 	}
-	seedCard(t, st, seasonID, rookie.ID, 1310, rating.CalibrationGames-3, 4, 1, 0)
+	seedCard(t, st, seasonID, rookie.ID, 1310, rating.RatingVisibleGames-3, 1, 1, 0)
 
 	p := card(t, h, viewer, top.ID)
-	if p["username"] != "top_player" || p["calibrated"] != true {
+	if p["username"] != "top_player" || p["calibrated"] != true || p["provisional"] != false {
 		t.Errorf("card = %v, want a calibrated top_player", p)
 	}
 	if p["rating"] != float64(1380) || p["rank"] != float64(1) || p["band"] != "Top 20%" {
 		t.Errorf("numbers = %v/%v/%v, want 1380 / rank 1 / Top 20%%", p["rating"], p["rank"], p["band"])
 	}
-	if p["games"] != float64(12) || p["wins"] != float64(9) || p["losses"] != float64(3) || p["win_percent"] != float64(75) {
-		t.Errorf("record = %v, want 9-3 of 12 (75%%)", p)
+	if p["games"] != float64(18) || p["wins"] != float64(14) || p["losses"] != float64(4) || p["win_percent"] != float64(78) {
+		t.Errorf("record = %v, want 14-4 of 18 (78%%)", p)
 	}
-	if p["games_needed"] != float64(0) {
-		t.Errorf("games_needed = %v, want 0 once calibrated", p["games_needed"])
+	if p["games_needed"] != float64(0) || p["games_to_rating"] != float64(0) {
+		t.Errorf("games_needed/to_rating = %v/%v, want 0/0 once calibrated", p["games_needed"], p["games_to_rating"])
 	}
 	if season, _ := p["season"].(map[string]any); season == nil || season["id"] != seasonID {
 		t.Errorf("season = %v, want the current one", p["season"])
 	}
 
-	// The same call, for a player who is not ranked yet: three games in, five
-	// to go, and no RP on the card even though the season row holds one.
-	r := card(t, h, viewer, rookie.ID)
-	if r["calibrated"] != false {
-		t.Errorf("rookie calibrated = %v, want false", r["calibrated"])
+	// A provisional player holds more RP than the rank-1 player, but the card
+	// tags it and withholds rank and band (D72).
+	r := card(t, h, viewer, provisional.ID)
+	if r["calibrated"] != false || r["provisional"] != true || r["rating_visible"] != true {
+		t.Errorf("provisional flags = %v/%v/%v, want false/true/true",
+			r["calibrated"], r["provisional"], r["rating_visible"])
 	}
-	if r["rating"] != nil || r["rank"] != nil || r["band"] != "" {
-		t.Errorf("rookie numbers = %v/%v/%v, want no RP, rank or band", r["rating"], r["rank"], r["band"])
+	if r["rating"] != float64(1420) || r["rank"] != nil || r["band"] != "" {
+		t.Errorf("provisional numbers = %v/%v/%v, want 1420 with no rank or band",
+			r["rating"], r["rank"], r["band"])
 	}
-	if r["games_needed"] != float64(3) || r["games"] != float64(rating.CalibrationGames-3) {
-		t.Errorf("rookie games = %v with %v to go, want %d with 3 to go",
-			r["games"], r["games_needed"], rating.CalibrationGames-3)
+	if r["games_needed"] != float64(3) || r["games_to_rating"] != float64(0) ||
+		r["games"] != float64(rating.CalibrationGames-3) {
+		t.Errorf("provisional games = %v, %v to rank, %v to rating; want %d, 3, 0",
+			r["games"], r["games_needed"], r["games_to_rating"], rating.CalibrationGames-3)
+	}
+
+	// Under five games the season row holds an RP, but the card must not leak it.
+	hidden := card(t, h, viewer, rookie.ID)
+	if hidden["calibrated"] != false || hidden["provisional"] != false || hidden["rating_visible"] != false {
+		t.Errorf("rookie flags = %v/%v/%v, want false/false/false",
+			hidden["calibrated"], hidden["provisional"], hidden["rating_visible"])
+	}
+	if hidden["rating"] != nil || hidden["rank"] != nil || hidden["band"] != "" {
+		t.Errorf("rookie numbers = %v/%v/%v, want no RP, rank or band", hidden["rating"], hidden["rank"], hidden["band"])
+	}
+	if hidden["games_to_rating"] != float64(3) ||
+		hidden["games_needed"] != float64(rating.CalibrationGames-(rating.RatingVisibleGames-3)) ||
+		hidden["games"] != float64(rating.RatingVisibleGames-3) {
+		t.Errorf("rookie games = %v with %v to rating and %v to rank, want %d with 3 and %d",
+			hidden["games"], hidden["games_to_rating"], hidden["games_needed"],
+			rating.RatingVisibleGames-3, rating.CalibrationGames-(rating.RatingVisibleGames-3))
 	}
 }
 

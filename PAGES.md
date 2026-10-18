@@ -99,8 +99,9 @@ one screen without an account, and a player looks for their own name.
   Participant (no award).
 - If the visitor *is* signed in: their own row highlighted, and the board becomes the
   way into their profile.
-- Uncalibrated players (fewer than 8 rated games) are **not** on the board at all —
-  there is no "greyed out" row to design.
+- Provisional players (fewer than 15 rated games) are **not** on the board at all —
+  there is no "greyed out" row to design. Their RP is visible on their own profile
+  from five games, carrying a **Provisional** chip until they are calibrated (D72).
 - Empty-ish state: a fresh season with nobody calibrated yet.
 
 **Row tap →** `/players/<id>` (needs an account; a signed-out tap is the natural
@@ -178,8 +179,9 @@ queue.
 
 **What it is for:** the player's identity card in the community.
 
-- **Avatar** (placeholder when none), username, **RP** or **calibrating — n of 8
-  games**, rank + band once calibrated, W/L/D, games played, **win %**.
+- **Avatar** (placeholder when none), username, **RP** — tagged **Provisional**
+  until 15 rated games — or **calibrating — n of 5 games**, rank + band once
+  calibrated, W/L/D, games played, **win %**.
 - **Match history**, newest first: **opponent** (a guest's bracket name counts),
   **±RP** that match moved them, **event**, **date**. A guest opponent has no ±RP for
   their side.
@@ -307,8 +309,9 @@ it must answer one question — *is this the right player, and are they paid?*
 - **Share images** for WhatsApp (event join link).
 - **States to draw once, reused everywhere:** empty, loading (skeleton), error +
   retry, offline/at-the-venue, "you need an account to do this", 404.
-- **The calibrating state:** `calibrating` with "n of 8 games" instead of a
-  number is a first-class state, on the board's profile and on a player's card.
+- **The calibrating state:** `calibrating` with "n of 5 games" instead of a
+  number is a first-class state; from five games the number appears with a
+  **Provisional** chip until 15 rated games calibrate the player (D72).
 
 ---
 
