@@ -75,6 +75,10 @@ const FAQ = [
     a: "A win is worth more when your opponent is rated above you, and a decisive 4–0 moves a little more than a close 4–3. Both players’ ratings move by the same amount in opposite directions.",
   },
   {
+    q: "In what order are matches scored?",
+    a: "Backwards. A sync grades the last game played first and works back to the first, by the time the bracket recorded each result — so an early game is measured against the rating your opponent finished the event with.",
+  },
+  {
     q: "How do I get into the bracket?",
     a: "Register on the Events page, then check in at the desk on tournament day. The admin builds the bracket from the players who checked in.",
   },
@@ -198,6 +202,21 @@ export default function HowToPage() {
               </div>
             </div>
 
+            <div className="guide-order">
+              <p className="kicker">Graded in reverse</p>
+              <p>
+                When an event is synced, its matches are scored <b>backwards</b>:
+                the <b>last game played is graded first</b>, then the one before
+                it, all the way back to the <b>first game of the event</b> — by
+                the time the bracket recorded each result. (The top cut is graded
+                before the group stage for the same reason.) An early opponent is
+                therefore measured against the rating they had <i>after</i> all
+                their later games — the rating they finished the event with.
+                Beat someone in the group stage who then went on a deep run, and
+                that win is scored against the stronger player they became.
+              </p>
+            </div>
+
             <div className="guide-example">
               <p className="kicker">A worked example</p>
               <p>
@@ -214,10 +233,7 @@ export default function HowToPage() {
             <p className="guide-rp__note">
               The engine uses a constant K of 24, so a first game is scored
               exactly like a fiftieth. Your first 5 rated matches calibrate you
-              and put you on the board; before that your RP is hidden. Inside an
-              event the season is graded newest match first, so a group win over
-              someone who later reached the final is measured against the rating
-              they finished with.
+              and put you on the board; before that your RP is hidden.
             </p>
           </div>
         </section>

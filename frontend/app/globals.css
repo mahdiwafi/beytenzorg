@@ -2603,6 +2603,25 @@ input[type="datetime-local"].input {
   margin-top: 5px;
   max-width: 64ch;
 }
+/* D57 — the replay order is part of the rule, not a footnote: an early game
+   is graded against the rating its opponent finished the event with. */
+.guide-order {
+  border: 1px solid var(--border-brand);
+  border-radius: var(--r-md);
+  background: var(--lime-soft);
+  padding: 14px 16px;
+}
+.guide-order p:last-child {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+  margin-top: 5px;
+  max-width: 64ch;
+}
+.guide-order b,
+.guide-order i {
+  color: var(--fg);
+}
 .guide-rp__note {
   border-top: 1px solid var(--border);
   padding-top: 14px;
