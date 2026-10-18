@@ -392,7 +392,7 @@ function History({
       {matches.length === 0 ? (
         <div className="empty" style={{ marginTop: 14 }}>
           {own
-            ? "No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 8 ratings put you on the board."
+            ? "No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches put you on the board."
             : "No rated matches yet this season."}
         </div>
       ) : rows.length === 0 ? (

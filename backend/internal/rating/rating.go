@@ -27,8 +27,8 @@ const (
 	// about a 76% expected win.
 	Divisor = 400.0
 	// CalibrationGames is the rated games needed before a player appears on the
-	// leaderboard (R8.4). With K constant it is only a visibility gate (D57).
-	CalibrationGames = 8
+	// leaderboard (R8.4/D69). With K constant it is only a visibility gate (D57).
+	CalibrationGames = 5
 	// K is the one K-factor every rated game is scored with (R8.2/D57). It used
 	// to ramp 40 → 24 across the calibration window; the replay folds an event's
 	// matches newest-first, so a game is measured against the opponent the

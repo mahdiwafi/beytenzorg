@@ -128,7 +128,7 @@ func TestGuestOpponent(t *testing.T) {
 
 // A full calibration window: a player winning every game against guests climbs
 // monotonically and lands calibrated. The anchor never moves, so each win is
-// worth a little less than the last — the first is +12, the eighth is under it.
+// worth a little less than the last — the first is +12, the fifth is under it.
 func TestCalibrationWindowAgainstGuests(t *testing.T) {
 	s := NewState("u1")
 	prev := s.Rating
@@ -149,9 +149,9 @@ func TestCalibrationWindowAgainstGuests(t *testing.T) {
 	if s.Wins != CalibrationGames || s.Losses != 0 || s.Draws != 0 {
 		t.Errorf("record = %dW-%dL-%dD", s.Wins, s.Losses, s.Draws)
 	}
-	// AC-R8.6 — eight wins over the unmoving anchor: the first is +12 and the
-	// last barely over +7, summing to 1285.26.
-	approx(t, "8-0 from base", s.Rating, 1285.26, 0.01)
+	// AC-R8.6 — five wins over the unmoving anchor: the first is +12 and the
+	// last about +10.4, summing to 1256.01.
+	approx(t, "5-0 from base", s.Rating, 1256.01, 0.01)
 }
 
 func TestDisplayRating(t *testing.T) {
