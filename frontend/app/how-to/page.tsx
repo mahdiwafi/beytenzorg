@@ -83,6 +83,10 @@ const FAQ = [
     a: "Use Forgot password on the sign-in page. An admin will issue a one-time temporary password, which you can replace from Account after signing in.",
   },
   {
+    q: "Can my RP drop to zero?",
+    a: "No. RP has a floor of 1000, so no losing run can take you below it. There is no ceiling — the season reset is what keeps the numbers in check, not a cap.",
+  },
+  {
     q: "What are the bands?",
     a: "Ranked players are grouped into Top 20%, Top 60% and Participant by Rank Points. The board always shows where you stand this season.",
   },
@@ -188,7 +192,8 @@ export default function HowToPage() {
                   Both players move together, so a match is zero-sum. A scoreless
                   0–0 is a no-show and is not rated. A match against someone
                   without an account still counts, with them treated as a
-                  1200-rated guest.
+                  1200-rated guest. RP can never fall below <b>1000</b> — a bad
+                  run is capped at the floor — and there is no ceiling.
                 </p>
               </div>
             </div>
