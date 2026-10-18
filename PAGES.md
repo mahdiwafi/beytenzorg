@@ -9,11 +9,12 @@
 > pages (`/events`, `/me/registrations`, `/admin`, `/account`) and becomes its own URL ·
 > **[new]** not built yet.
 
-> **Built so far:** the board at `/` (podium, bands, the visitor's own line, every row a
-> link to its player), `/leaderboard` as a redirect, the three auth screens, one navbar,
-> the profiles (`/me`, `/me/matches`, `/players/<id>`) and the signed-in app as four
-> URLs — `/events`, `/me/registrations`, `/admin`, `/account`. The routes still marked
-> **[split]** live inside one of those four; they move to their own URLs next.
+> **Built so far:** the board at `/` (podium, bands, the unranked Calibrating list, the
+> visitor's own line, every row a link to its player), `/leaderboard` as a redirect,
+> the three auth screens, one navbar, the profiles (`/me`, `/me/matches`,
+> `/players/<id>`) and the signed-in app as four URLs — `/events`,
+> `/me/registrations`, `/admin`, `/account`. The routes still marked **[split]** live
+> inside one of those four; they move to their own URLs next.
 
 ---
 
@@ -93,16 +94,19 @@ one screen without an account, and a player looks for their own name.
 
 - Season name + "when it last moved" (it is a snapshot, D59 — the board changes when
   an admin syncs a finished bracket, not after every match).
-- A ranked list of **calibrated players only**: rank, **avatar**, username, **RP**,
+- A **ranked list of calibrated players only**: rank, **avatar**, username, **RP**,
   **band**, **win %**.
+- Below the ranked bands, a **Calibrating** section lists everyone else with a season
+  row, **unranked**: provisional players (5–14 games) show their RP with a
+  **Provisional** chip, and players under five games show a dash plus the games
+  remaining to RP. No rank numbers and no band, so they can never displace an
+  established player (D72/D73).
 - The **top 10 highlighted** regardless of band; bands are **Top 20%**, **Top 60%**,
   Participant (no award).
 - If the visitor *is* signed in: their own row highlighted, and the board becomes the
-  way into their profile.
-- Provisional players (fewer than 15 rated games) are **not** on the board at all —
-  there is no "greyed out" row to design. Their RP is visible on their own profile
-  from five games, carrying a **Provisional** chip until they are calibrated (D72).
-- Empty-ish state: a fresh season with nobody calibrated yet.
+  way into their profile — including when their own row sits in the Calibrating list.
+- Empty-ish state: a fresh season with nobody calibrated yet, and the all-empty state
+  ("nobody has played a rated match yet").
 
 **Row tap →** `/players/<id>` (needs an account; a signed-out tap is the natural
 place to offer one).

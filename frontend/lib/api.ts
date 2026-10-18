@@ -238,10 +238,30 @@ export type LeaderboardBand = {
   players: LeaderboardPlayer[];
 };
 
+// A player with a season row who is not ranked yet (D72). They are shown on the
+// board, unranked, so the whole field is visible. `rating` is null until five
+// rated games (`games_to_rating` counts down to that); `provisional` is true
+// from five until fifteen (`games_needed` counts down to being ranked).
+export type CalibratingPlayer = {
+  user_id: string;
+  username: string;
+  avatar_url: string;
+  rating: number | null;
+  rating_visible: boolean;
+  provisional: boolean;
+  wins: number;
+  losses: number;
+  draws: number;
+  games: number;
+  games_needed: number;
+  games_to_rating: number;
+};
+
 export type Leaderboard = {
   season: Season;
   players: number; // the percentile pool: RP-calibrated players only
   bands: LeaderboardBand[];
+  calibrating: CalibratingPlayer[]; // unranked: provisional and still-hidden players
 };
 
 // The homepage. Public — no token, and no season means the current one.

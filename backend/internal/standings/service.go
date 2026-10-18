@@ -61,6 +61,16 @@ type Row struct {
 	// none — the client then draws its own placeholder (R9.3/R11.3).
 	AvatarPath string
 	Top10      bool
+
+	// The two-gate state (D72). A ranked row is always visible and never
+	// provisional; an unranked row may be either. Rating is only serialized when
+	// RatingVisible is true, so a sub-five-game row never leaks its number.
+	RatingVisible bool
+	Provisional   bool
+	// GamesToRating is how many rated games remain before the RP appears, and
+	// GamesNeeded how many remain before the player is ranked.
+	GamesToRating int
+	GamesNeeded   int
 }
 
 // AvatarPath is the one public per-player image (R11.3). It is a path, not an
@@ -80,16 +90,20 @@ type Band struct {
 }
 
 // Leaderboard is a season's standings (SPEC §5). NumPlayers is the percentile
-// pool: RP-calibrated players only, never the raw headcount (D25).
+// pool: RP-calibrated players only, never the raw headcount (D25). Calibrating
+// holds everyone else with a season row — the provisional and still-hidden
+// players — so the board can show the whole field without ranking them (D72).
 type Leaderboard struct {
-	Season     domain.Season
-	NumPlayers int
-	Bands      []Band
+	Season      domain.Season
+	NumPlayers  int
+	Bands       []Band
+	Calibrating []Row
 }
 
 // Leaderboard ranks a season's calibrated players and splits them into bands.
-// Only calibrated players appear; an uncalibrated player is not listed at all
-// (D25).
+// Calibrated players form the percentile pool; everyone else with a season row
+// is listed separately under Calibrating, with the RP withheld until five games
+// (D25/D72).
 func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard, error) {
 	season, err := s.st.GetSeason(ctx, seasonID)
 	if err != nil {
@@ -100,20 +114,37 @@ func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard
 		return Leaderboard{}, err
 	}
 	ranked := make([]domain.PlayerRating, 0, len(all))
+	calibrating := make([]domain.PlayerRating, 0, len(all))
 	for _, r := range all {
 		if r.Calibrated() {
 			ranked = append(ranked, r)
+		} else {
+			calibrating = append(calibrating, r)
 		}
 	}
 	sortRatings(ranked)
+	sortCalibrating(calibrating)
 
 	rows := make([]Row, len(ranked))
 	for i, r := range ranked {
 		rows[i] = Row{
 			Rank: i + 1, UserID: r.UserID, Username: r.Username, Rating: r.Rating,
 			Wins: r.Wins, Losses: r.Losses, Draws: r.Draws, Games: r.Games,
-			AvatarPath: AvatarPath(r.UserID, r.HasAvatar),
-			Top10:      i+1 <= TopHighlight,
+			AvatarPath:    AvatarPath(r.UserID, r.HasAvatar),
+			Top10:         i+1 <= TopHighlight,
+			RatingVisible: true,
+		}
+	}
+	waiting := make([]Row, len(calibrating))
+	for i, r := range calibrating {
+		waiting[i] = Row{
+			UserID: r.UserID, Username: r.Username, Rating: r.Rating,
+			Wins: r.Wins, Losses: r.Losses, Draws: r.Draws, Games: r.Games,
+			AvatarPath:    AvatarPath(r.UserID, r.HasAvatar),
+			RatingVisible: r.RatingVisible(),
+			Provisional:   r.Provisional(),
+			GamesToRating: max(0, rating.RatingVisibleGames-r.Games),
+			GamesNeeded:   max(0, rating.CalibrationGames-r.Games),
 		}
 	}
 	top20 := percentileCount(bandTop20Percent, len(rows))
@@ -126,6 +157,7 @@ func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard
 			{Label: BandLabelTop60, Awarded: true, Players: rows[top20:top60]},
 			{Label: BandLabelParticipant, Awarded: false, Players: rows[top60:]},
 		},
+		Calibrating: waiting,
 	}, nil
 }
 
@@ -494,6 +526,28 @@ func sortRatings(rs []domain.PlayerRating) {
 	sort.SliceStable(rs, func(i, j int) bool {
 		if rs[i].Rating != rs[j].Rating {
 			return rs[i].Rating > rs[j].Rating
+		}
+		if rs[i].Username != rs[j].Username {
+			return rs[i].Username < rs[j].Username
+		}
+		return rs[i].UserID < rs[j].UserID
+	})
+}
+
+// sortCalibrating orders the unranked section: provisional players (RP visible)
+// first, by RP, then the still-hidden players by games played. It uses the same
+// stable tie-breaking as sortRatings so two reads of one season never shuffle.
+func sortCalibrating(rs []domain.PlayerRating) {
+	sort.SliceStable(rs, func(i, j int) bool {
+		vi, vj := rs[i].RatingVisible(), rs[j].RatingVisible()
+		if vi != vj {
+			return vi
+		}
+		if vi && rs[i].Rating != rs[j].Rating {
+			return rs[i].Rating > rs[j].Rating
+		}
+		if rs[i].Games != rs[j].Games {
+			return rs[i].Games > rs[j].Games
 		}
 		if rs[i].Username != rs[j].Username {
 			return rs[i].Username < rs[j].Username

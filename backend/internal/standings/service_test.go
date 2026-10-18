@@ -59,8 +59,9 @@ func seedRatings(t *testing.T, st *store.MemoryStore, seasonID string, rows ...d
 	}
 }
 
-// AC-R9.1/AC-R9.2 — only calibrated players are listed, in RP order, split into
-// the three percentile bands with the top ten highlighted.
+// AC-R9.1/AC-R9.2/D72 — calibrated players are ranked in RP order and split
+// into the three percentile bands; a provisional player is shown separately,
+// unranked, and never counts toward the bands or the pool.
 func TestLeaderboardBandsAndHighlights(t *testing.T) {
 	svc, st, seasonID := newSeason(t)
 	rows := make([]domain.PlayerRating, 0, 13)
@@ -107,6 +108,18 @@ func TestLeaderboardBandsAndHighlights(t *testing.T) {
 	last := lastBand[len(lastBand)-1]
 	if last.Rank != 12 || last.Top10 {
 		t.Errorf("rank 12 = %+v, want unhighlighted", last)
+	}
+	// D72 — the rookie is not hidden: they appear below the bands, unranked,
+	// with their RP visible and the Provisional mark.
+	if len(board.Calibrating) != 1 {
+		t.Fatalf("calibrating = %d, want 1", len(board.Calibrating))
+	}
+	waiting := board.Calibrating[0]
+	if waiting.Username != "rookie" || waiting.Rank != 0 || waiting.Rating != 1500 {
+		t.Errorf("waiting row = %+v, want rookie unranked at 1500", waiting)
+	}
+	if !waiting.RatingVisible || !waiting.Provisional || waiting.GamesToRating != 0 || waiting.GamesNeeded != 1 {
+		t.Errorf("waiting state = %+v, want visible+provisional, 0 to RP, 1 to ranked", waiting)
 	}
 }
 
@@ -334,9 +347,9 @@ func TestRecordResultValidation(t *testing.T) {
 	}
 }
 
-// AC-R8.4/D72 — the leaderboard admits a player only at the fifteen-game
-// calibration gate; before that the RP may be visible, but the player is not
-// ranked.
+// AC-R8.4/D72 — the leaderboard ranks a player only at the fifteen-game
+// calibration gate; before that the RP is visible but the player sits in the
+// unranked Calibrating list.
 func TestCalibrationGateExcludesProvisionalPlayers(t *testing.T) {
 	svc, st, seasonID := newSeason(t)
 	p := seedUser(t, st, "grinder")
@@ -367,6 +380,12 @@ func TestCalibrationGateExcludesProvisionalPlayers(t *testing.T) {
 	if board.NumPlayers != 0 {
 		t.Fatalf("players after %d games = %d, want 0", rating.CalibrationGames-1, board.NumPlayers)
 	}
+	if len(board.Calibrating) != 1 {
+		t.Fatalf("calibrating after %d games = %d, want 1", rating.CalibrationGames-1, len(board.Calibrating))
+	}
+	if row := board.Calibrating[0]; !row.RatingVisible || !row.Provisional || row.GamesNeeded != 1 {
+		t.Errorf("calibrating row = %+v, want visible+provisional with 1 game to go", row)
+	}
 
 	play(rating.CalibrationGames - 1)
 	board, err = svc.Leaderboard(ctx, seasonID)
@@ -376,12 +395,51 @@ func TestCalibrationGateExcludesProvisionalPlayers(t *testing.T) {
 	if board.NumPlayers != 1 {
 		t.Fatalf("players after %d games = %d, want 1", rating.CalibrationGames, board.NumPlayers)
 	}
+	if len(board.Calibrating) != 0 {
+		t.Errorf("calibrating after %d games = %d, want 0", rating.CalibrationGames, len(board.Calibrating))
+	}
 	row := board.Bands[0].Players[0]
 	if row.Username != "grinder" || !row.Top10 || row.Games != rating.CalibrationGames {
 		t.Errorf("row = %+v", row)
 	}
 	if row.Wins != rating.CalibrationGames || row.Losses != 0 {
 		t.Errorf("record = %d-%d, want %d-0", row.Wins, row.Losses, rating.CalibrationGames)
+	}
+}
+
+// D72 — the Calibrating list shows everyone with a season row, including
+// players whose RP is still hidden (under five games). Provisional players
+// come first, by RP; hidden players follow by games played, and the board
+// carries their countdowns rather than a number.
+func TestCalibratingListShowsHiddenPlayers(t *testing.T) {
+	svc, st, seasonID := newSeason(t)
+	hidden := seedUser(t, st, "rookie")
+	visible := seedUser(t, st, "grinder")
+	seedRatings(t, st, seasonID,
+		rankRow(hidden.ID, 1180, rating.RatingVisibleGames-3),
+		rankRow(visible.ID, 1240, rating.CalibrationGames-1),
+	)
+
+	board, err := svc.Leaderboard(context.Background(), seasonID)
+	if err != nil {
+		t.Fatalf("leaderboard: %v", err)
+	}
+	if len(board.Calibrating) != 2 {
+		t.Fatalf("calibrating = %d, want 2", len(board.Calibrating))
+	}
+	first := board.Calibrating[0]
+	if first.Username != "grinder" || !first.RatingVisible || !first.Provisional {
+		t.Errorf("first = %+v, want the provisional grinder", first)
+	}
+	if first.GamesToRating != 0 || first.GamesNeeded != 1 {
+		t.Errorf("grinder countdown = %d/%d, want 0 to RP and 1 to ranked", first.GamesToRating, first.GamesNeeded)
+	}
+	second := board.Calibrating[1]
+	if second.Username != "rookie" || second.RatingVisible || second.Provisional {
+		t.Errorf("second = %+v, want the hidden rookie", second)
+	}
+	if second.GamesToRating != 3 || second.GamesNeeded != rating.CalibrationGames-(rating.RatingVisibleGames-3) {
+		t.Errorf("rookie countdown = %d to RP, %d to ranked", second.GamesToRating, second.GamesNeeded)
 	}
 }
 

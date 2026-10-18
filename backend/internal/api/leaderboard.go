@@ -153,9 +153,35 @@ func leaderboardView(b standings.Leaderboard) map[string]any {
 			"players": players,
 		})
 	}
+	// Players who are not ranked yet are still shown — the board lists them
+	// below the bands, unranked (D72). Their RP is null until five rated games,
+	// so a sub-five row never leaks a number the player cannot see themselves.
+	calibrating := make([]map[string]any, 0, len(b.Calibrating))
+	for _, p := range b.Calibrating {
+		var rp *int
+		if p.RatingVisible {
+			display := rating.DisplayRating(p.Rating)
+			rp = &display
+		}
+		calibrating = append(calibrating, map[string]any{
+			"user_id":         p.UserID,
+			"username":        p.Username,
+			"avatar_url":      p.AvatarPath,
+			"rating":          rp,
+			"rating_visible":  p.RatingVisible,
+			"provisional":     p.Provisional,
+			"wins":            p.Wins,
+			"losses":          p.Losses,
+			"draws":           p.Draws,
+			"games":           p.Games,
+			"games_needed":    p.GamesNeeded,
+			"games_to_rating": p.GamesToRating,
+		})
+	}
 	return map[string]any{
-		"season":  seasonView(b.Season),
-		"players": b.NumPlayers,
-		"bands":   bands,
+		"season":      seasonView(b.Season),
+		"players":     b.NumPlayers,
+		"bands":       bands,
+		"calibrating": calibrating,
 	}
 }

@@ -110,6 +110,61 @@ func TestLeaderboardEmptySeason(t *testing.T) {
 			t.Errorf("band %d holds %d players, want 0", i, len(players))
 		}
 	}
+	calibrating, _ := body["calibrating"].([]any)
+	if len(calibrating) != 0 {
+		t.Errorf("calibrating = %d, want 0", len(calibrating))
+	}
+}
+
+// AC-R9.3/D72 — the board shows the whole field: ranked players in the bands,
+// and everyone still calibrating in a separate unranked list. A provisional
+// player carries their RP; a player under five games carries null, so the API
+// never publishes a number the player cannot see on their own profile.
+func TestLeaderboardCalibratingList(t *testing.T) {
+	h, st := newApp(t)
+	adminTok := registerToken(t, h, "admin@example.com", "admin")
+	seasonID := createSeason(t, h, adminTok)
+
+	seedRanked(t, st, seasonID, "ranked", 1300, rating.CalibrationGames)
+	seedRanked(t, st, seasonID, "provisional", 1250, rating.CalibrationGames-1)
+	seedRanked(t, st, seasonID, "hidden", 1200, rating.RatingVisibleGames-1)
+
+	rec, body := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("leaderboard: got %d, want 200; body=%v", rec.Code, body)
+	}
+	if body["players"] != float64(1) {
+		t.Errorf("players = %v, want 1 (calibrated only)", body["players"])
+	}
+	rows, _ := body["calibrating"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("calibrating = %d, want 2", len(rows))
+	}
+
+	first, _ := rows[0].(map[string]any)
+	if first["username"] != "provisional" || first["rating"] != float64(1250) {
+		t.Errorf("first = %v, want provisional at 1250", first)
+	}
+	if first["rating_visible"] != true || first["provisional"] != true {
+		t.Errorf("provisional flags = %v/%v, want true/true", first["rating_visible"], first["provisional"])
+	}
+	if first["games_needed"] != float64(1) || first["games_to_rating"] != float64(0) {
+		t.Errorf("provisional countdown = %v/%v, want 1/0", first["games_needed"], first["games_to_rating"])
+	}
+	if _, ok := first["rank"]; ok {
+		t.Errorf("calibrating row carries a rank: %v", first)
+	}
+
+	second, _ := rows[1].(map[string]any)
+	if second["username"] != "hidden" || second["rating"] != nil {
+		t.Errorf("second = %v, want hidden with a null rating", second)
+	}
+	if second["rating_visible"] != false || second["provisional"] != false {
+		t.Errorf("hidden flags = %v/%v, want false/false", second["rating_visible"], second["provisional"])
+	}
+	if second["games_to_rating"] != float64(1) {
+		t.Errorf("games_to_rating = %v, want 1", second["games_to_rating"])
+	}
 }
 
 // countingStore records how often the board's pool is read, so a test can tell
