@@ -207,6 +207,47 @@ func (s *Service) RecordResult(ctx context.Context, in ApplyInput) (domain.Match
 	return match, true, nil
 }
 
+// RecordResults records a whole sync's finished matches in one store call
+// (R10.4). It is the batch form of RecordResult: the same rules — a score the
+// engine can fold, at least one tracked side, an external id that is never
+// counted twice, and the bracket-owned score, stage and play order refreshed on
+// the way through (R10.2/R10.4) —
+// but with one season check and one roundtrip for the whole bracket. The
+// returned counts are how many rows were new and how many a previous sync had
+// already recorded.
+func (s *Service) RecordResults(ctx context.Context, ins []ApplyInput) (applied, already int, err error) {
+	if len(ins) == 0 {
+		return 0, 0, nil
+	}
+	// One check for the whole batch: the insert would fail on a missing season
+	// anyway, but this keeps the error the same as RecordResult's.
+	if _, err := s.st.GetSeason(ctx, ins[0].SeasonID); err != nil {
+		return 0, 0, err
+	}
+	matches := make([]domain.MatchResult, 0, len(ins))
+	for _, in := range ins {
+		scoreA, ok := normalizeScore(in.ScoreA)
+		if !ok {
+			return 0, 0, domain.ErrInvalidInput
+		}
+		if in.A.UserID == "" && in.B.UserID == "" {
+			// Two guests move nobody: there is nothing to record.
+			return 0, 0, domain.ErrInvalidInput
+		}
+		matches = append(matches, domain.MatchResult{
+			ID: id.New(), SeasonID: in.SeasonID, EventID: in.EventID,
+			Source: in.Source, ExternalID: in.ExternalID,
+			A: in.A, B: in.B, ScoreA: scoreA,
+			Stage: in.Stage, PlayOrder: in.PlayOrder, CreatedAt: s.now().UTC(),
+		})
+	}
+	applied, err = s.st.RecordMatches(ctx, matches)
+	if err != nil {
+		return 0, 0, err
+	}
+	return applied, len(matches) - applied, nil
+}
+
 // RebuildReport is what one Rebuild did (R9.5) — enough for the admin's sync
 // banner to say whether the board actually moved (R10.5/R10.6).
 type RebuildReport struct {

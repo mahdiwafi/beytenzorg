@@ -62,6 +62,10 @@ type Match struct {
 	// reproducible from the stored results (R10.2). Zero when the API does not
 	// report one.
 	PlayOrder int64
+	// Tie is Challonge's own draw flag. A round-robin game may be scored as a
+	// draw (no winner), which the RP replay records as ScoreDraw rather than
+	// skipping (R10.4).
+	Tie       bool
 	Player1ID *int64
 	Player2ID *int64
 	WinnerID  *int64
@@ -306,6 +310,10 @@ type MatchRow struct {
 	Player1    *MatchPlayer `json:"player1,omitempty"`
 	Player2    *MatchPlayer `json:"player2,omitempty"`
 	Winner     string       `json:"winner"`
+	// Draw marks a completed match nobody won on points — Challonge's `tie`
+	// flag, or a scoreless 0–0 result. It is what the sync records as a draw
+	// (R10.4), and the match list must not draw a winner's check on it.
+	Draw bool `json:"draw"`
 }
 
 // EventMatchesView is the read-model behind the event's "view all matches"
@@ -389,7 +397,14 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 		}
 		row.Player1 = playerOf(byID, m.Player1ID)
 		row.Player2 = playerOf(byID, m.Player2ID)
-		row.Winner = winnerLabel(m, row.Player1, row.Player2)
+		row.Draw = m.State == MatchComplete && IsDraw(m.Scores, m.Tie)
+		if row.Draw {
+			// A draw has no winning side to highlight, whichever id Challonge
+			// kept for the bracket's sake.
+			row.Winner = ""
+		} else {
+			row.Winner = winnerLabel(m, row.Player1, row.Player2)
+		}
 		if stage == domain.StageGroup {
 			view.GroupTotal++
 		} else {
@@ -409,6 +424,20 @@ func playerOf(byID map[int64]Participant, id *int64) *MatchPlayer {
 		return &MatchPlayer{ID: fmt.Sprintf("%d", *id), Name: "?"}
 	}
 	return &MatchPlayer{ID: fmt.Sprintf("%d", p.ID), Name: p.Name}
+}
+
+// IsDraw reports whether a finished match counts as a draw (R10.4): either
+// Challonge's own tie flag or a scoreless 0–0 result. The scoreless rule matters
+// because Challonge still carries a winner_id on a 0–0 match so the bracket can
+// advance, but no game was actually scored — the RP replay scores it as
+// ScoreDraw for both sides instead of inventing a win. Spaces and either dash
+// are tolerated because the score arrives as a display string ("0 - 0").
+func IsDraw(scores string, tie bool) bool {
+	if tie {
+		return true
+	}
+	clean := strings.NewReplacer(" ", "", "–", "-", "—", "-").Replace(strings.TrimSpace(scores))
+	return clean == "0-0"
 }
 
 func winnerLabel(m Match, p1, p2 *MatchPlayer) string {

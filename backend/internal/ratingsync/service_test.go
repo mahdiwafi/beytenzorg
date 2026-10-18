@@ -10,6 +10,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/id"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
 
@@ -133,6 +134,47 @@ func TestSyncAppliesCompletedMatch(t *testing.T) {
 	}
 }
 
+// R10.4 — a scoreless 0–0 match is a draw, not an invented win and not a
+// skipped tie. Challonge keeps a winner_id so its bracket can advance; the RP
+// replay ignores it and scores both sides ScoreDraw, so the match counts as a
+// game for both.
+func TestSyncScorelessMatchIsADraw(t *testing.T) {
+	svc, st, ev, src := newSync(t)
+	ava := link(t, st, ev, "ava", "11")
+	bo := link(t, st, ev, "bo", "22")
+	row := complete("7001", bracket.WinnerPlayer1, side("11", "ava"), side("22", "bo"))
+	row.Scores = "0 - 0" // Challonge still names player 1 as the winner
+	row.Stage = domain.StageGroup
+	row.PlayOrder = 4
+	src.view = bracket.EventMatchesView{
+		BracketURL: "https://challonge.com/abc",
+		Matches:    []bracket.MatchRow{row},
+	}
+
+	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if stats.Applied != 1 || stats.Skipped != 0 {
+		t.Fatalf("stats = %+v, want the 0–0 rated, not skipped", stats)
+	}
+	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if len(matches) != 1 || matches[0].ScoreA != rating.ScoreDraw {
+		t.Fatalf("match = %+v, want a 0.5 draw", matches)
+	}
+	// Equal ratings: a draw moves neither number, but it is a played game and
+	// the record says so — that is the difference from skipping it.
+	for _, u := range []domain.User{ava, bo} {
+		got := ratingOf(t, st, ev.SeasonID, u.ID)
+		if got.Rating != 1200 || got.Games != 1 || got.Draws != 1 || got.Wins != 0 || got.Losses != 0 {
+			t.Fatalf("%s = %+v, want 1200 after one draw", u.Username, got)
+		}
+	}
+}
+
 // AC-R10.1 — a bracket with an unfinished match is refused before anything is
 // recorded: a half-played event can never move the board.
 func TestSyncRefusesUnfinishedBracket(t *testing.T) {
@@ -253,6 +295,50 @@ func TestSyncIsIdempotent(t *testing.T) {
 	}
 	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Rating != 1212 {
 		t.Fatalf("bo = %+v, want 1212", got)
+	}
+}
+
+// R10.2/R10.4 — a re-sync keeps the row and its external id but refreshes the
+// bracket-owned score. A result recorded as a win before the 0–0 rule is
+// therefore healed into a draw by the same sync button, without a second row.
+func TestResyncCorrectsAScore(t *testing.T) {
+	svc, st, ev, src := newSync(t)
+	ava := link(t, st, ev, "ava", "11")
+	bo := link(t, st, ev, "bo", "22")
+	row := complete("7001", bracket.WinnerPlayer2, side("11", "ava"), side("22", "bo"))
+	row.Scores = "4 - 2"
+	src.view = bracket.EventMatchesView{
+		BracketURL: "https://challonge.com/abc",
+		Matches:    []bracket.MatchRow{row},
+	}
+	if _, err := svc.SyncEventResults(context.Background(), ev.ID); err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Wins != 1 {
+		t.Fatalf("bo before the correction = %+v, want the win", got)
+	}
+
+	// The bracket's score is corrected to scoreless; the sync trusts it.
+	src.view.Matches[0].Scores = "0 - 0"
+	stats, err := svc.SyncEventResults(context.Background(), ev.ID)
+	if err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if stats.Applied != 0 || stats.AlreadyRated != 1 {
+		t.Fatalf("stats = %+v, want the same row updated, not a new one", stats)
+	}
+	matches, err := st.ListMatchesBySeason(context.Background(), ev.SeasonID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if len(matches) != 1 || matches[0].ScoreA != rating.ScoreDraw {
+		t.Fatalf("matches = %+v, want one row with a 0.5 draw", matches)
+	}
+	for _, u := range []domain.User{ava, bo} {
+		got := ratingOf(t, st, ev.SeasonID, u.ID)
+		if got.Rating != 1200 || got.Games != 1 || got.Draws != 1 || got.Wins != 0 {
+			t.Fatalf("%s after the correction = %+v, want 1200 after one draw", u.Username, got)
+		}
 	}
 }
 

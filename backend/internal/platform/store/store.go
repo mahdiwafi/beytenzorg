@@ -82,6 +82,13 @@ type Store interface {
 	ListSeasonRatings(ctx context.Context, seasonID string) ([]domain.PlayerRating, error)           // Username + HasAvatar populated; the leaderboard pool
 	RecordMatch(ctx context.Context, m domain.MatchResult) error                                     // ErrMatchExists on a duplicate external id; one match row, atomically
 	GetMatchByExternalID(ctx context.Context, source, externalID string) (domain.MatchResult, error) // ErrNotFound when absent
+	// RecordMatches records a whole bracket's results in one roundtrip (R10.4).
+	// An already-recorded external id is never duplicated: its bracket-owned
+	// fields — stage, play order and score — are refreshed (R10.2/D57), which is
+	// how a re-sync heals a row written under older rules. The return is how
+	// many rows were new. A cross-continent sync of a big bracket would
+	// otherwise spend one roundtrip per match and outlive the request timeout.
+	RecordMatches(ctx context.Context, matches []domain.MatchResult) (applied int, err error)
 	ListMatchesBySeason(ctx context.Context, seasonID string) ([]domain.MatchResult, error)
 	// UpdateMatchOrdering refreshes where an existing match sits in its event —
 	// its stage and the bracket's own play order (R10.2/D57). A re-sync uses it

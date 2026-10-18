@@ -80,6 +80,43 @@ func (m *MemoryStore) RecordMatch(_ context.Context, match domain.MatchResult) e
 	return nil
 }
 
+// RecordMatches records a whole sync's matches under the same rules as
+// RecordMatch, except that an existing (source, external id) has its
+// bracket-owned stage, play order and score refreshed (R10.2/D57) — a re-sync
+// never counts the result twice but does keep it true to the bracket. Only new
+// rows count as applied. One lock, because a bracket arrives as one unit.
+func (m *MemoryStore) RecordMatches(_ context.Context, matches []domain.MatchResult) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	applied := 0
+	for _, match := range matches {
+		if match.ExternalID != "" {
+			if id, ok := m.matchByExt[matchExtKey(match.Source, match.ExternalID)]; ok {
+				existing := m.matchesByID[id]
+				// The bracket stays the source of truth for the outcome and
+				// where it sits (R10.2/R10.4); a re-sync therefore heals a
+				// score recorded under older rules as well as the ordering.
+				existing.Stage, existing.PlayOrder = match.Stage, match.PlayOrder
+				existing.ScoreA = match.ScoreA
+				m.matchesByID[id] = existing
+				continue
+			}
+		}
+		if match.ID == "" {
+			match.ID = newID()
+		}
+		if match.CreatedAt.IsZero() {
+			match.CreatedAt = now()
+		}
+		m.matchesByID[match.ID] = match
+		if match.ExternalID != "" {
+			m.matchByExt[matchExtKey(match.Source, match.ExternalID)] = match.ID
+		}
+		applied++
+	}
+	return applied, nil
+}
+
 // ReplaceSeasonRatings makes the season's rating rows exactly `ratings` (R9.5).
 func (m *MemoryStore) ReplaceSeasonRatings(_ context.Context, seasonID string, ratings []domain.PlayerRating) error {
 	m.mu.Lock()

@@ -29,10 +29,12 @@ type BracketReader interface {
 	ListEventMatches(ctx context.Context, eventID string) (domain.Event, bracket.EventMatchesView, error)
 }
 
-// Rater is the slice of the standings service the sync consumes: record a
-// finished match, then rebuild the season from everything recorded (R9.5).
+// Rater is the slice of the standings service the sync consumes: record the
+// bracket's finished matches, then rebuild the season from everything recorded
+// (R9.5). Recording is a batch so a big bracket costs one store roundtrip
+// rather than one per match (R10.4).
 type Rater interface {
-	RecordResult(ctx context.Context, in standings.ApplyInput) (domain.MatchResult, bool, error)
+	RecordResults(ctx context.Context, in []standings.ApplyInput) (applied, already int, err error)
 	Rebuild(ctx context.Context, seasonID string) (standings.RebuildReport, error)
 }
 
@@ -61,8 +63,12 @@ type Stats struct {
 	// matches a previous run had already recorded (a re-run is a no-op).
 	Applied      int `json:"applied"`
 	AlreadyRated int `json:"already_rated"`
+	// Draws is how many of the bracket's rateable matches were scoreless/tied
+	// (R10.4) — counted on a re-run too, because it describes the bracket.
+	Draws int `json:"draws"`
 	// Skipped counts completed matches that cannot move RP: a bye (one side
-	// empty), a match with no decided winner, or a guest-vs-guest pairing.
+	// empty), a match with no decided winner and no draw, or a guest-vs-guest
+	// pairing. A draw is not skipped — it is rated as a draw (R10.4).
 	Skipped int `json:"skipped"`
 	// Players is the number of distinct accounts whose RP actually moved when
 	// the season was rebuilt (R10.6). A re-run of an unchanged bracket moves
@@ -113,13 +119,19 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 	}
 
 	guests := map[string]struct{}{}
+	pending := make([]standings.ApplyInput, 0, len(view.Matches))
 	for _, m := range view.Matches {
-		// A bye has a single side; a finished match with no winner is unusable.
+		// A bye has a single side; a finished match with neither a winner nor a
+		// draw is unusable.
 		if m.Player1 == nil || m.Player2 == nil {
 			stats.Skipped++
 			continue
 		}
-		if m.Winner != bracket.WinnerPlayer1 && m.Winner != bracket.WinnerPlayer2 {
+		// 0–0 is a draw even when Challonge keeps a winner_id for the bracket's
+		// sake: no game was scored, so both sides take ScoreDraw (R10.4). A
+		// genuine tie flag counts the same way.
+		draw := m.Draw || bracket.IsDraw(m.Scores, false)
+		if !draw && m.Winner != bracket.WinnerPlayer1 && m.Winner != bracket.WinnerPlayer2 {
 			stats.Skipped++
 			continue
 		}
@@ -129,24 +141,28 @@ func (s *Service) SyncEventResults(ctx context.Context, eventID string) (Stats, 
 			stats.Skipped++ // two guests: nobody's RP could move
 			continue
 		}
-		scoreA := rating.ScoreLoss
-		if m.Winner == bracket.WinnerPlayer1 {
-			scoreA = rating.ScoreWin
+		scoreA := rating.ScoreDraw
+		if !draw {
+			scoreA = rating.ScoreLoss
+			if m.Winner == bracket.WinnerPlayer1 {
+				scoreA = rating.ScoreWin
+			}
+		} else {
+			stats.Draws++
 		}
-		_, applied, err := s.rater.RecordResult(ctx, standings.ApplyInput{
+		pending = append(pending, standings.ApplyInput{
 			SeasonID: ev.SeasonID, EventID: ev.ID,
 			Source: sourceChallonge, ExternalID: m.ID,
 			A: a, B: b, ScoreA: scoreA, Stage: m.Stage, PlayOrder: m.PlayOrder,
 		})
-		if err != nil {
-			return stats, fmt.Errorf("recording match %s: %w", m.ID, err)
-		}
-		if applied {
-			stats.Applied++
-		} else {
-			stats.AlreadyRated++
-		}
 	}
+	// One store roundtrip for the whole bracket (R10.4) — a 119-match event
+	// otherwise spends one per match and can outlive the request.
+	applied, already, err := s.rater.RecordResults(ctx, pending)
+	if err != nil {
+		return stats, fmt.Errorf("recording bracket results: %w", err)
+	}
+	stats.Applied, stats.AlreadyRated = applied, already
 
 	// R10.5 — the recording changed nothing anybody can see until the season is
 	// rebuilt, and the rebuild is the only thing that moves the board. It runs

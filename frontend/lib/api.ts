@@ -590,6 +590,7 @@ export type RatingSyncResult = {
   completed: number; // of those, finished
   applied: number; // newly folded into RP
   already_rated: number; // finished but recorded by an earlier sync
+  draws: number; // scoreless/tied matches rated as draws (a 0–0 is not skipped)
   skipped: number; // finished but unratable: bye, no winner, or guest v guest
   players: number; // distinct accounts whose RP moved
   guests: string[]; // participants with no account — rated at the anchor (D34)
@@ -617,6 +618,7 @@ export type MatchRow = {
   player1?: MatchPlayer;
   player2?: MatchPlayer;
   winner: "" | "player1" | "player2"; // which side won ("" when not decided)
+  draw: boolean; // a completed draw (Challonge tie, or a scoreless 0–0)
 };
 
 export type EventMatchesResult = {

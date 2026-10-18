@@ -212,7 +212,9 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 					// folds newest-first.
 					PlayOrder int64  `json:"suggested_play_order"`
 					WinnerID  *int64 `json:"winner_id"`
-					Points    []struct {
+					// Challonge's own draw flag (R10.4).
+					Tie    bool `json:"tie"`
+					Points []struct {
 						ParticipantID int64 `json:"participant_id"`
 					} `json:"points_by_participant"`
 				} `json:"attributes"`
@@ -240,6 +242,7 @@ func (c *httpAPI) ListMatches(ctx context.Context, tournamentID string) ([]Match
 				ID: d.ID, Round: d.Attributes.Round, Identifier: d.Attributes.Identifier,
 				State: d.Attributes.State, Scores: d.Attributes.Scores,
 				PlayOrder: d.Attributes.PlayOrder, WinnerID: d.Attributes.WinnerID,
+				Tie: d.Attributes.Tie,
 			}
 			if d.Relationships.Player1.Data != nil {
 				if v := parseMatchPlayer(d.Relationships.Player1.Data.ID); v != nil {
@@ -282,40 +285,63 @@ func parseMatchPlayer(id string) *int64 {
 // domain.ErrChallonge (the caller stays retryable — R6.3); error details are
 // pulled from Challonge's {"errors":[{detail,status}]} envelope.
 func (c *httpAPI) do(ctx context.Context, method, path string, payload any, out any) error {
-	var body io.Reader
+	var buf []byte
 	if payload != nil {
-		buf, err := json.Marshal(payload)
+		var err error
+		if buf, err = json.Marshal(payload); err != nil {
+			return err
+		}
+	}
+	// Challonge is a third party and answers the odd 429/5xx under load. The
+	// bracket reader only makes idempotent GETs, so a short retry costs little
+	// and saves an admin a failed sync (R10). A write is never retried: a
+	// timed-out participant add must not be repeated blindly.
+	retries := 0
+	if method == http.MethodGet {
+		retries = 2
+	}
+
+	var res *http.Response
+	var data []byte
+	for attempt := 0; ; attempt++ {
+		var body io.Reader
+		if buf != nil {
+			body = bytes.NewReader(buf)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(buf)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization-Type", "v1")
-	req.Header.Set("Authorization", c.key)
-	req.Header.Set("Content-Type", "application/vnd.api+json")
-	req.Header.Set("Accept", "application/json")
+		req.Header.Set("Authorization-Type", "v1")
+		req.Header.Set("Authorization", c.key)
+		req.Header.Set("Content-Type", "application/vnd.api+json")
+		req.Header.Set("Accept", "application/json")
 
-	res, err := c.hc.Do(req)
-	if err != nil {
-		return fmt.Errorf("requesting Challonge: %v: %w", err, domain.ErrChallonge)
-	}
-	data, readErr := io.ReadAll(res.Body)
-	res.Body.Close()
-	if readErr != nil {
-		return fmt.Errorf("reading Challonge response: %v: %w", readErr, domain.ErrChallonge)
-	}
-
-	if res.StatusCode >= 200 && res.StatusCode < 300 {
-		if out != nil && len(data) > 0 {
-			if err := json.Unmarshal(data, out); err != nil {
-				return fmt.Errorf("decoding Challonge response: %v: %w", err, domain.ErrChallonge)
+		res, err = c.hc.Do(req)
+		if err != nil {
+			if attempt < retries && ctx.Err() == nil {
+				sleepBeforeRetry(ctx, attempt)
+				continue
 			}
+			return fmt.Errorf("requesting Challonge: %v: %w", err, domain.ErrChallonge)
 		}
-		return nil
+		data, err = io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil {
+			return fmt.Errorf("reading Challonge response: %v: %w", err, domain.ErrChallonge)
+		}
+		if res.StatusCode >= 200 && res.StatusCode < 300 {
+			if out != nil && len(data) > 0 {
+				if err := json.Unmarshal(data, out); err != nil {
+					return fmt.Errorf("decoding Challonge response: %v: %w", err, domain.ErrChallonge)
+				}
+			}
+			return nil
+		}
+		if attempt >= retries || !retryableStatus(res.StatusCode) {
+			break
+		}
+		sleepBeforeRetry(ctx, attempt)
 	}
 
 	detail := errorDetail(data)
@@ -323,6 +349,27 @@ func (c *httpAPI) do(ctx context.Context, method, path string, payload any, out 
 		detail = res.Status
 	}
 	return fmt.Errorf("Challonge %s: %s: %w", res.Status, detail, domain.ErrChallonge)
+}
+
+// retryableStatus is the transient half of Challonge's error surface: rate
+// limiting and the gateway/server errors, never a 4xx that says the request
+// itself is wrong.
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// sleepBeforeRetry waits a short increasing interval (300ms, then 600ms) unless
+// the caller's context is cancelled. The retry loop checks ctx after waking.
+func sleepBeforeRetry(ctx context.Context, attempt int) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Duration(attempt+1) * 300 * time.Millisecond):
+	}
 }
 
 // errorDetail flattens a Challonge JSON:API error document.

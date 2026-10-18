@@ -32,6 +32,7 @@ func syncRatingsView(stats ratingsync.Stats) map[string]any {
 		"completed":     stats.Completed,
 		"applied":       stats.Applied,
 		"already_rated": stats.AlreadyRated,
+		"draws":         stats.Draws,
 		"skipped":       stats.Skipped,
 		"players":       stats.Players,
 		"guests":        guests,
@@ -46,20 +47,24 @@ func syncRatingsMessage(stats ratingsync.Stats) string {
 		guestNote = fmt.Sprintf(" %d guest(s) played at the anchor rating (not ranked): %s.",
 			len(stats.Guests), joinNames(stats.Guests))
 	}
+	drawNote := ""
+	if stats.Draws > 0 {
+		drawNote = fmt.Sprintf(" %d scoreless/tied match(es) rated as draws.", stats.Draws)
+	}
 	switch {
 	case stats.BracketURL == "":
 		return "This event has no Challonge bracket yet — sync to the bracket first."
 	case stats.Completed == 0:
 		return fmt.Sprintf("No finished matches yet (%d on the bracket).%s", stats.Matches, guestNote)
 	case stats.Applied > 0:
-		return fmt.Sprintf("Rated %d match(es); the rebuild moved %d player(s).%s",
-			stats.Applied, stats.Players, guestNote)
+		return fmt.Sprintf("Rated %d match(es); the rebuild moved %d player(s).%s%s",
+			stats.Applied, stats.Players, drawNote, guestNote)
 	case stats.AlreadyRated > 0:
-		return fmt.Sprintf("Already up to date — %d match(es) were recorded by an earlier sync "+
-			"and the rebuild moved nobody.%s", stats.AlreadyRated, guestNote)
+		return fmt.Sprintf("Checked %d match(es) already on record; the rebuild moved %d player(s).%s%s",
+			stats.AlreadyRated, stats.Players, drawNote, guestNote)
 	default:
 		return fmt.Sprintf("Nothing to rate: %d finished match(es) were all unrated-able "+
-			"(byes, no winner, or guest vs guest).%s", stats.Skipped, guestNote)
+			"(byes, no winner, or guest vs guest).%s%s", stats.Skipped, drawNote, guestNote)
 	}
 }
 

@@ -199,13 +199,25 @@ function MatchStageSection(props: { title: string; subtitle: string; rows: Match
 
 function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
   const done = m.state === "complete";
-  const p1Win = done && m.winner === "player1";
-  const p2Win = done && m.winner === "player2";
+  // A draw is a played match with no winning side — neither name gets the ✓.
+  const p1Win = done && !m.draw && m.winner === "player1";
+  const p2Win = done && !m.draw && m.winner === "player2";
   return (
     <div className="match-row">
       <PlayerSideCell p={m.player1} win={p1Win} dim={done && p2Win} username={username} align="left" />
       <span className="match-score">
-        {done ? (m.scores || "win") : <em className="match-state">{m.state || "pending"}</em>}
+        {done ? (
+          m.draw ? (
+            <>
+              {m.scores || "0 - 0"}
+              <em className="match-draw"> · draw</em>
+            </>
+          ) : (
+            m.scores || "win"
+          )
+        ) : (
+          <em className="match-state">{m.state || "pending"}</em>
+        )}
       </span>
       <PlayerSideCell p={m.player2} win={p2Win} dim={done && p1Win} username={username} align="right" />
     </div>

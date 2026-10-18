@@ -983,6 +983,13 @@ input[type="datetime-local"].input {
   font-size: 11px;
   text-transform: capitalize;
 }
+/* R10.4 — a scoreless 0–0 is a draw: the score stays, the winner's ✓ does not
+   appear, and the pill says so in words. */
+.match-draw {
+  font-weight: 600;
+  font-style: normal;
+  opacity: 0.72;
+}
 .win-mark {
   flex-shrink: 0;
   color: var(--lime);

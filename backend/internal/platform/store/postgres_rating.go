@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 )
 
@@ -67,6 +69,52 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 	return err
 }
 
+// RecordMatches records a whole bracket's results in one roundtrip (R10.4).
+// The upsert never adds a second row: only the bracket-owned fields (stage,
+// play order and score) are refreshed, which is what heals rows written before
+// stages existed and results recorded under older draw rules (R10.2/R10.4).
+// `xmax = 0` tells an insert from an update, so the
+// old row count is the number of new matches. A sync of a 119-match bracket
+// therefore costs one statement per match pipelined in one batch instead of
+// three sequential roundtrips each — the difference between a request that
+// finishes and one the platform answers with 503.
+func (p *PostgresStore) RecordMatches(ctx context.Context, matches []domain.MatchResult) (int, error) {
+	if len(matches) == 0 {
+		return 0, nil
+	}
+	batch := &pgx.Batch{}
+	for _, m := range matches {
+		batch.Queue(`
+INSERT INTO matches (id, season_id, event_id, source, external_id,
+                     a_user_id, a_name, b_user_id, b_name, a_score, stage,
+                     play_order, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+ON CONFLICT (source, external_id) WHERE external_id <> ''
+DO UPDATE SET stage = EXCLUDED.stage, play_order = EXCLUDED.play_order,
+              a_score = EXCLUDED.a_score
+RETURNING (xmax = 0)`,
+			m.ID, m.SeasonID, m.EventID, m.Source, m.ExternalID,
+			m.A.UserID, m.A.Name, m.B.UserID, m.B.Name, m.ScoreA, m.Stage,
+			m.PlayOrder, m.CreatedAt)
+	}
+	br := p.pool.SendBatch(ctx, batch)
+	applied := 0
+	for range matches {
+		var inserted bool
+		if err := br.QueryRow().Scan(&inserted); err != nil {
+			_ = br.Close()
+			return 0, err
+		}
+		if inserted {
+			applied++
+		}
+	}
+	if err := br.Close(); err != nil {
+		return 0, err
+	}
+	return applied, nil
+}
+
 // ReplaceSeasonRatings makes the season's rating rows exactly `ratings`. The
 // delete-and-insert pair is one transaction so a reader never sees a half-built
 // board, and it is what lets a rebuild drop a player whose matches are gone.
@@ -80,11 +128,22 @@ func (p *PostgresStore) ReplaceSeasonRatings(ctx context.Context, seasonID strin
 	if _, err := tx.Exec(ctx, `DELETE FROM player_ratings WHERE season_id = $1`, seasonID); err != nil {
 		return err
 	}
+	batch := &pgx.Batch{}
 	for _, r := range ratings {
-		if _, err := tx.Exec(ctx, `
+		batch.Queue(`
 INSERT INTO player_ratings (season_id, user_id, rating, games, wins, losses, draws, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			r.SeasonID, r.UserID, r.Rating, r.Games, r.Wins, r.Losses, r.Draws, r.UpdatedAt); err != nil {
+			r.SeasonID, r.UserID, r.Rating, r.Games, r.Wins, r.Losses, r.Draws, r.UpdatedAt)
+	}
+	if batch.Len() > 0 {
+		br := tx.SendBatch(ctx, batch)
+		for range ratings {
+			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
+				return err
+			}
+		}
+		if err := br.Close(); err != nil {
 			return err
 		}
 	}
@@ -103,12 +162,21 @@ func (p *PostgresStore) SetMatchRPDeltas(ctx context.Context, deltas []domain.Ma
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // no-op once committed
 
+	batch := &pgx.Batch{}
 	for _, d := range deltas {
-		if _, err := tx.Exec(ctx,
+		batch.Queue(
 			`UPDATE matches SET a_rp_delta = $2, b_rp_delta = $3 WHERE id = $1`,
-			d.MatchID, d.A, d.B); err != nil {
+			d.MatchID, d.A, d.B)
+	}
+	br := tx.SendBatch(ctx, batch)
+	for range deltas {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
 			return err
 		}
+	}
+	if err := br.Close(); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

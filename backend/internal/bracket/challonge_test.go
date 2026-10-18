@@ -120,6 +120,53 @@ func TestHTTPAPI_ErrorEnvelope(t *testing.T) {
 	}
 }
 
+// A transient 429/5xx on a read is retried, so a momentarily overloaded
+// Challonge does not turn an admin's sync into a failed request (R10). The
+// second attempt is the one that succeeds.
+func TestHTTPAPI_RetriesTransientRead(t *testing.T) {
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"errors":[{"detail":"temporarily unavailable"}]}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"id":"77","type":"tournament","attributes":{"url":"sardxdw8","full_challonge_url":"https://challonge.com/sardxdw8"}}}`))
+	}))
+	defer ts.Close()
+
+	c := newTestAPI(ts)
+	tour, err := c.ResolveTournament(context.Background(), "sardxdw8")
+	if err != nil {
+		t.Fatalf("resolve after a transient 503: %v", err)
+	}
+	if calls != 2 || tour.ID != "77" {
+		t.Fatalf("calls = %d, tournament = %+v, want one retry then the real answer", calls, tour)
+	}
+}
+
+// A write is never retried: if the first add timed out server-side, repeating
+// it could create a second participant.
+func TestHTTPAPI_DoesNotRetryWrites(t *testing.T) {
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"errors":[{"detail":"temporarily unavailable"}]}`))
+	}))
+	defer ts.Close()
+
+	c := newTestAPI(ts)
+	if _, err := c.AddParticipant(context.Background(), "77", AddParticipantInput{Name: "blader"}); !errors.Is(err, domain.ErrChallonge) {
+		t.Fatalf("add error = %v, want ErrChallonge", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want exactly one write attempt", calls)
+	}
+}
+
 // Without a Challonge api key or community every call fails fast with a clear
 // ErrChallonge so an add never silently skips the real bracket.
 func TestUnconfiguredAPI_IsClear(t *testing.T) {
