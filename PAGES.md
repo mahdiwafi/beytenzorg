@@ -110,6 +110,11 @@ one screen without an account, and a player looks for their own name.
   (no award), sized over that view's own pool.
 - The header states the difference in one line ("N provisional players marked —
   placements are a preview") so nobody mistakes the Everyone placement for an award.
+- **A signed-in visitor also gets a season picker** beside the view toggle (D76).
+  A signed-out visitor never sees it and always reads the latest board; the API
+  refuses a named season without a token, so the dropdown is not the only guard.
+  Choosing an older season re-renders the whole board for that season; "Latest"
+  returns to the current one. If the fetch fails, the board stays on the latest.
 - If the visitor *is* signed in: their own row highlighted, and the board becomes the
   way into their profile. The pinned own row follows the selected view, and a
   provisional player in Ranked mode still sees their RP plus the games to be ranked.

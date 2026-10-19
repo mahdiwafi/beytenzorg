@@ -86,6 +86,79 @@ func TestLeaderboardIsPublic(t *testing.T) {
 	}
 }
 
+// AC-R9.4/D76 — only the latest board is public. Naming a season is
+// account-only (the signed-in dropdown is the one caller allowed to do it), and
+// the season list it reads is login-only too.
+func TestLeaderboardNamedSeasonIsAccountOnly(t *testing.T) {
+	h, st := newApp(t)
+	adminTok := registerToken(t, h, "admin@example.com", "admin")
+	playerTok := registerToken(t, h, "player@example.com", "player")
+
+	pastBody := `{"name":"2025-1","starts_at":"` + ts(time.Now().AddDate(-1, 0, 0)) +
+		`","ends_at":"` + ts(time.Now().AddDate(0, -6, 0)) + `"}`
+	rec, body := doJSON(t, h, http.MethodPost, "/api/seasons", pastBody, adminTok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create past season: got %d; body=%v", rec.Code, body)
+	}
+	pastID, _ := body["id"].(string)
+	currentID := createSeason(t, h, adminTok)
+	seedRanked(t, st, currentID, "current_player", 1300, rating.CalibrationGames)
+	seedRanked(t, st, pastID, "past_player", 1500, rating.CalibrationGames)
+
+	// No season named: the current board, public and shareable.
+	rec, body = doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("anonymous latest board: got %d, want 200", rec.Code)
+	}
+	if season, _ := body["season"].(map[string]any); season == nil || season["name"] != "2026-1" {
+		t.Errorf("anonymous board season = %v, want the current 2026-1", body["season"])
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "public, max-age=30" {
+		t.Errorf("latest board Cache-Control = %q, want the public snapshot", cc)
+	}
+
+	// Naming a season without a token is refused.
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/leaderboard?season_id="+pastID, "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous named season: got %d, want 401", rec.Code)
+	}
+
+	// A signed-in caller gets that season, from its own memoized board.
+	rec, body = doJSON(t, h, http.MethodGet, "/api/leaderboard?season_id="+pastID, "", playerTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("signed-in named season: got %d, want 200; body=%v", rec.Code, body)
+	}
+	if season, _ := body["season"].(map[string]any); season == nil || season["name"] != "2025-1" {
+		t.Errorf("named board season = %v, want 2025-1", body["season"])
+	}
+	bands, _ := body["bands"].([]any)
+	if len(bands) == 0 {
+		t.Fatalf("named board has no bands")
+	}
+	topPlayers, _ := bands[0].(map[string]any)["players"].([]any)
+	if len(topPlayers) != 1 {
+		t.Fatalf("named board top band holds %d players, want 1", len(topPlayers))
+	}
+	if top, _ := topPlayers[0].(map[string]any); top["username"] != "past_player" {
+		t.Errorf("named board top = %v, want past_player", top)
+	}
+	// A gated, per-season response must not land in a shared cache.
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=30" {
+		t.Errorf("named board Cache-Control = %q, want private", cc)
+	}
+
+	// The season list itself is signed-in chrome.
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/seasons", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous season list: got %d, want 401", rec.Code)
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/seasons", "", playerTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("signed-in season list: got %d, want 200; body=%v", rec.Code, body)
+	}
+	if seasons, _ := body["seasons"].([]any); len(seasons) != 2 {
+		t.Errorf("season list = %d entries, want 2", len(seasons))
+	}
+}
+
 // An empty season still serves a well-formed board rather than an error.
 func TestLeaderboardEmptySeason(t *testing.T) {
 	h, _ := newApp(t)
@@ -268,10 +341,12 @@ func TestLeaderboardIsAMemoizedSnapshot(t *testing.T) {
 	}
 }
 
-// A named season that does not exist is a 404, not an empty board.
+// A named season that does not exist is a 404, not an empty board. (Naming any
+// season needs a token — D76 — so the caller is signed in.)
 func TestLeaderboardUnknownSeason(t *testing.T) {
 	h, _ := newApp(t)
-	rec, _ := doJSON(t, h, http.MethodGet, "/api/leaderboard?season_id=nope", "", "")
+	tok := registerToken(t, h, "admin@example.com", "admin")
+	rec, _ := doJSON(t, h, http.MethodGet, "/api/leaderboard?season_id=nope", "", tok)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown season: got %d, want 404", rec.Code)
 	}

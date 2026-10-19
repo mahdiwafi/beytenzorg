@@ -61,10 +61,26 @@ func (c *boardCache) Clear() {
 // anonymous visitor sees exactly what a signed-in one does.
 //
 // The response carries an ETag and a short Cache-Control, and a request that
-// presents the current tag gets a bodyless 304 (R9.6). `?season_id=` selects a
-// season; omitted, it serves the current one (the same resolution the public
-// event list uses).
+// presents the current tag gets a bodyless 304 (R9.6).
+//
+// D76: only the latest board is public. No `season_id` means the current
+// season (the same resolution the public event list uses); naming a season is
+// account-only, so the signed-in season dropdown cannot become a public door
+// into every historical board. A named season is served private — it is
+// gated, so a shared cache must not keep it.
 func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
+	named := r.URL.Query().Get("season_id") != ""
+	if named {
+		token := bearerToken(r)
+		if token == "" {
+			writeError(w, http.StatusUnauthorized, "missing bearer token")
+			return
+		}
+		if _, err := s.authSvc.VerifyToken(token); err != nil {
+			writeError(w, http.StatusUnauthorized, "invalid or expired token")
+			return
+		}
+	}
 	seasonID, err := s.seasonID(r)
 	if err != nil {
 		writeDomainError(w, err)
@@ -75,8 +91,12 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	cacheControl := "public, max-age=30"
+	if named {
+		cacheControl = "private, max-age=30"
+	}
 	w.Header().Set("ETag", entry.etag)
-	w.Header().Set("Cache-Control", "public, max-age=30")
+	w.Header().Set("Cache-Control", cacheControl)
 	if ifNoneMatch(r.Header.Get("If-None-Match"), entry.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return

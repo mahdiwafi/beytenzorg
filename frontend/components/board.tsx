@@ -13,19 +13,74 @@
 // the bottom once they are signed in. The rows carry rank, avatar, name, record
 // with win % and RP; ranks 1–10 are emphasised wherever they appear.
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
-import { CalibratingPlayer, Leaderboard, LeaderboardPlayer } from "@/lib/api";
+import {
+  CalibratingPlayer,
+  Leaderboard,
+  LeaderboardPlayer,
+  Season,
+  leaderboard,
+  listSeasons,
+} from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 const MEDALS = ["gold", "silver", "bronze"] as const;
 
 type Mode = "everyone" | "ranked";
 
-export function Board({ board }: { board: Leaderboard | null }) {
+export function Board({ board: latest }: { board: Leaderboard | null }) {
   const { token, account, ready } = useSession();
   const [mode, setMode] = useState<Mode>("everyone");
+  // D76 — the season dropdown is signed-in chrome. The server always renders
+  // the latest board; a signed-in visitor may ask for an older one, and the API
+  // refuses that request without a token.
+  const [seasons, setSeasons] = useState<Season[]>([]);
+  const [selected, setSelected] = useState(""); // "" = latest
+  const [chosen, setChosen] = useState<Leaderboard | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [seasonError, setSeasonError] = useState("");
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    listSeasons(token)
+      .then((res) => {
+        if (live) setSeasons(res.seasons);
+      })
+      .catch(() => {
+        /* the picker is chrome; the latest board still works without it */
+      });
+    return () => {
+      live = false;
+    };
+  }, [token]);
+
+  function chooseSeason(id: string) {
+    setSelected(id);
+    setSeasonError("");
+    if (!id || !token) return;
+    // A quick second choice must not be overwritten by the first response.
+    const seq = ++requestSeq.current;
+    setSwitching(true);
+    leaderboard(id, token)
+      .then((next) => {
+        if (seq === requestSeq.current) setChosen(next);
+      })
+      .catch(() => {
+        if (seq !== requestSeq.current) return;
+        setSelected("");
+        setSeasonError("Could not load that season.");
+      })
+      .finally(() => {
+        if (seq === requestSeq.current) setSwitching(false);
+      });
+  }
+
+  // Signing out drops any chosen season: the public board is the latest one.
+  const board = token && selected && chosen ? chosen : latest;
 
   if (!board) {
     return (
@@ -60,6 +115,8 @@ export function Board({ board }: { board: Leaderboard | null }) {
   const mine = pickPinned(mode, official, preview, hidden);
 
   const nothingYet = everyone.players === 0 && hiddenCount === 0;
+  // Newest first; the current season is already what "Latest" shows.
+  const seasonOptions = [...seasons].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
 
   return (
     <div className="board-wrap">
@@ -73,23 +130,43 @@ export function Board({ board }: { board: Leaderboard | null }) {
           <p className="board-sub">
             <b>Rank Points</b> · resets each season
           </p>
-          <div className="board-modes" role="group" aria-label="Leaderboard view">
-            <button
-              type="button"
-              className={mode === "everyone" ? "board-mode is-on" : "board-mode"}
-              aria-pressed={mode === "everyone"}
-              onClick={() => setMode("everyone")}
-            >
-              Everyone
-            </button>
-            <button
-              type="button"
-              className={mode === "ranked" ? "board-mode is-on" : "board-mode"}
-              aria-pressed={mode === "ranked"}
-              onClick={() => setMode("ranked")}
-            >
-              Ranked only
-            </button>
+          <div className="board-controls">
+            <div className="board-modes" role="group" aria-label="Leaderboard view">
+              <button
+                type="button"
+                className={mode === "everyone" ? "board-mode is-on" : "board-mode"}
+                aria-pressed={mode === "everyone"}
+                onClick={() => setMode("everyone")}
+              >
+                Everyone
+              </button>
+              <button
+                type="button"
+                className={mode === "ranked" ? "board-mode is-on" : "board-mode"}
+                aria-pressed={mode === "ranked"}
+                onClick={() => setMode("ranked")}
+              >
+                Ranked only
+              </button>
+            </div>
+            {ready && token && seasonOptions.length > 0 && (
+              <label className="board-season">
+                <span>Season</span>
+                <select
+                  value={selected}
+                  onChange={(e) => chooseSeason(e.target.value)}
+                  disabled={switching}
+                >
+                  <option value="">Latest</option>
+                  {seasonOptions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {seasonError && <span className="board-season-error">{seasonError}</span>}
           </div>
           <p className="board-mode-note">
             {mode === "everyone"
@@ -193,7 +270,11 @@ export function Board({ board }: { board: Leaderboard | null }) {
                 <Avatar name={account.username} size={36} />
                 <span className="lb-name">
                   <b>{account.username}</b>
-                  <em>Not on the board yet — RP appears after 5 rated matches</em>
+                  <em>
+                    {selected
+                      ? "Not on the board in this season"
+                      : "Not on the board yet — RP appears after 5 rated matches"}
+                  </em>
                 </span>
                 <Link className="link" href="/me">
                   My profile →

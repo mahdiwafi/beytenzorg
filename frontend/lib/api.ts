@@ -278,10 +278,12 @@ export type Leaderboard = {
   everyone: EveryoneBoard; // placements with provisional players included
 };
 
-// The homepage. Public — no token, and no season means the current one.
-export function leaderboard(seasonId?: string) {
+// The homepage. The latest board is public — no token, and no season means the
+// current one. Naming a season is account-only (D76): it backs the signed-in
+// dropdown, so the token is required when `seasonId` is set.
+export function leaderboard(seasonId?: string, token?: string | null) {
   const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";
-  return request<Leaderboard>(`/api/leaderboard${query}`, null);
+  return request<Leaderboard>(`/api/leaderboard${query}`, token ?? null);
 }
 
 // --- player profile & match history (R11) ---

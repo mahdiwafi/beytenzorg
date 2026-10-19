@@ -75,7 +75,9 @@ func (s *Server) Handler() http.Handler {
 
 	// R2 seasons & events
 	mux.HandleFunc("POST /api/seasons", s.requireAdmin(s.handleCreateSeason))
-	mux.HandleFunc("GET /api/seasons", s.handleListSeasons)
+	// D76 — the season list backs the signed-in board dropdown. It is not part
+	// of the public surface: a visitor sees the latest board and no history.
+	mux.HandleFunc("GET /api/seasons", s.requireAuth(s.handleListSeasons))
 	mux.HandleFunc("POST /api/events", s.requireAdmin(s.handleCreateEvent))
 	mux.HandleFunc("PATCH /api/events/{id}", s.requireAdmin(s.handleUpdateEvent))
 	mux.HandleFunc("GET /api/events", s.handleListEvents)

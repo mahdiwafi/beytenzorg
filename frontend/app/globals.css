@@ -1536,6 +1536,19 @@ input[type="datetime-local"].input {
   font-weight: 700;
 }
 
+/* D74/D76 — the view toggle and the season picker share one row. The picker
+   only exists for a signed-in visitor: everyone else reads the latest board. */
+.board-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.board-controls .board-modes {
+  margin-top: 0;
+}
+
 /* D74 — Everyone (placements with provisional players) vs Ranked only (the
    official board). A two-button segmented control, thumb-sized on a phone. */
 .board-modes {
@@ -1574,6 +1587,47 @@ input[type="datetime-local"].input {
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.45;
+}
+/* D76 — the season picker, in the same pill language as the view toggle. */
+.board-season {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.board-season select {
+  appearance: none;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-pill);
+  background-color: var(--glass);
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  padding: 7px 30px 7px 12px;
+  transition: border-color var(--dur), background-color var(--dur);
+}
+.board-season select:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.board-season select:disabled {
+  opacity: 0.55;
+}
+.board-season-error {
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 /* the top three, standing on pedestals */
