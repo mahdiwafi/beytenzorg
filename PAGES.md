@@ -187,9 +187,10 @@ queue.
 
 **What it is for:** the calendar of the season for someone with an account.
 
-- Current season's **open and closed** events, newest first: name, date, location,
-  price, format, status badge.
-- Open event → **Join**; already registered → **"Registered"** + link to the QR card.
+- All **open and closed** events across seasons, soonest open first then newest
+  closed (D81): name, date, location, price, format, season, status badge.
+- Open event → **Join**; already registered → **"Registered"** + **Show desk QR**
+  link to that registration's card on `/me/registrations` (D83).
 - Closed/completed → read-only, link to the matches.
 
 **Login-only** (D63). The public door into a single event is its join link —

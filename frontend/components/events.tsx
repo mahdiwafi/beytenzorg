@@ -7,6 +7,7 @@
 // every open and closed event across seasons, D81) and for an admin (/admin,
 // which lists drafts and completed events too). Only the callers differ.
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EventMatchesResult, eventMatches, EventView, gFormat, MatchPlayer, MatchRow, RegistrationView } from "@/lib/api";
 import { localeTag, useT } from "@/lib/i18n";
@@ -63,7 +64,19 @@ export function EventsPanel(props: {
                 )}
                 <div className="card-foot">
                   {mineHere ? (
-                    <span className="muted">{t("You are registered")} · {t(statusLabel(mineHere.status))}</span>
+                    <div className="between">
+                      <span className="muted">{t("You are registered")} · {t(statusLabel(mineHere.status))}</span>
+                      {/* PAGES.md promises the QR card from the event list, and
+                          the venue moment is exactly "I am registered, show the
+                          code" — link straight to this registration's card on
+                          My registrations rather than making the player find
+                          the tab (D83). A cancelled registration has no QR. */}
+                      {mineHere.proof_code && (
+                        <Link className="btn btn--ghost btn--sm" href={`/me/registrations#registration-${mineHere.id}`}>
+                          {t("Show desk QR")}
+                        </Link>
+                      )}
+                    </div>
                   ) : open ? (
                     <button className="btn btn--primary btn--block" disabled={props.busy}
                       onClick={() => props.onRegister(ev.id)}>{t("Register")}</button>

@@ -331,8 +331,19 @@ export function ParticipantBeyCard({
   const takenForRow = (i: number) =>
     new Set([...declaredIDs, ...rows.flatMap((r, j) => (j === i ? [] : slotIDs(r, catalog)))]);
 
+  // The event list links here as /me/registrations#registration-<id> (D83).
+  // This card is loaded dynamically, so it mounts after the browser's own hash
+  // scroll has already happened — bring it into view ourselves when its id is
+  // the one the link asked for.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.hash !== `#registration-${reg.id}`) return;
+    document.getElementById(`registration-${reg.id}`)?.scrollIntoView({ block: "start" });
+  }, [reg.id]);
+
   return (
-    <article className="card card--hover rise" style={style}>
+    <article id={`registration-${reg.id}`} className="card card--hover rise"
+      style={{ ...style, scrollMarginTop: 90 }}>
       <div className="between">
         <div>
           <h3 className="card-title">{reg.event.name}</h3>

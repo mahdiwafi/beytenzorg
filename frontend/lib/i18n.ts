@@ -371,6 +371,7 @@ const ID: Record<string, string> = {
   "Opening the event…": "Membuka event…",
   "You're in ✓ — {status}.": "Kamu terdaftar ✓ — {status}.",
   "Show my desk QR": "Tampilkan QR meja saya",
+  "Show desk QR": "Tampilkan QR meja",
   "Declaring a deck is optional — you can show this QR at the desk with nothing declared at all.":
     "Deklarasi dek bersifat opsional — kamu bisa menunjukkan QR ini di meja tanpa mendeklarasikan apa pun.",
   "Sign in or create an account, and you'll land right back here to join.":
