@@ -206,6 +206,9 @@ function Hero({
             <Link className="link" href="/me/registrations">
               My registrations →
             </Link>
+            <Link className="link" href="/account">
+              Account settings →
+            </Link>
           </div>
         )}
         {err && <p className="alert alert--err">{err}</p>}

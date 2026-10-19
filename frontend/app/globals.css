@@ -2158,6 +2158,21 @@ input[type="datetime-local"].input {
   padding-left: 14px;
   border-left: 1px solid var(--border);
 }
+/* D78 — avatar + name is the profile link, sitting beside Log out. */
+.nav-user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: var(--r-pill);
+  transition: opacity var(--dur);
+}
+.nav-user:hover { opacity: 0.82; }
+.nav-user__name {
+  font-size: 12px;
+  color: var(--faint);
+  transition: color var(--dur);
+}
+.nav-user.is-active .nav-user__name { color: var(--fg); }
 .nav-avatar {
   width: 32px;
   height: 32px;
@@ -2215,7 +2230,7 @@ input[type="datetime-local"].input {
   .lb-you .you-tag { display: none; }
   .nav .brand span { display: none; }
   .nav-users { padding-left: 10px; }
-  .nav-users .faint { display: none; }
+  .nav-user__name { display: none; }
   /* More tabs fit the strip, and the strip is easier to flick, with a
      phone-sized tab. */
   .nav-inner { gap: 8px; padding: 0 12px; }

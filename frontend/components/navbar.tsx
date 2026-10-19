@@ -16,19 +16,17 @@ import { User } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { signOut, useSession } from "@/lib/session";
 
-// Every URL of the signed-in app is here, because every screen of it has a URL
-// now: the three the old /me page held as tabs (events, my registrations,
-// admin), your profile, and your account. `auth` means "only a signed-in
-// visitor", `admin` means "only an admin" — a participant never sees a tab that
-// would bounce them.
+// D78 — the bar carries the app's sections, and only those. The board is the
+// brand (the logo already goes to `/`), so it has no tab of its own; your
+// profile is the name beside Log out (with account settings inside it); and
+// the guide is deliberately the last tab, at the far right. `auth` means "only
+// a signed-in visitor", `admin` means "only an admin" — a participant never
+// sees a tab that would bounce them.
 const TABS = [
-  { href: "/", label: "Leaderboard", auth: false, admin: false },
-  { href: "/how-to", label: "How to play", auth: false, admin: false },
-  { href: "/me", label: "Me", auth: true, admin: false },
   { href: "/events", label: "Events", auth: true, admin: false },
-  { href: "/me/registrations", label: "Registrations", auth: true, admin: false },
+  { href: "/me/registrations", label: "My registrations", auth: true, admin: false },
   { href: "/admin", label: "Admin", auth: true, admin: true },
-  { href: "/account", label: "Account", auth: true, admin: false },
+  { href: "/how-to", label: "How to play", auth: false, admin: false },
 ];
 
 // A visitor sees the board and nothing that would bounce them at /login; a
@@ -44,10 +42,15 @@ export function Navbar() {
   const router = useRouter();
 
   // The longest tab whose URL contains the current path wins, so
-  // /me/registrations lights "Registrations" and not also "Me".
+  // /me/registrations lights "My registrations" and nothing else.
   const current = TABS.filter(
     (t) => pathname === t.href || (t.href !== "/" && pathname.startsWith(t.href + "/")),
   ).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+
+  // The name beside Log out is the profile link (D78), so it carries the
+  // active state for the profile and account screens.
+  const onProfile =
+    pathname === "/me" || pathname === "/me/matches" || pathname === "/account";
 
   // On a phone the tab strip scrolls horizontally, so the section you are in
   // can sit off-screen — and an active tab nobody can see is not navigation.
@@ -92,12 +95,17 @@ export function Navbar() {
 
         {token && account ? (
           <div className="nav-users">
-            <span className="nav-avatar" aria-hidden="true">
-              {initials(account.username)}
-            </span>
-            <span className="faint" style={{ fontSize: 12 }}>
-              {account.username}
-            </span>
+            <Link
+              className={onProfile ? "nav-user is-active" : "nav-user"}
+              href="/me"
+              title="Your profile"
+              aria-label={`${account.username} — your profile`}
+            >
+              <span className="nav-avatar" aria-hidden="true">
+                {initials(account.username)}
+              </span>
+              <span className="nav-user__name">{account.username}</span>
+            </Link>
             <button className="linkbtn" onClick={logOut}>
               Log out
             </button>
