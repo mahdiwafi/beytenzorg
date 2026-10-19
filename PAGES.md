@@ -76,15 +76,16 @@ landing page, no login wall (D63). `/leaderboard` redirects here.
 - **The navbar is the app's navigation** now that the pages have real URLs — it is the
   one piece of chrome drawn on every screen, and it must be designed for two very
   different visitors:
-  - **Signed out:** the **Beytenzorg** brand (the board) and **How to play**, plus
-    **Sign in / Create account**. Nothing else — every other page is behind login,
-    so the nav must not advertise doors that are locked.
-  - **Signed in (D78):** **Beytenzorg** brand · **Events** · **My registrations** ·
-    **Admin** (admins only) · **How to play** at the far right · then your
-    **avatar/name = Profile** (`/me`) and **Log out**.
-  - **The board has no tab:** the logo is the board (`/`). **Account settings**
-    (`/account`) is not a tab either — it lives as a link on your own profile,
-    while the name beside Log out is the profile link.
+  - **Signed out:** the **Beytenzorg** brand, **Leaderboard** and **How to play**,
+    plus **Sign in / Create account**. Nothing else — every other page is behind
+    login, so the nav must not advertise doors that are locked.
+  - **Signed in (D78):** **Beytenzorg** brand · **Leaderboard** · **Events** ·
+    **My registrations** · **Admin** (admins only) · **How to play** at the far
+    right · then your **avatar/name = Profile**, an explicit **My profile** link,
+    and **Log out**.
+  - **Both the brand and Leaderboard go to the board (`/`).** **Account settings**
+    (`/account`) is not a tab — it lives as a link on your own profile, while the
+    name and My profile links both open `/me`.
 - The active section has to be obvious, and on a phone the navbar is used one-handed.
 
 *Not in the navbar, deliberately:* `/join/<code>` and `/scan?code=…` are reached by

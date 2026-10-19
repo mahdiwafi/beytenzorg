@@ -16,13 +16,14 @@ import { User } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { signOut, useSession } from "@/lib/session";
 
-// D78 — the bar carries the app's sections, and only those. The board is the
-// brand (the logo already goes to `/`), so it has no tab of its own; your
-// profile is the name beside Log out (with account settings inside it); and
-// the guide is deliberately the last tab, at the far right. `auth` means "only
-// a signed-in visitor", `admin` means "only an admin" — a participant never
-// sees a tab that would bounce them.
+// D78 — the bar carries the app's sections, and only those. The Leaderboard
+// tab is back explicitly next to the brand that also goes to `/`; your profile
+// is the name beside Log out (with an explicit My profile link and account
+// settings inside it); and the guide is deliberately the last tab, at the far
+// right. `auth` means "only a signed-in visitor", `admin` means "only an
+// admin" — a participant never sees a tab that would bounce them.
 const TABS = [
+  { href: "/", label: "Leaderboard", auth: false, admin: false },
   { href: "/events", label: "Events", auth: true, admin: false },
   { href: "/me/registrations", label: "My registrations", auth: true, admin: false },
   { href: "/admin", label: "Admin", auth: true, admin: true },
@@ -105,6 +106,9 @@ export function Navbar() {
                 {initials(account.username)}
               </span>
               <span className="nav-user__name">{account.username}</span>
+            </Link>
+            <Link className="linkbtn" href="/me">
+              My profile
             </Link>
             <button className="linkbtn" onClick={logOut}>
               Log out
