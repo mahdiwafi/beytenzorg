@@ -115,8 +115,12 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
     };
   }, [props.token, props.ev.id, t]);
 
-  const group = (res?.matches || []).filter((m) => m.stage === "group");
-  const bracket = (res?.matches || []).filter((m) => m.stage === "bracket");
+  // `matches` is always an array from a current API, but an older deployment
+  // sends null for an empty bracket; treat that as no matches rather than
+  // crashing the whole page on `.length` (D82).
+  const matches = res?.matches ?? [];
+  const group = matches.filter((m) => m.stage === "group");
+  const bracket = matches.filter((m) => m.stage === "bracket");
 
   return (
     <section className="panel panel--cream rise" style={{ marginTop: 18 }}>
@@ -150,11 +154,11 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
         <p className="alert alert--err" style={{ marginTop: 12 }}>{t("Could not load matches: {error}", { error })}</p>
       )}
 
-      {!loading && !error && (!res || res.matches.length === 0) && (
+      {!loading && !error && (!res || matches.length === 0) && (
         <p className="empty" style={{ marginTop: 12 }}>{t("No matches have been played on this bracket yet.")}</p>
       )}
 
-      {!loading && !error && res && res.matches.length > 0 && (
+      {!loading && !error && matches.length > 0 && (
         <>
           <p className="match-legend">
             <span className="win-mark">✓</span>

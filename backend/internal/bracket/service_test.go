@@ -2,6 +2,7 @@ package bracket
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -594,6 +595,22 @@ func TestD82_EmptyBracketListsNoMatches(t *testing.T) {
 	}
 	if len(view.Matches) != 0 {
 		t.Fatalf("matches = %d, want 0", len(view.Matches))
+	}
+	// The handler serialises this view directly. A nil slice becomes JSON null,
+	// which clients that read `.length` crash on — an empty bracket must send
+	// [] instead (D82).
+	body, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal view: %v", err)
+	}
+	var wire struct {
+		Matches []MatchRow `json:"matches"`
+	}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Fatalf("unmarshal view: %v", err)
+	}
+	if wire.Matches == nil {
+		t.Fatalf("matches serialised as null: %s", body)
 	}
 	if fake.matchesN != 0 {
 		t.Fatalf("ListMatches called %d times for an empty bracket", fake.matchesN)

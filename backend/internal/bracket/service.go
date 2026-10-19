@@ -339,7 +339,9 @@ type EventMatchesView struct {
 // returns an empty view with no error; Challonge failures surface as a wrapped
 // domain.ErrChallonge (502).
 func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.Event, EventMatchesView, error) {
-	var view EventMatchesView
+	// Matches is initialised, not nil: the read-model is serialised straight to
+	// JSON, and `null` is not a list the clients can iterate (D82).
+	view := EventMatchesView{Matches: []MatchRow{}}
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
 		return ev, view, err
