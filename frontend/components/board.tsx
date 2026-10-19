@@ -4,14 +4,16 @@
 // visitor without an account can read in full.
 //
 // Layout: the top three stand on a podium, the rest of the ranks follow under
-// their band heading (Top 20% / Top 60% / Participant, by RP percentile), then
-// the players who are not ranked yet appear unranked under "Calibrating" — the
-// board shows the whole field, never only the calibrated part of it (D72). The
-// visitor's own line is pinned to the bottom once they are signed in. The rows
-// carry rank, avatar, name, record with win % and RP; ranks 1–10 are emphasised
-// wherever they appear.
+// their band heading (Top 20% / Top 60% / Participant, by RP percentile). The
+// board has two modes (D74): **Everyone** ranks calibrated and provisional
+// players together, marking the provisional rows so they can see their
+// placement; **Ranked only** is the official board, calibrated players alone.
+// Players under five games have no visible RP, so they stay in an unranked
+// Calibrating list below the Everyone view. The visitor's own line is pinned to
+// the bottom once they are signed in. The rows carry rank, avatar, name, record
+// with win % and RP; ranks 1–10 are emphasised wherever they appear.
 
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { CalibratingPlayer, Leaderboard, LeaderboardPlayer } from "@/lib/api";
@@ -19,8 +21,11 @@ import { useSession } from "@/lib/session";
 
 const MEDALS = ["gold", "silver", "bronze"] as const;
 
+type Mode = "everyone" | "ranked";
+
 export function Board({ board }: { board: Leaderboard | null }) {
   const { token, account, ready } = useSession();
+  const [mode, setMode] = useState<Mode>("everyone");
 
   if (!board) {
     return (
@@ -30,15 +35,31 @@ export function Board({ board }: { board: Leaderboard | null }) {
     );
   }
 
-  const players = board.bands.flatMap((b) => b.players);
-  // Older API responses do not carry the list; treat that as "nobody waiting"
-  // rather than crashing the board.
-  const calibrating = board.calibrating ?? [];
-  const mineRanked = account ? players.find((p) => p.user_id === account.id) : undefined;
-  const mineCalibrating = account
-    ? calibrating.find((p) => p.user_id === account.id)
+  // Older API responses do not carry the two views; treat them as "the official
+  // bands are the only view" rather than crashing the board.
+  const everyone = board.everyone ?? {
+    players: board.players,
+    bands: board.bands,
+    calibrating: [],
+  };
+  const shownBands = mode === "everyone" ? everyone.bands : board.bands;
+  const players = shownBands.flatMap((b) => b.players);
+  const calibrating = mode === "everyone" ? everyone.calibrating : [];
+  const provisionalCount = Math.max(0, everyone.players - board.players);
+  const hiddenCount = everyone.calibrating.length;
+
+  const official = account
+    ? board.bands.flatMap((b) => b.players).find((p) => p.user_id === account.id)
     : undefined;
-  const mine = mineRanked ?? mineCalibrating;
+  const preview = account
+    ? everyone.bands.flatMap((b) => b.players).find((p) => p.user_id === account.id)
+    : undefined;
+  const hidden = account
+    ? everyone.calibrating.find((p) => p.user_id === account.id)
+    : undefined;
+  const mine = pickPinned(mode, official, preview, hidden);
+
+  const nothingYet = everyone.players === 0 && hiddenCount === 0;
 
   return (
     <div className="board-wrap">
@@ -52,23 +73,57 @@ export function Board({ board }: { board: Leaderboard | null }) {
           <p className="board-sub">
             <b>Rank Points</b> · resets each season
           </p>
+          <div className="board-modes" role="group" aria-label="Leaderboard view">
+            <button
+              type="button"
+              className={mode === "everyone" ? "board-mode is-on" : "board-mode"}
+              aria-pressed={mode === "everyone"}
+              onClick={() => setMode("everyone")}
+            >
+              Everyone
+            </button>
+            <button
+              type="button"
+              className={mode === "ranked" ? "board-mode is-on" : "board-mode"}
+              aria-pressed={mode === "ranked"}
+              onClick={() => setMode("ranked")}
+            >
+              Ranked only
+            </button>
+          </div>
+          <p className="board-mode-note">
+            {mode === "everyone"
+              ? provisionalCount > 0
+                ? `${provisionalCount} provisional ${provisionalCount === 1 ? "player" : "players"} marked. Placements are a preview; the official board is one tap away.`
+                : "Placements include provisional players, marked as such."
+              : provisionalCount > 0
+                ? `Official board — calibrated players only. ${provisionalCount} still calibrating.`
+                : "Official board — calibrated players only."}
+          </p>
         </div>
         <div className="board-count">
-          <b>{board.players}</b>
-          <span>ranked players</span>
+          <b>{mode === "everyone" ? everyone.players : board.players}</b>
+          <span>{mode === "everyone" ? "players shown" : "ranked players"}</span>
         </div>
       </header>
 
-      {players.length === 0 && calibrating.length === 0 ? (
+      {nothingYet ? (
         <div className="empty" style={{ marginTop: 22 }}>
           Nobody has played a rated match yet this season. Rank Points appear after 5
           rated matches, and a player joins the ranks at 15.
+        </div>
+      ) : players.length === 0 && calibrating.length === 0 ? (
+        <div className="empty" style={{ marginTop: 22 }}>
+          No ranked players yet.{" "}
+          {provisionalCount > 0
+            ? `${provisionalCount} still calibrating — switch to Everyone to see where they place.`
+            : "Players appear here once they reach 15 rated matches."}
         </div>
       ) : (
         <>
           {players.length >= 3 && <Podium top={players.slice(0, 3)} />}
 
-          {board.bands.map((band, i) => {
+          {shownBands.map((band, i) => {
             // The podium already shows ranks 1–3, so the list picks up after
             // them; a band with nothing left to show gets no heading at all.
             // With fewer than three ranked players there is no podium, so every
@@ -95,7 +150,7 @@ export function Board({ board }: { board: Leaderboard | null }) {
 
           {calibrating.length > 0 && (
             <section>
-              <div className="lb-head rise" style={delay(140 + board.bands.length * 60)}>
+              <div className="lb-head rise" style={delay(140 + shownBands.length * 60)}>
                 <span>Calibrating · {calibrating.length} players</span>
                 <span className="chip chip--warn">Unranked</span>
               </div>
@@ -104,7 +159,7 @@ export function Board({ board }: { board: Leaderboard | null }) {
                   <CalibratingRow
                     key={p.user_id}
                     player={p}
-                    delay={180 + board.bands.length * 60 + j * 40}
+                    delay={180 + shownBands.length * 60 + j * 40}
                   />
                 ))}
               </ol>
@@ -118,7 +173,7 @@ export function Board({ board }: { board: Leaderboard | null }) {
           <div className="lb-you__inner">
             {mine ? (
               <>
-                <span className="lb-rank">{mineRanked ? mineRanked.rank : "—"}</span>
+                <span className="lb-rank">{mine.rank ?? "—"}</span>
                 <Avatar name={mine.username} src={mine.avatar_url} size={36} />
                 <span className="lb-name">
                   <Link href="/me">
@@ -126,7 +181,7 @@ export function Board({ board }: { board: Leaderboard | null }) {
                       {mine.username} <span className="you-tag">You</span>
                     </b>
                   </Link>
-                  <em>{mineNote(mineRanked, mineCalibrating)}</em>
+                  <em>{mine.note}</em>
                 </span>
                 <span className={mine.rating === null ? "lb-pts is-muted" : "lb-pts"}>
                   {mine.rating === null ? "—" : mine.rating.toLocaleString()}
@@ -222,7 +277,10 @@ function Slot({ player, place }: { player: LeaderboardPlayer; place: 1 | 2 | 3 }
       <Link className="pname" href={`/players/${player.user_id}`}>
         {player.username}
       </Link>
-      <div className="ptag">{place === 1 ? "Champion" : `${place}${place === 2 ? "nd" : "rd"} place`}</div>
+      <div className="ptag">
+        {place === 1 ? "Champion" : `${place}${place === 2 ? "nd" : "rd"} place`}
+        {player.provisional && <span className="ptag__prov">Provisional</span>}
+      </div>
       <div className="ppts">{player.rating.toLocaleString()}</div>
       <div className={`pedestal pedestal--${place}`}>
         <b>{place}</b>
@@ -266,7 +324,10 @@ function BoardRow({ player, delay: after }: { player: LeaderboardPlayer; delay: 
         <Avatar name={player.username} src={player.avatar_url} size={36} />
         <span className="lb-name">
           <b>{player.username}</b>
-          <em>{record(player)}</em>
+          <em>
+            {player.provisional && <span className="lb-prov">Provisional</span>}
+            {record(player)}
+          </em>
         </span>
         <span className="lb-pts">{player.rating.toLocaleString()}</span>
       </Link>
@@ -274,9 +335,9 @@ function BoardRow({ player, delay: after }: { player: LeaderboardPlayer; delay: 
   );
 }
 
-// A not-yet-ranked row (D72). There is no rank number — the dash says so — and
-// the right column shows the RP only once it is visible to the player (five
-// games). Until then it shows the countdown, so the board explains itself.
+// An unranked row in the Everyone view: under five games, so there is no RP to
+// place. The dash says there is no rank, and the right column counts down to
+// the number (D72/D74).
 function CalibratingRow({
   player,
   delay: after,
@@ -301,10 +362,7 @@ function CalibratingRow({
           {player.rating === null ? (
             <small>{player.games_to_rating} to RP</small>
           ) : (
-            <>
-              {player.rating.toLocaleString()}
-              <small>Provisional</small>
-            </>
+            player.rating.toLocaleString()
           )}
         </span>
       </Link>
@@ -312,17 +370,64 @@ function CalibratingRow({
   );
 }
 
-// The pinned line's second row: ranked players show their record; a
-// provisional player is marked as such; a still-hidden player sees the
-// countdown instead (D72).
-function mineNote(
-  ranked: LeaderboardPlayer | undefined,
-  calibrating: CalibratingPlayer | undefined,
-): string {
-  if (ranked) return record(ranked);
-  if (!calibrating) return "";
-  if (calibrating.provisional) return `${record(calibrating)} · Provisional`;
-  return `${record(calibrating)} · ${calibrating.games_to_rating} matches to RP`;
+type Pinned = {
+  username: string;
+  avatar_url: string;
+  rating: number | null;
+  rank: number | null;
+  note: string;
+};
+
+// The pinned line follows the selected view (D74): Ranked only shows the
+// official rank; Everyone shows the combined placement. A provisional player in
+// Ranked mode still sees their RP and the games needed to be ranked, and a
+// still-hidden player sees the countdown instead.
+function pickPinned(
+  mode: Mode,
+  official: LeaderboardPlayer | undefined,
+  preview: LeaderboardPlayer | undefined,
+  hidden: CalibratingPlayer | undefined,
+): Pinned | undefined {
+  if (mode === "ranked" && official) {
+    return {
+      username: official.username,
+      avatar_url: official.avatar_url,
+      rating: official.rating,
+      rank: official.rank,
+      note: record(official),
+    };
+  }
+  if (preview) {
+    if (!preview.provisional) {
+      return {
+        username: preview.username,
+        avatar_url: preview.avatar_url,
+        rating: preview.rating,
+        rank: preview.rank,
+        note: record(preview),
+      };
+    }
+    return {
+      username: preview.username,
+      avatar_url: preview.avatar_url,
+      rating: preview.rating,
+      rank: mode === "everyone" ? preview.rank : null,
+      note:
+        mode === "everyone"
+          ? `${record(preview)} · Provisional`
+          : `${record(preview)} · Provisional · ${preview.games_needed} to ranked`,
+    };
+  }
+  if (hidden) {
+    return {
+      username: hidden.username,
+      avatar_url: hidden.avatar_url,
+      rating: null,
+      rank: null,
+      note: `${record(hidden)} · ${hidden.games_to_rating} matches to RP`,
+    };
+  }
+  return undefined;
 }
 
 // The staggered entrance: one CSS animation, offset per element.

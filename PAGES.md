@@ -9,12 +9,13 @@
 > pages (`/events`, `/me/registrations`, `/admin`, `/account`) and becomes its own URL ·
 > **[new]** not built yet.
 
-> **Built so far:** the board at `/` (podium, bands, the unranked Calibrating list, the
-> visitor's own line, every row a link to its player), `/leaderboard` as a redirect,
-> the three auth screens, one navbar, the profiles (`/me`, `/me/matches`,
-> `/players/<id>`) and the signed-in app as four URLs — `/events`,
-> `/me/registrations`, `/admin`, `/account`. The routes still marked **[split]** live
-> inside one of those four; they move to their own URLs next.
+> **Built so far:** the board at `/` (two toggled views — Everyone with provisional
+> players marked, and the official Ranked only — plus the podium, bands, the unranked
+> Calibrating list, the visitor's own line, and every row a link to its player),
+> `/leaderboard` as a redirect, the three auth screens, one navbar, the profiles
+> (`/me`, `/me/matches`, `/players/<id>`) and the signed-in app as four URLs —
+> `/events`, `/me/registrations`, `/admin`, `/account`. The routes still marked
+> **[split]** live inside one of those four; they move to their own URLs next.
 
 ---
 
@@ -94,19 +95,26 @@ one screen without an account, and a player looks for their own name.
 
 - Season name + "when it last moved" (it is a snapshot, D59 — the board changes when
   an admin syncs a finished bracket, not after every match).
-- A **ranked list of calibrated players only**: rank, **avatar**, username, **RP**,
-  **band**, **win %**.
-- Below the ranked bands, a **Calibrating** section lists everyone else with a season
-  row, **unranked**: provisional players (5–14 games) show their RP with a
-  **Provisional** chip, and players under five games show a dash plus the games
-  remaining to RP. No rank numbers and no band, so they can never displace an
-  established player (D72/D73).
-- The **top 10 highlighted** regardless of band; bands are **Top 20%**, **Top 60%**,
-  Participant (no award).
+- A **segmented toggle** in the header with two views (D74):
+  - **Everyone** (default) — calibrated and provisional players ranked together by
+    RP. Provisional rows carry a **Provisional** mark in the list and on the podium,
+    so they can see where they place. Players under five games cannot be placed
+    (their RP is hidden) and appear below the bands in an unranked **Calibrating**
+    list with a dash and the games remaining to RP.
+  - **Ranked only** — the official board: calibrated players only. Ranks, bands,
+    awards and the percentile pool are the real result; provisional players do not
+    occupy a place here.
+- Each view: rank, **avatar**, username, **RP**, **band**, **win %**; the **top 10**
+  highlighted regardless of band; bands are **Top 20%**, **Top 60%**, Participant
+  (no award), sized over that view's own pool.
+- The header states the difference in one line ("N provisional players marked —
+  placements are a preview") so nobody mistakes the Everyone placement for an award.
 - If the visitor *is* signed in: their own row highlighted, and the board becomes the
-  way into their profile — including when their own row sits in the Calibrating list.
-- Empty-ish state: a fresh season with nobody calibrated yet, and the all-empty state
-  ("nobody has played a rated match yet").
+  way into their profile. The pinned own row follows the selected view, and a
+  provisional player in Ranked mode still sees their RP plus the games to be ranked.
+- Empty-ish state: a fresh season with nobody calibrated yet, a view with only
+  provisional players ("switch to Everyone"), and the all-empty state ("nobody has
+  played a rated match yet").
 
 **Row tap →** `/players/<id>` (needs an account; a signed-out tap is the natural
 place to offer one).
@@ -315,7 +323,9 @@ it must answer one question — *is this the right player, and are they paid?*
   retry, offline/at-the-venue, "you need an account to do this", 404.
 - **The calibrating state:** `calibrating` with "n of 5 games" instead of a
   number is a first-class state; from five games the number appears with a
-  **Provisional** chip until 15 rated games calibrate the player (D72).
+  **Provisional** chip until 15 rated games calibrate the player (D72). On the
+  board this state is visible in the **Everyone** view, where provisional rows are
+  placed and marked; **Ranked only** omits them (D74).
 
 ---
 

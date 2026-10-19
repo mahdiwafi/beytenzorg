@@ -230,6 +230,11 @@ export type LeaderboardPlayer = {
   draws: number;
   games: number;
   top10: boolean; // ranks 1–10, highlighted regardless of band
+  // D74 — true in the `everyone` view for a player who has not reached 15
+  // rated games. The official bands never carry a provisional row.
+  provisional: boolean;
+  games_needed: number; // 0 once calibrated
+  games_to_rating: number; // 0 once the RP is visible
 };
 
 export type LeaderboardBand = {
@@ -257,11 +262,20 @@ export type CalibratingPlayer = {
   games_to_rating: number;
 };
 
+// D74 — the inclusive placement view. `bands` ranks calibrated and provisional
+// players together, with provisional rows marked; `calibrating` holds the
+// players under five games, whose RP is still hidden.
+export type EveryoneBoard = {
+  players: number;
+  bands: LeaderboardBand[];
+  calibrating: CalibratingPlayer[];
+};
+
 export type Leaderboard = {
   season: Season;
-  players: number; // the percentile pool: RP-calibrated players only
-  bands: LeaderboardBand[];
-  calibrating: CalibratingPlayer[]; // unranked: provisional and still-hidden players
+  players: number; // the official percentile pool: RP-calibrated players only
+  bands: LeaderboardBand[]; // the official board — no provisional rows
+  everyone: EveryoneBoard; // placements with provisional players included
 };
 
 // The homepage. Public — no token, and no season means the current one.

@@ -110,23 +110,26 @@ func TestLeaderboardEmptySeason(t *testing.T) {
 			t.Errorf("band %d holds %d players, want 0", i, len(players))
 		}
 	}
-	calibrating, _ := body["calibrating"].([]any)
-	if len(calibrating) != 0 {
-		t.Errorf("calibrating = %d, want 0", len(calibrating))
+	everyone, _ := body["everyone"].(map[string]any)
+	if everyone == nil || everyone["players"] != float64(0) {
+		t.Errorf("everyone = %v, want a well-formed empty view", body["everyone"])
+	}
+	if rows, _ := everyone["calibrating"].([]any); len(rows) != 0 {
+		t.Errorf("calibrating = %d, want 0", len(rows))
 	}
 }
 
-// AC-R9.3/D72 — the board shows the whole field: ranked players in the bands,
-// and everyone still calibrating in a separate unranked list. A provisional
-// player carries their RP; a player under five games carries null, so the API
-// never publishes a number the player cannot see on their own profile.
-func TestLeaderboardCalibratingList(t *testing.T) {
+// AC-R9.3/D74 — two views over one payload. `bands` is the official board:
+// calibrated players only. `everyone` ranks calibrated + provisional players
+// together, marks the provisional rows, and keeps players under five games in
+// an unranked list with a null rating.
+func TestLeaderboardTwoViews(t *testing.T) {
 	h, st := newApp(t)
 	adminTok := registerToken(t, h, "admin@example.com", "admin")
 	seasonID := createSeason(t, h, adminTok)
 
 	seedRanked(t, st, seasonID, "ranked", 1300, rating.CalibrationGames)
-	seedRanked(t, st, seasonID, "provisional", 1250, rating.CalibrationGames-1)
+	seedRanked(t, st, seasonID, "provisional", 1350, rating.CalibrationGames-1)
 	seedRanked(t, st, seasonID, "hidden", 1200, rating.RatingVisibleGames-1)
 
 	rec, body := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
@@ -136,34 +139,57 @@ func TestLeaderboardCalibratingList(t *testing.T) {
 	if body["players"] != float64(1) {
 		t.Errorf("players = %v, want 1 (calibrated only)", body["players"])
 	}
-	rows, _ := body["calibrating"].([]any)
-	if len(rows) != 2 {
-		t.Fatalf("calibrating = %d, want 2", len(rows))
+	official, _ := body["bands"].([]any)
+	officialPlayers, _ := official[0].(map[string]any)["players"].([]any)
+	if len(officialPlayers) != 1 {
+		t.Fatalf("official top band holds %d, want 1", len(officialPlayers))
+	}
+	if top := officialPlayers[0].(map[string]any); top["username"] != "ranked" || top["provisional"] != false {
+		t.Errorf("official top = %v, want ranked and not provisional", top)
 	}
 
-	first, _ := rows[0].(map[string]any)
-	if first["username"] != "provisional" || first["rating"] != float64(1250) {
-		t.Errorf("first = %v, want provisional at 1250", first)
+	everyone, _ := body["everyone"].(map[string]any)
+	if everyone["players"] != float64(2) {
+		t.Errorf("everyone players = %v, want 2 (visible RP only)", everyone["players"])
 	}
-	if first["rating_visible"] != true || first["provisional"] != true {
-		t.Errorf("provisional flags = %v/%v, want true/true", first["rating_visible"], first["provisional"])
+	bands, _ := everyone["bands"].([]any)
+	placed := make([]any, 0, 2)
+	for _, raw := range bands {
+		band, _ := raw.(map[string]any)
+		ps, _ := band["players"].([]any)
+		placed = append(placed, ps...)
 	}
-	if first["games_needed"] != float64(1) || first["games_to_rating"] != float64(0) {
-		t.Errorf("provisional countdown = %v/%v, want 1/0", first["games_needed"], first["games_to_rating"])
+	if len(placed) != 2 {
+		t.Fatalf("everyone bands hold %d players, want 2", len(placed))
 	}
-	if _, ok := first["rank"]; ok {
-		t.Errorf("calibrating row carries a rank: %v", first)
+	first := placed[0].(map[string]any)
+	if first["username"] != "provisional" || first["rating"] != float64(1350) || first["rank"] != float64(1) {
+		t.Errorf("everyone rank 1 = %v, want provisional at 1350", first)
+	}
+	if first["provisional"] != true {
+		t.Errorf("everyone rank 1 should be marked provisional: %v", first)
+	}
+	second := placed[1].(map[string]any)
+	if second["username"] != "ranked" || second["rank"] != float64(2) || second["provisional"] != false {
+		t.Errorf("everyone rank 2 = %v, want ranked at placement 2", second)
 	}
 
-	second, _ := rows[1].(map[string]any)
-	if second["username"] != "hidden" || second["rating"] != nil {
-		t.Errorf("second = %v, want hidden with a null rating", second)
+	rows, _ := everyone["calibrating"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("calibrating = %d, want the hidden player", len(rows))
 	}
-	if second["rating_visible"] != false || second["provisional"] != false {
-		t.Errorf("hidden flags = %v/%v, want false/false", second["rating_visible"], second["provisional"])
+	hiddenRow, _ := rows[0].(map[string]any)
+	if hiddenRow["username"] != "hidden" || hiddenRow["rating"] != nil {
+		t.Errorf("hidden row = %v, want a null rating", hiddenRow)
 	}
-	if second["games_to_rating"] != float64(1) {
-		t.Errorf("games_to_rating = %v, want 1", second["games_to_rating"])
+	if hiddenRow["rating_visible"] != false || hiddenRow["provisional"] != false {
+		t.Errorf("hidden flags = %v/%v, want false/false", hiddenRow["rating_visible"], hiddenRow["provisional"])
+	}
+	if hiddenRow["games_to_rating"] != float64(1) {
+		t.Errorf("games_to_rating = %v, want 1", hiddenRow["games_to_rating"])
+	}
+	if _, ok := hiddenRow["rank"]; ok {
+		t.Errorf("calibrating row carries a rank: %v", hiddenRow)
 	}
 }
 

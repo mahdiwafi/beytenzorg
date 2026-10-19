@@ -62,9 +62,9 @@ type Row struct {
 	AvatarPath string
 	Top10      bool
 
-	// The two-gate state (D72). A ranked row is always visible and never
-	// provisional; an unranked row may be either. Rating is only serialized when
-	// RatingVisible is true, so a sub-five-game row never leaks its number.
+	// The two-gate state (D72). Rating is only serialized when RatingVisible is
+	// true, so a sub-five-game row never leaks its number. A provisional row may
+	// carry a rank in the Everyone view, but never in the official bands (D74).
 	RatingVisible bool
 	Provisional   bool
 	// GamesToRating is how many rated games remain before the RP appears, and
@@ -89,21 +89,31 @@ type Band struct {
 	Players []Row
 }
 
-// Leaderboard is a season's standings (SPEC §5). NumPlayers is the percentile
-// pool: RP-calibrated players only, never the raw headcount (D25). Calibrating
-// holds everyone else with a season row — the provisional and still-hidden
-// players — so the board can show the whole field without ranking them (D72).
-type Leaderboard struct {
-	Season      domain.Season
+// Everyone is the inclusive leaderboard view (D74): calibrated and provisional
+// players ranked together by RP, so a provisional player can see how they place
+// against the whole field. Calibrating holds the players under five games, whose
+// RP is still hidden — they cannot be placed, so they stay unranked.
+type Everyone struct {
 	NumPlayers  int
 	Bands       []Band
 	Calibrating []Row
 }
 
-// Leaderboard ranks a season's calibrated players and splits them into bands.
-// Calibrated players form the percentile pool; everyone else with a season row
-// is listed separately under Calibrating, with the RP withheld until five games
-// (D25/D72).
+// Leaderboard is a season's standings in its two views (D74). NumPlayers/Bands
+// are the official board: calibrated players only, and the pool the percentile
+// bands are computed over (D25). Everyone adds provisional players to that
+// ranking for placement, marked as such.
+type Leaderboard struct {
+	Season     domain.Season
+	NumPlayers int
+	Bands      []Band
+	Everyone   Everyone
+}
+
+// Leaderboard ranks a season's calibrated players, and separately ranks the
+// calibrated + provisional players together for the Everyone view. Players
+// under five games appear only in Everyone.Calibrating, with the RP withheld
+// (D25/D72/D74).
 func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard, error) {
 	season, err := s.st.GetSeason(ctx, seasonID)
 	if err != nil {
@@ -114,51 +124,79 @@ func (s *Service) Leaderboard(ctx context.Context, seasonID string) (Leaderboard
 		return Leaderboard{}, err
 	}
 	ranked := make([]domain.PlayerRating, 0, len(all))
-	calibrating := make([]domain.PlayerRating, 0, len(all))
+	provisional := make([]domain.PlayerRating, 0, len(all))
+	hidden := make([]domain.PlayerRating, 0, len(all))
 	for _, r := range all {
-		if r.Calibrated() {
+		switch {
+		case r.Calibrated():
 			ranked = append(ranked, r)
-		} else {
-			calibrating = append(calibrating, r)
+		case r.RatingVisible():
+			provisional = append(provisional, r)
+		default:
+			hidden = append(hidden, r)
 		}
 	}
-	sortRatings(ranked)
-	sortCalibrating(calibrating)
 
-	rows := make([]Row, len(ranked))
-	for i, r := range ranked {
-		rows[i] = Row{
-			Rank: i + 1, UserID: r.UserID, Username: r.Username, Rating: r.Rating,
-			Wins: r.Wins, Losses: r.Losses, Draws: r.Draws, Games: r.Games,
-			AvatarPath:    AvatarPath(r.UserID, r.HasAvatar),
-			Top10:         i+1 <= TopHighlight,
-			RatingVisible: true,
-		}
-	}
-	waiting := make([]Row, len(calibrating))
-	for i, r := range calibrating {
-		waiting[i] = Row{
-			UserID: r.UserID, Username: r.Username, Rating: r.Rating,
-			Wins: r.Wins, Losses: r.Losses, Draws: r.Draws, Games: r.Games,
-			AvatarPath:    AvatarPath(r.UserID, r.HasAvatar),
-			RatingVisible: r.RatingVisible(),
-			Provisional:   r.Provisional(),
-			GamesToRating: max(0, rating.RatingVisibleGames-r.Games),
-			GamesNeeded:   max(0, rating.CalibrationGames-r.Games),
-		}
+	// The Everyone pool is every player whose RP is visible, in one ranking.
+	everyone := make([]domain.PlayerRating, 0, len(ranked)+len(provisional))
+	everyone = append(everyone, ranked...)
+	everyone = append(everyone, provisional...)
+
+	return Leaderboard{
+		Season:     season,
+		NumPlayers: len(ranked),
+		Bands:      buildBands(ranked),
+		Everyone: Everyone{
+			NumPlayers:  len(everyone),
+			Bands:       buildBands(everyone),
+			Calibrating: waitingRows(hidden),
+		},
+	}, nil
+}
+
+// buildBands sorts a pool by RP and splits it into the three percentile bands.
+// Both views go through it, so a placement rank and an official rank cannot
+// disagree about tie-breaking or band sizing. The pool is mutated in place.
+func buildBands(rs []domain.PlayerRating) []Band {
+	sortRatings(rs)
+	rows := make([]Row, len(rs))
+	for i, r := range rs {
+		rows[i] = rowFrom(r, i+1)
 	}
 	top20 := percentileCount(bandTop20Percent, len(rows))
 	top60 := percentileCount(bandTop60Percent, len(rows))
-	return Leaderboard{
-		Season:     season,
-		NumPlayers: len(rows),
-		Bands: []Band{
-			{Label: BandLabelTop20, Awarded: true, Players: rows[:top20]},
-			{Label: BandLabelTop60, Awarded: true, Players: rows[top20:top60]},
-			{Label: BandLabelParticipant, Awarded: false, Players: rows[top60:]},
-		},
-		Calibrating: waiting,
-	}, nil
+	return []Band{
+		{Label: BandLabelTop20, Awarded: true, Players: rows[:top20]},
+		{Label: BandLabelTop60, Awarded: true, Players: rows[top20:top60]},
+		{Label: BandLabelParticipant, Awarded: false, Players: rows[top60:]},
+	}
+}
+
+// rowFrom is one player's line. Rank is the position in whichever pool built
+// the row: official for Bands, combined placement for Everyone.Bands, and 0 for
+// the unranked Calibrating list.
+func rowFrom(r domain.PlayerRating, rank int) Row {
+	return Row{
+		Rank: rank, UserID: r.UserID, Username: r.Username, Rating: r.Rating,
+		Wins: r.Wins, Losses: r.Losses, Draws: r.Draws, Games: r.Games,
+		AvatarPath:    AvatarPath(r.UserID, r.HasAvatar),
+		Top10:         rank > 0 && rank <= TopHighlight,
+		RatingVisible: r.RatingVisible(),
+		Provisional:   r.Provisional(),
+		GamesToRating: max(0, rating.RatingVisibleGames-r.Games),
+		GamesNeeded:   max(0, rating.CalibrationGames-r.Games),
+	}
+}
+
+// waitingRows lists the still-hidden players under the Everyone view, ordered
+// by games played. None of them gets a rank.
+func waitingRows(rs []domain.PlayerRating) []Row {
+	sortCalibrating(rs)
+	rows := make([]Row, len(rs))
+	for i, r := range rs {
+		rows[i] = rowFrom(r, 0)
+	}
+	return rows
 }
 
 // ApplyInput describes one completed rated match to record. Exactly one side
@@ -534,9 +572,10 @@ func sortRatings(rs []domain.PlayerRating) {
 	})
 }
 
-// sortCalibrating orders the unranked section: provisional players (RP visible)
-// first, by RP, then the still-hidden players by games played. It uses the same
-// stable tie-breaking as sortRatings so two reads of one season never shuffle.
+// sortCalibrating orders the unranked list: players whose RP is visible first,
+// then by games played, with the same stable tie-breaking as sortRatings. In
+// the Everyone view the list holds only still-hidden players, so the games
+// order is what matters (D74).
 func sortCalibrating(rs []domain.PlayerRating) {
 	sort.SliceStable(rs, func(i, j int) bool {
 		vi, vj := rs[i].RatingVisible(), rs[j].RatingVisible()

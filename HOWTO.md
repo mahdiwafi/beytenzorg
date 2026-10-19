@@ -14,10 +14,11 @@ your account — this page is the whole manual.
    tells you the format (`1G`, `3G`, …) — that's how many beys you must enter.
 4. **At the desk**, show the **QR** on your registration. It appears once the
    admin accepts you (deck checked + paid).
-5. **Leaderboard tab** — everyone who has played appears. Your Rank Points show up once
-   you've played **5 rated matches**, tagged **Provisional**; at **15 rated matches**
-   the tag clears and you move from the unranked **Calibrating** list into the ranked
-   bands. Before five you're "calibrating" and the board shows the games still
+5. **Leaderboard tab** — everyone who has played appears. The board has two views:
+   **Everyone** (default) ranks provisional players alongside the rest, marked
+   **Provisional**, so you can see where you place; **Ranked only** is the official
+   board. Your RP shows up at **5 rated matches** and you become officially ranked at
+   **15**. Under five games you're in the unranked **Calibrating** list with the games
    remaining.
 
 **Forgot your password?** On the sign-in screen, **Forgot password?** → enter your

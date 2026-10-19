@@ -47,7 +47,7 @@ const STEPS: Step[] = [
   {
     n: "05",
     title: "Get your Rank Points",
-    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your RP appears after 5 rated matches, tagged Provisional; after 15 you move from the board's unranked Calibrating list into the ranked bands.",
+    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your RP appears after 5 rated matches, tagged Provisional. The board's Everyone view places you alongside the whole field, clearly marked; Ranked only is the official board, and you join it at 15.",
   },
   {
     n: "06",
@@ -64,7 +64,7 @@ const FAQ = [
   },
   {
     q: "Why does my card say Provisional?",
-    a: "Between 5 and 15 rated matches your RP is shown, but you are not ranked yet. A short run is still too noisy to compare with a full season, so the card tags it Provisional and the board lists you under Calibrating instead of the ranked bands. At 15 rated matches the tag clears and your rank and band appear. You are on the board the whole time — just unranked.",
+    a: "Between 5 and 15 rated matches your RP is shown, but you are not officially ranked yet. A short run is still too noisy to compare with a full season, so the board marks you Provisional in its Everyone view — you can still see where you place against the field. Ranked only is the official board: at 15 rated matches the tag clears and you appear there too.",
   },
   {
     q: "Why is a 0–0 match missing?",
@@ -237,9 +237,9 @@ export default function HowToPage() {
             <p className="guide-rp__note">
               The engine uses a constant K of 24, so a first game is scored
               exactly like a fiftieth. Your first 5 rated matches reveal your
-              RP; your first 15 move you from the board&apos;s unranked
-              Calibrating list into the ranked bands. Until then your card is
-              tagged <b>Provisional</b>.
+              RP and place you in the board&apos;s Everyone view, marked{' '}
+              <b>Provisional</b>; your first 15 put you on the official Ranked
+              only board.
             </p>
           </div>
         </section>

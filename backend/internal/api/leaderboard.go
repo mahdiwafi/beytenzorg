@@ -127,43 +127,64 @@ func ifNoneMatch(header, etag string) bool {
 	return false
 }
 
-// leaderboardView renders the standings. Ratios are rounded to the player-facing
-// integer here; the engine keeps floats so rounding never compounds (R8).
+// leaderboardView renders the standings in both views (D74): `bands` is the
+// official ranked board, and `everyone` is the placement preview that includes
+// provisional players, marked. Ratios are rounded to the player-facing integer
+// here; the engine keeps floats so rounding never compounds (R8).
 func leaderboardView(b standings.Leaderboard) map[string]any {
-	bands := make([]map[string]any, 0, len(b.Bands))
-	for _, band := range b.Bands {
+	return map[string]any{
+		"season":  seasonView(b.Season),
+		"players": b.NumPlayers,
+		"bands":   bandsView(b.Bands),
+		"everyone": map[string]any{
+			"players":     b.Everyone.NumPlayers,
+			"bands":       bandsView(b.Everyone.Bands),
+			"calibrating": calibratingView(b.Everyone.Calibrating),
+		},
+	}
+}
+
+func bandsView(bands []standings.Band) []map[string]any {
+	out := make([]map[string]any, 0, len(bands))
+	for _, band := range bands {
 		players := make([]map[string]any, 0, len(band.Players))
 		for _, p := range band.Players {
 			players = append(players, map[string]any{
-				"rank":       p.Rank,
-				"user_id":    p.UserID,
-				"username":   p.Username,
-				"avatar_url": p.AvatarPath, // "" when the player has none (R9.3)
-				"rating":     rating.DisplayRating(p.Rating),
-				"wins":       p.Wins,
-				"losses":     p.Losses,
-				"draws":      p.Draws,
-				"games":      p.Games,
-				"top10":      p.Top10,
+				"rank":            p.Rank,
+				"user_id":         p.UserID,
+				"username":        p.Username,
+				"avatar_url":      p.AvatarPath, // "" when the player has none (R9.3)
+				"rating":          rating.DisplayRating(p.Rating),
+				"wins":            p.Wins,
+				"losses":          p.Losses,
+				"draws":           p.Draws,
+				"games":           p.Games,
+				"top10":           p.Top10,
+				"provisional":     p.Provisional,
+				"games_needed":    p.GamesNeeded,
+				"games_to_rating": p.GamesToRating,
 			})
 		}
-		bands = append(bands, map[string]any{
+		out = append(out, map[string]any{
 			"label":   band.Label,
 			"awarded": band.Awarded,
 			"players": players,
 		})
 	}
-	// Players who are not ranked yet are still shown — the board lists them
-	// below the bands, unranked (D72). Their RP is null until five rated games,
-	// so a sub-five row never leaks a number the player cannot see themselves.
-	calibrating := make([]map[string]any, 0, len(b.Calibrating))
-	for _, p := range b.Calibrating {
+	return out
+}
+
+// calibratingView renders the unranked list. A row under five games carries a
+// null rating, so the API never publishes a number the profile withholds.
+func calibratingView(rows []standings.Row) []map[string]any {
+	out := make([]map[string]any, 0, len(rows))
+	for _, p := range rows {
 		var rp *int
 		if p.RatingVisible {
 			display := rating.DisplayRating(p.Rating)
 			rp = &display
 		}
-		calibrating = append(calibrating, map[string]any{
+		out = append(out, map[string]any{
 			"user_id":         p.UserID,
 			"username":        p.Username,
 			"avatar_url":      p.AvatarPath,
@@ -178,10 +199,5 @@ func leaderboardView(b standings.Leaderboard) map[string]any {
 			"games_to_rating": p.GamesToRating,
 		})
 	}
-	return map[string]any{
-		"season":      seasonView(b.Season),
-		"players":     b.NumPlayers,
-		"bands":       bands,
-		"calibrating": calibrating,
-	}
+	return out
 }

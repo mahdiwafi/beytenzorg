@@ -1536,6 +1536,46 @@ input[type="datetime-local"].input {
   font-weight: 700;
 }
 
+/* D74 — Everyone (placements with provisional players) vs Ranked only (the
+   official board). A two-button segmented control, thumb-sized on a phone. */
+.board-modes {
+  display: inline-flex;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--glass-line);
+  background: var(--glass);
+}
+.board-mode {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 7px 13px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background var(--dur), color var(--dur);
+}
+.board-mode:hover { color: var(--fg); }
+.board-mode.is-on {
+  background: var(--lime-soft);
+  color: var(--brand-bright);
+}
+.board-mode-note {
+  margin-top: 8px;
+  max-width: 52ch;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 /* the top three, standing on pedestals */
 .podium {
   position: relative;
@@ -1584,6 +1624,13 @@ input[type="datetime-local"].input {
   text-transform: uppercase;
   color: var(--faint);
   margin-top: -6px;
+}
+/* D74 — a provisional player on the Everyone podium is marked there too. */
+.slot .ptag__prov {
+  display: block;
+  margin-top: 3px;
+  color: var(--warn);
+  font-size: 9.5px;
 }
 .slot .ppts {
   font-family: var(--font-geist-mono), monospace;
@@ -1728,6 +1775,15 @@ input[type="datetime-local"].input {
   font-size: 11px;
   color: var(--faint);
   font-weight: 600;
+}
+/* D74 — a provisional row is ranked for placement but clearly marked. */
+.lb-prov {
+  margin-right: 6px;
+  color: var(--warn);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 .lb-pts {
   font-family: var(--font-geist-mono), monospace;
