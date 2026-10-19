@@ -2186,6 +2186,100 @@ input[type="datetime-local"].input {
   flex: none;
 }
 
+/* D79 — the phone sub-navigation. The burger sits at the far right, beside
+   the account block, and opens a card holding the destinations that are not
+   sections: profile, registrations, history, account settings, admin and log
+   out. Desktop never shows any of it. */
+.nav-burger {
+  display: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  place-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.nav-burger span {
+  display: block;
+  width: 15px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.nav-burger[aria-expanded="true"] span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.nav-burger[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.nav-burger[aria-expanded="true"] span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+.nav-scrim,
+.nav-sheet { display: none; }
+
+.nav-scrim {
+  position: fixed;
+  inset: 62px 0 0;
+  z-index: 28;
+  padding: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+
+.nav-sheet {
+  position: fixed;
+  top: 70px;
+  right: 12px;
+  z-index: 29;
+  width: min(280px, calc(100vw - 24px));
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+}
+.nav-sheet a,
+.nav-sheet button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-sheet a:hover,
+.nav-sheet button:hover { background: rgba(255, 255, 255, 0.06); }
+.nav-sheet a.is-active { color: var(--brand); background: var(--lime-soft); }
+.nav-sheet__id span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.15;
+}
+.nav-sheet__id small {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+.nav-sheet__sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--border);
+}
+.nav-sheet__out { color: var(--danger); }
+
 @media (max-width: 900px) {
   .auth-split { grid-template-columns: 1fr; }
   .auth-aside {
@@ -2236,6 +2330,10 @@ input[type="datetime-local"].input {
   .nav-inner { gap: 8px; padding: 0 12px; }
   .nav-tabs { gap: 2px; }
   .tab { padding: 8px 10px; font-size: 13px; }
+  /* D79 — the burger is a phone affordance only. */
+  .nav-burger { display: grid; }
+  .nav-scrim { display: block; }
+  .nav-sheet { display: flex; }
 }
 
 /* ==================================================================

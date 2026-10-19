@@ -87,6 +87,10 @@ landing page, no login wall (D63). `/leaderboard` redirects here.
     (`/me/matches`) sits next to My registrations. **Account settings**
     (`/account`) is not a tab — it lives as a link on your own profile, and the
     name beside Log out opens `/me`.
+  - **On a phone (D79):** a burger at the far right opens a card of the
+    secondary destinations — profile, My registrations, My history, Account
+    settings, Admin (admins) and Log out — while the strip stays the sections.
+    The card closes on Escape, a scrim tap, or following a link.
 - The active section has to be obvious, and on a phone the navbar is used one-handed.
 
 *Not in the navbar, deliberately:* `/join/<code>` and `/scan?code=…` are reached by
