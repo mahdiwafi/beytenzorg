@@ -17,15 +17,16 @@ import { initials } from "@/lib/avatar";
 import { signOut, useSession } from "@/lib/session";
 
 // D78 — the bar carries the app's sections, and only those. The Leaderboard
-// tab is back explicitly next to the brand that also goes to `/`; your profile
-// is the name beside Log out (with an explicit My profile link and account
-// settings inside it); and the guide is deliberately the last tab, at the far
-// right. `auth` means "only a signed-in visitor", `admin` means "only an
-// admin" — a participant never sees a tab that would bounce them.
+// tab sits next to the brand that also goes to `/`; your profile is the name
+// beside Log out (with account settings inside it); My history sits beside My
+// registrations; and the guide is deliberately the last tab, at the far right.
+// `auth` means "only a signed-in visitor", `admin` means "only an admin" — a
+// participant never sees a tab that would bounce them.
 const TABS = [
   { href: "/", label: "Leaderboard", auth: false, admin: false },
   { href: "/events", label: "Events", auth: true, admin: false },
   { href: "/me/registrations", label: "My registrations", auth: true, admin: false },
+  { href: "/me/matches", label: "My history", auth: true, admin: false },
   { href: "/admin", label: "Admin", auth: true, admin: true },
   { href: "/how-to", label: "How to play", auth: false, admin: false },
 ];
@@ -49,9 +50,9 @@ export function Navbar() {
   ).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   // The name beside Log out is the profile link (D78), so it carries the
-  // active state for the profile and account screens.
-  const onProfile =
-    pathname === "/me" || pathname === "/me/matches" || pathname === "/account";
+  // active state for the profile and account screens. My history has its own
+  // tab, so it must not light the profile link too.
+  const onProfile = pathname === "/me" || pathname === "/account";
 
   // On a phone the tab strip scrolls horizontally, so the section you are in
   // can sit off-screen — and an active tab nobody can see is not navigation.
@@ -106,9 +107,6 @@ export function Navbar() {
                 {initials(account.username)}
               </span>
               <span className="nav-user__name">{account.username}</span>
-            </Link>
-            <Link className="linkbtn" href="/me">
-              My profile
             </Link>
             <button className="linkbtn" onClick={logOut}>
               Log out
