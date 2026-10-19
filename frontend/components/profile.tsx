@@ -16,6 +16,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { HistoryMatch, PlayerProfile as Card, playerMatches, playerProfile, uploadAvatar } from "@/lib/api";
+import { localeTag, useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
 export type ProfileView = "full" | "history";
@@ -32,6 +33,7 @@ export function PlayerProfile({
   view?: ProfileView;
 }) {
   const { token } = useSession();
+  const { t } = useT();
   const [card, setCard] = useState<Card | null>(null);
   const [matches, setMatches] = useState<HistoryMatch[] | null>(null);
   const [error, setError] = useState("");
@@ -49,13 +51,13 @@ export function PlayerProfile({
       },
       (err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : "Could not load this profile.");
+        setError(err instanceof Error ? err.message : t("Could not load this profile."));
       },
     );
     return () => {
       alive = false;
     };
-  }, [token, userId, version]);
+  }, [token, userId, version, t]);
 
   if (error) {
     return (
@@ -68,7 +70,7 @@ export function PlayerProfile({
     return (
       <div className="page-wrap">
         <p className="faint" style={{ padding: "40px 0" }}>
-          Loading…
+          {t("Loading…")}
         </p>
       </div>
     );
@@ -85,12 +87,12 @@ export function PlayerProfile({
               <span className="pulse" />
               {card.season.name}
             </p>
-            <h1>Match history</h1>
+            <h1>{t("Match history")}</h1>
             <p className="board-sub">
               <Link className="link" href={`/players/${card.user_id}`}>
                 {card.username}
               </Link>{" "}
-              · {matches.length} rated {matches.length === 1 ? "match" : "matches"}
+              · {t(matches.length === 1 ? "{n} rated match" : "{n} rated matches", { n: matches.length })}
             </p>
           </div>
         </header>
@@ -129,6 +131,7 @@ function Hero({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const { token } = useSession();
+  const { t } = useT();
 
   async function pick(f: File | undefined) {
     if (!f || !token) return;
@@ -138,7 +141,7 @@ function Hero({
       await uploadAvatar(token, f);
       onUploaded();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not upload that image.");
+      setErr(e instanceof Error ? e.message : t("Could not upload that image."));
     } finally {
       setBusy(false);
     }
@@ -166,7 +169,7 @@ function Hero({
               onClick={() => file.current?.click()}
               disabled={busy}
             >
-              {busy ? "Uploading…" : card.avatar_url ? "Replace" : "Add photo"}
+              {t(busy ? "Uploading…" : card.avatar_url ? "Replace" : "Add photo")}
             </button>
             <input
               ref={file}
@@ -185,29 +188,31 @@ function Hero({
           {card.calibrated ? (
             <span className="chip chip--lime">{card.band}</span>
           ) : card.provisional ? (
-            <span className="chip chip--warn">Provisional</span>
+            <span className="chip chip--warn">{t("Provisional")}</span>
           ) : (
-            <span className="chip">Calibrating</span>
+            <span className="chip">{t("Calibrating")}</span>
           )}
         </h1>
         <p className="hero__meta">
           <span className="chip chip--solid">{card.season.name}</span>
-          {card.calibrated && card.rank ? <span>Rank #{card.rank}</span> : null}
+          {card.calibrated && card.rank ? <span>{t("Rank #{n}", { n: card.rank })}</span> : null}
           <span>
-            {card.games} rated {card.games === 1 ? "match" : "matches"}
+            {t(card.games === 1 ? "{n} rated match this season" : "{n} rated matches this season", {
+              n: card.games,
+            })}
           </span>
         </p>
         <Last5 matches={form} />
         {own && (
           <div className="row" style={{ gap: 14, marginTop: 2 }}>
             <Link className="link" href="/me/matches">
-              All matches →
+              {t("All matches →")}
             </Link>
             <Link className="link" href="/me/registrations">
-              My registrations →
+              {t("My registrations →")}
             </Link>
             <Link className="link" href="/account">
-              Account settings →
+              {t("Account settings →")}
             </Link>
           </div>
         )}
@@ -220,18 +225,20 @@ function Hero({
             <b>{card.rating.toLocaleString()}</b>
             <span>
               {card.provisional
-                ? `Provisional · ${card.games_needed} ${
-                    card.games_needed === 1 ? "match" : "matches"
-                  } to be ranked`
-                : "Rank Points"}
+                ? `${t("Provisional")} · ${t(
+                    card.games_needed === 1 ? "{n} match to be ranked" : "{n} matches to be ranked",
+                    { n: card.games_needed },
+                  )}`
+                : t("Rank Points")}
             </span>
           </>
         ) : (
           <>
-            <b className="is-muted">Calibrating</b>
+            <b className="is-muted">{t("Calibrating")}</b>
             <span>
-              {card.games_to_rating}{" "}
-              {card.games_to_rating === 1 ? "match" : "matches"} to go
+              {t(card.games_to_rating === 1 ? "{n} match to go" : "{n} matches to go", {
+                n: card.games_to_rating,
+              })}
             </span>
           </>
         )}
@@ -241,11 +248,12 @@ function Hero({
 }
 
 function Last5({ matches }: { matches: HistoryMatch[] }) {
+  const { t } = useT();
   if (matches.length === 0) return null;
   const last = matches.slice(0, 5).reverse();
   return (
     <div className="row" style={{ gap: 10 }}>
-      <span className="kicker">Last {last.length}</span>
+      <span className="kicker">{t("Last {n}", { n: last.length })}</span>
       <span className="form5">
         {last.map((m) => (
           <i key={m.id} className={m.result === "win" ? "w" : m.result === "loss" ? "l" : "d"}>
@@ -258,35 +266,39 @@ function Last5({ matches }: { matches: HistoryMatch[] }) {
 }
 
 function Stats({ card }: { card: Card }) {
+  const { t } = useT();
   const record = `${card.wins}–${card.losses}${card.draws > 0 ? `–${card.draws}` : ""}`;
   return (
     <section className="stat-grid rise" style={{ "--d": "80ms" } as CSSProperties}>
       <div className="stat stat--accent">
-        <div className="stat__lbl">Win rate</div>
+        <div className="stat__lbl">{t("Win rate")}</div>
         <div className="stat__num">{card.games > 0 ? `${card.win_percent}%` : "—"}</div>
         <div className="stat__sub">
-          {card.wins} of {card.games} this season
+          {t("{n} of {m} this season", { n: card.wins, m: card.games })}
         </div>
       </div>
       <div className="stat">
-        <div className="stat__lbl">Matches</div>
+        <div className="stat__lbl">{t("Matches")}</div>
         <div className="stat__num">{card.games}</div>
-        <div className="stat__sub">played this season</div>
+        <div className="stat__sub">{t("played this season")}</div>
       </div>
       <div className="stat">
-        <div className="stat__lbl">Record</div>
+        <div className="stat__lbl">{t("Record")}</div>
         <div className="stat__num">{record}</div>
-        <div className="stat__sub">W–L{card.draws > 0 ? "–D" : ""} this season</div>
+        <div className="stat__sub">
+          {t("W–L")}
+          {card.draws > 0 ? "–D" : ""} · {t("this season")}
+        </div>
       </div>
       <div className="stat">
-        <div className="stat__lbl">Rank</div>
+        <div className="stat__lbl">{t("Rank")}</div>
         <div className="stat__num">{card.calibrated && card.rank ? `#${card.rank}` : "—"}</div>
         <div className="stat__sub">
           {card.calibrated
-            ? card.band
+            ? t(card.band)
             : card.provisional
-              ? `${card.games_needed} more to be ranked`
-              : `${card.games_to_rating} more for Rank Points`}
+              ? t("{n} more to be ranked", { n: card.games_needed })
+              : t("{n} more for Rank Points", { n: card.games_to_rating })}
         </div>
       </div>
     </section>
@@ -296,16 +308,21 @@ function Stats({ card }: { card: Card }) {
 // Trend is the running RP the season's ±RP adds up to — the same numbers the
 // history prints, so the line and the list can never disagree.
 function Trend({ card, matches }: { card: Card; matches: HistoryMatch[] }) {
+  const { t } = useT();
   const chart = useMemo(() => sparkline(matches), [matches]);
   if (!chart) return null;
   return (
     <section className="card rise" style={{ "--d": "140ms", marginTop: 16 } as CSSProperties}>
       <div className="between">
         <div>
-          <div className="kicker">Rank Points trend</div>
+          <div className="kicker">{t("Rank Points trend")}</div>
           <div className="muted" style={{ fontSize: 12.5 }}>
-            {card.season.name} · {signed(chart.change)} over {chart.played} rated{" "}
-            {chart.played === 1 ? "match" : "matches"} · graded newest first
+            {card.season.name} ·{" "}
+            {t(chart.played === 1 ? "{change} over {n} rated match" : "{change} over {n} rated matches", {
+              change: signed(chart.change),
+              n: chart.played,
+            })}{" "}
+            · {t("graded newest first")}
           </div>
         </div>
       </div>
@@ -342,6 +359,8 @@ function History({
   full: boolean;
   own: boolean;
 }) {
+  const { locale, t } = useT();
+  const tag = localeTag(locale);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "win" | "loss">("all");
 
@@ -350,11 +369,11 @@ function History({
     return matches.filter((m) => {
       if (filter !== "all" && m.result !== filter) return false;
       if (!term) return true;
-      return `${m.opponent} ${m.event_name} ${date(m.date)} ${m.played_at ? dateTime(m.played_at) : ""}`
+      return `${m.opponent} ${m.event_name} ${date(m.date, tag)} ${m.played_at ? dateTime(m.played_at, tag) : ""}`
         .toLowerCase()
         .includes(term);
     });
-  }, [matches, q, filter]);
+  }, [matches, q, filter, tag]);
 
   const rows = full ? shown : shown.slice(0, 6);
 
@@ -365,19 +384,20 @@ function History({
       {!full && (
         <div className="between">
           <div>
-            <h2 className="h3">Match history</h2>
+            <h2 className="h3">{t("Match history")}</h2>
             <p className="muted" style={{ fontSize: 12.5 }}>
-              {matches.length} {matches.length === 1 ? "match" : "matches"} ·{" "}
+              {t(matches.length === 1 ? "{n} rated match" : "{n} rated matches", { n: matches.length })}{" "}
+              ·{" "}
               {card.calibrated
                 ? card.season.name
                 : card.provisional
-                  ? "provisional"
-                  : "not ranked yet"}
+                  ? t("Provisional")
+                  : t("Calibrating")}
             </p>
           </div>
           {matches.length > rows.length && (
             <Link className="link" href={own ? "/me/matches" : `/players/${card.user_id}/matches`}>
-              All {matches.length} matches →
+              {t("All {n} matches →", { n: matches.length })}
             </Link>
           )}
         </div>
@@ -389,7 +409,7 @@ function History({
             <input
               className="input"
               type="search"
-              placeholder="Search opponent, event or date…"
+              placeholder={t("Search opponent, event or date…")}
               autoComplete="off"
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -403,7 +423,7 @@ function History({
                 className={filter === f ? "fbtn is-active" : "fbtn"}
                 onClick={() => setFilter(f)}
               >
-                {f === "all" ? "All" : f === "win" ? "Wins" : "Losses"}
+                {t(f === "all" ? "All" : f === "win" ? "Wins" : "Losses")}
               </button>
             ))}
           </div>
@@ -413,12 +433,12 @@ function History({
       {matches.length === 0 ? (
         <div className="empty" style={{ marginTop: 14 }}>
           {own
-            ? "No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches put you on the board."
-            : "No rated matches yet this season."}
+            ? t("No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches put you on the board.")
+            : t("No rated matches yet this season.")}
         </div>
       ) : rows.length === 0 ? (
         <div className="empty" style={{ marginTop: 14 }}>
-          No matches fit that search. Try another opponent or event.
+          {t("No matches fit that search. Try another opponent or event.")}
         </div>
       ) : (
         <div className="mlist" style={{ marginTop: 12 }}>
@@ -426,14 +446,14 @@ function History({
             <article key={m.id} className={`match is-${m.result}`}>
               <span className="match__bar" />
               <span className="match__res">
-                {m.result === "win" ? "Win" : m.result === "loss" ? "Loss" : "Draw"}
+                {t(m.result === "win" ? "Win" : m.result === "loss" ? "Loss" : "Draw")}
               </span>
               <span className="match__opp">
                 <span className="match__vs">
                   <span className="pre">vs</span>
                   <span className="match__name">{m.opponent}</span>
                   {(m.points_for > 0 || m.points_against > 0) && (
-                    <span className="match__score" title="Rounds won – rounds lost">
+                    <span className="match__score" title={t("Rounds won – rounds lost")}>
                       {m.points_for}–{m.points_against}
                     </span>
                   )}
@@ -441,12 +461,14 @@ function History({
                 <span className="match__meta">
                   {m.stage === "group" || m.stage === "bracket" ? (
                     <span className={`match__stage${m.stage === "bracket" ? " is-bracket" : ""}`}>
-                      {m.stage === "bracket" ? "Top cut" : "Group stage"}
+                      {t(m.stage === "bracket" ? "Top cut" : "Group stage")}
                     </span>
                   ) : null}
-                  <span>{m.event_name || "Unnamed event"}</span> ·{" "}
-                  <span title={m.played_at ? "When the bracket recorded this match" : undefined}>
-                    {m.played_at ? `recorded ${dateTime(m.played_at)}` : date(m.date)}
+                  <span>{m.event_name || t("Unnamed event")}</span> ·{" "}
+                  <span title={m.played_at ? t("When the bracket recorded this match") : undefined}>
+                    {m.played_at
+                      ? t("recorded {date}", { date: dateTime(m.played_at, tag) })
+                      : date(m.date, tag)}
                   </span>
                 </span>
               </span>
@@ -469,19 +491,23 @@ function signed(n: number): string {
 
 // date renders an ISO timestamp as "3 Oct 2026" — short, unambiguous, and the
 // same string on every row (the mockup's "Oct 3, 2026" read as US-only).
-export function date(iso: string): string {
+export function date(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return d.toLocaleDateString(locale ?? "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 // dateTime prints the bracket's recorded timestamp: the day and the clock time,
 // so a history row answers "when was this result recorded?", not only which day
 // the event ran (R11.2).
-export function dateTime(iso: string): string {
+export function dateTime(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-GB", {
+  return d.toLocaleString(locale ?? "en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",

@@ -91,6 +91,10 @@ landing page, no login wall (D63). `/leaderboard` redirects here.
     secondary destinations — profile, My registrations, My history, Account
     settings, Admin (admins) and Log out — while the strip stays the sections.
     The card closes on Escape, a scrim tap, or following a link.
+  - **Language (D80):** an **ID / EN** pill sits at the end of the navbar,
+    visible signed out and signed in. Indonesian is the default; the choice is
+    remembered per browser and swaps every label and date immediately. It is
+    chrome, not a section, so it never appears in the burger sheet.
 - The active section has to be obvious, and on a phone the navbar is used one-handed.
 
 *Not in the navbar, deliberately:* `/join/<code>` and `/scan?code=…` are reached by

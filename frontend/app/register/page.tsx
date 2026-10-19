@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthLayout, Field } from "@/components/auth";
 import { register } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
 
 const STEPS: [string, string][] = [
@@ -20,6 +21,7 @@ const STEPS: [string, string][] = [
 export default function RegisterPage() {
   const router = useRouter();
   const session = useSession();
+  const { t } = useT();
   const next = safeNext(useQueryParam("next"));
 
   const [username, setUsername] = useState("");
@@ -41,7 +43,7 @@ export default function RegisterPage() {
     e.preventDefault();
     setError("");
     if (password !== confirm) {
-      setError("The two passwords do not match.");
+      setError(t("The two passwords do not match."));
       return;
     }
     setBusy(true);
@@ -50,31 +52,34 @@ export default function RegisterPage() {
       setSession(res.token, res.user);
       router.replace(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the account.");
+      setError(err instanceof Error ? err.message : t("Could not create the account."));
       setBusy(false);
     }
   }
 
   return (
     <AuthLayout
-      title="Create your account"
-      sub="Your username is what the world sees — on the board, and in the bracket."
+      title={t("Create your account")}
+      sub={t("Your username is what the world sees — on the board, and in the bracket.")}
       asideTitle={
         <>
-          Three steps
+          {t("Three steps")}
           <br />
-          to the stage.
+          {t("to the stage.")}
         </>
       }
-      steps={STEPS}
+      steps={STEPS.map(([head, body]) => [t(head), t(body)] as [string, string])}
       foot={
         <>
-          Already registered? <Link className="link" href={`/login?next=${encodeURIComponent(next)}`}>Sign in instead</Link>
+          {t("Already registered?")}{" "}
+          <Link className="link" href={`/login?next=${encodeURIComponent(next)}`}>
+            {t("Sign in instead")}
+          </Link>
         </>
       }
     >
       <form className="stack" onSubmit={submit}>
-        <Field label="Username" hint={<span className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>3–20 characters · shows on the leaderboard</span>}>
+        <Field label={t("Username")} hint={<span className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>{t("3–20 characters · shows on the leaderboard")}</span>}>
           <input
             className="input"
             autoComplete="username"
@@ -89,7 +94,7 @@ export default function RegisterPage() {
           />
         </Field>
 
-        <Field label="Email">
+        <Field label={t("Email")}>
           <input
             className="input"
             type="email"
@@ -105,7 +110,7 @@ export default function RegisterPage() {
         </Field>
 
         <Field
-          label="Password"
+          label={t("Password")}
           hint={
             <>
               <span className="meter" aria-hidden="true">
@@ -114,7 +119,7 @@ export default function RegisterPage() {
                 ))}
               </span>
               <span className="meter-lbl" style={{ color: strength.color }}>
-                {strength.label}
+                {t(strength.label)}
               </span>
             </>
           }
@@ -135,12 +140,12 @@ export default function RegisterPage() {
               onClick={() => setShow((v) => !v)}
               style={{ position: "absolute", right: 10, fontSize: 12 }}
             >
-              {show ? "Hide" : "Show"}
+              {t(show ? "Hide" : "Show")}
             </button>
           </span>
         </Field>
 
-        <Field label="Confirm password">
+        <Field label={t("Confirm password")}>
           <input
             className="input"
             type={show ? "text" : "password"}
@@ -159,13 +164,13 @@ export default function RegisterPage() {
             onChange={(e) => setAgreed(e.target.checked)}
             required
           />
-          <span>I agree to the club rules, and to my match results and username appearing on the public leaderboard.</span>
+          <span>{t("I agree to the club rules, and to my match results and username appearing on the public leaderboard.")}</span>
         </label>
 
         {error && <p className="alert alert--err">{error}</p>}
 
         <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
-          {busy ? "Creating…" : "Create account"}
+          {t(busy ? "Creating…" : "Create account")}
         </button>
       </form>
     </AuthLayout>

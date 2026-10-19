@@ -33,6 +33,7 @@ import {
   submitBey,
   uploadDeckPhoto,
 } from "@/lib/api";
+import { localeTag, useT, type Translate } from "@/lib/i18n";
 import { useBrowserValue } from "@/lib/scan";
 import { dot, statusColor, statusLabel } from "@/lib/ui";
 
@@ -41,9 +42,10 @@ function editable(s: string) {
 }
 
 export function StatusPill({ status }: { status: string }) {
+  const { t } = useT();
   return (
     <span className="status" style={dot(statusColor(status))}>
-      {statusLabel(status)}
+      {t(statusLabel(status))}
     </span>
   );
 }
@@ -94,6 +96,7 @@ export function PhotoImg({
 // than in admin.tsx because this is the file that already carries the QR
 // renderer (the same reason AdminReview does).
 export function JoinShare({ ev }: { ev: EventView }) {
+  const { t } = useT();
   // Browser-only, read the way /scan reads its code: the server snapshot is ""
   // so the first paint matches the server HTML, and the real origin appears
   // after hydration.
@@ -116,18 +119,18 @@ export function JoinShare({ ev }: { ev: EventView }) {
   return (
     <div className="join-share">
       <p className="muted" style={{ margin: 0 }}>
-        Join link: <span className="tnum">{origin ? link : `/join/${ev.join_code}`}</span>
+        {t("Join link:")} <span className="tnum">{origin ? link : `/join/${ev.join_code}`}</span>
       </p>
       <div className="row">
         <button className="btn btn--ghost btn--sm" onClick={copy} disabled={!origin}>
-          {copied ? "Copied ✓" : "Copy link"}
+          {copied ? t("Copied ✓") : t("Copy link")}
         </button>
         <button className="btn btn--ghost btn--sm" onClick={() => setShowing((v) => !v)}>
-          {showing ? "Hide join QR" : "Show join QR"}
+          {showing ? t("Hide join QR") : t("Show join QR")}
         </button>
         {origin && (
           <a className="btn btn--ghost btn--sm" href={link} target="_blank" rel="noreferrer">
-            Open ↗
+            {t("Open ↗")}
           </a>
         )}
       </div>
@@ -139,7 +142,7 @@ export function JoinShare({ ev }: { ev: EventView }) {
           <div className="qr-box">
             <QRCodeSVG value={link} size={128} level="M" />
           </div>
-          <p className="muted">Share this as an image — the name is printed with the code.</p>
+          <p className="muted">{t("Share this as an image — the name is printed with the code.")}</p>
         </div>
       )}
     </div>
@@ -161,6 +164,7 @@ export function ParticipantBeyCard({
   onChanged: () => Promise<void>;
   style?: React.CSSProperties;
 }) {
+  const { locale, t } = useT();
   const canEdit = editable(reg.status);
   // This card only ever renders for a signed-in visitor (the token comes from
   // localStorage), so it is never part of the server-rendered HTML and reading
@@ -233,22 +237,22 @@ export function ParticipantBeyCard({
       const s = rows[i];
       const any = [s.blade, s.chip, s.over, s.assist, s.ratchet, s.bit].some((v) => v.trim() !== "");
       if (!any) continue;
-      const { parts, error } = buildBeyParts(s, catalog, count + i + 1);
+      const { parts, error } = buildBeyParts(s, catalog, count + i + 1, t);
       if (error || !parts) {
-        setErr(error ?? `Bey ${count + i + 1} is not ready to submit.`);
+        setErr(error ?? t("Bey {n} is not ready to submit.", { n: count + i + 1 }));
         return;
       }
       const ids = Object.values(parts).filter((v): v is string => Boolean(v));
       const clash = ids.find((id) => used.has(id));
       if (clash) {
-        setErr(`Bey ${count + i + 1} repeats ${used.get(clash)} — a part may only be used once in a deck.`);
+        setErr(t("Bey {n} repeats {part} — a part may only be used once in a deck.", { n: count + i + 1, part: used.get(clash) ?? "" }));
         return;
       }
       for (const id of ids) used.set(id, nameOf(id));
       ready.push(parts);
     }
     if (ready.length === 0) {
-      setErr("Fill in at least one bey before submitting.");
+      setErr(t("Fill in at least one bey before submitting."));
       return;
     }
     setBusy(true);
@@ -261,7 +265,7 @@ export function ParticipantBeyCard({
       await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Submit failed");
+      setErr(ex instanceof Error ? ex.message : t("Submit failed"));
     } finally {
       setBusy(false);
     }
@@ -277,7 +281,7 @@ export function ParticipantBeyCard({
       await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Deck photo failed");
+      setErr(ex instanceof Error ? ex.message : t("Deck photo failed"));
     } finally {
       setBusy(false);
     }
@@ -291,7 +295,7 @@ export function ParticipantBeyCard({
       await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Remove failed");
+      setErr(ex instanceof Error ? ex.message : t("Remove failed"));
     } finally {
       setBusy(false);
     }
@@ -304,11 +308,14 @@ export function ParticipantBeyCard({
   let hint = "";
   if (canEdit && beys !== null && !deckReady) {
     if (count >= deck) {
-      hint = "Deck parts full — add ONE photo of your whole deck if you want it on record.";
+      hint = t("Deck parts full — add ONE photo of your whole deck if you want it on record.");
     } else if (!hasDeckPhoto) {
-      hint = `${count}/${deck} beys declared — fill the rest below, or leave them out: your deck is optional.`;
+      hint = t("{count}/{deck} beys declared — fill the rest below, or leave them out: your deck is optional.", { count, deck });
     } else {
-      hint = `${count}/${deck} beys declared — ${left === 1 ? "declare your last bey" : `declare the other ${left} beys`} below, or leave them out.`;
+      hint =
+        left === 1
+          ? t("{count}/{deck} beys declared — declare your last bey below, or leave them out.", { count, deck })
+          : t("{count}/{deck} beys declared — declare the other {n} beys below, or leave them out.", { count, deck, n: left });
     }
   }
 
@@ -329,7 +336,7 @@ export function ParticipantBeyCard({
       <div className="between">
         <div>
           <h3 className="card-title">{reg.event.name}</h3>
-          <p className="muted">{new Date(reg.event.date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>
+          <p className="muted">{new Date(reg.event.date).toLocaleString(localeTag(locale), { dateStyle: "medium", timeStyle: "short" })}</p>
         </div>
         <StatusPill status={reg.status} />
       </div>
@@ -341,7 +348,7 @@ export function ParticipantBeyCard({
               and this scan is how the desk check starts in the first place.
               Encoded as a link so the phone's own camera app reads it: no
               scanner, no permission prompt. */}
-          <div className="kicker">Your desk QR</div>
+          <div className="kicker">{t("Your desk QR")}</div>
           {/* The QR is labelled with the name it stands for (D62): the desk
               check is "is this the right player?", and a code alone can't answer
               that — the admin sees the username above the code they scan. */}
@@ -353,14 +360,13 @@ export function ParticipantBeyCard({
                 <QRCodeSVG value={`${origin}/scan?code=${reg.proof_code}`} size={128} level="M" />
               </div>
               <p className="muted">
-                Show this at the desk — the admin scans it and your registration comes up for checking,
-                with no queue searching.
+                {t("Show this at the desk — the admin scans it and your registration comes up for checking, with no queue searching.")}
               </p>
             </div>
           )}
         </div>
       ) : (
-        <p className="muted">This registration was cancelled.</p>
+        <p className="muted">{t("This registration was cancelled.")}</p>
       )}
 
       <div style={{ marginTop: 14 }}>
@@ -370,21 +376,21 @@ export function ParticipantBeyCard({
           onClick={() => setDeckOpen((open) => !open)}
           aria-expanded={deckOpen}
         >
-          {deckOpen ? "Hide deck details" : "Deck details (optional)"}
+          {deckOpen ? t("Hide deck details") : t("Deck details (optional)")}
         </button>
         <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
-          Optional — you do not need to fill this in. Your registration and desk QR work without it.
+          {t("Optional — you do not need to fill this in. Your registration and desk QR work without it.")}
         </p>
       </div>
 
       {deckOpen && (
         <>
       <p className="muted">
-        Format: <strong>{gFormat(deck)}</strong>
+        {t("Format:")} <strong>{gFormat(deck)}</strong>
         {beys !== null && (
           <>
-            {" "}· {count}/{deck} {deck === 1 ? "bey" : "beys"} declared
-            {" · "}deck photo {hasDeckPhoto ? "✓" : "missing"}
+            {" "}· {t("{count}/{deck} beys declared", { count, deck })}
+            {" · "}{hasDeckPhoto ? t("deck photo ✓") : t("deck photo missing")}
           </>
         )}
       </p>
@@ -395,9 +401,10 @@ export function ParticipantBeyCard({
         <p className="muted">
           {count === 0 && !hasDeckPhoto ? (
             <>
-              Declaring your deck is <strong>optional</strong> — if you want it on record, add your bey parts
-              below and <strong>one photo of your whole deck</strong>{" "}
-              {deck === 1 ? "(your single bey)" : `(all ${deck} beys laid out together)`}.
+              {t("Declaring your deck is")} <strong>{t("optional")}</strong>{" "}
+              {t("— if you want it on record, add your bey parts below and")}{" "}
+              <strong>{t("one photo of your whole deck")}</strong>{" "}
+              {deck === 1 ? t("(your single bey)") : t("(all {deck} beys laid out together)", { deck })}.
             </>
           ) : (
             hint
@@ -418,10 +425,10 @@ export function ParticipantBeyCard({
                   <div className="part-sub">{beySubtitle(catalog, b)}</div>
                 </div>
               </div>
-              {b.source === "admin" && <div className="part-sub" style={{ marginTop: 4 }}>recorded by admin</div>}
+              {b.source === "admin" && <div className="part-sub" style={{ marginTop: 4 }}>{t("recorded by admin")}</div>}
               <button className="btn btn--danger btn--sm" style={{ marginTop: 6 }}
                 onClick={() => remove(b.id)} disabled={busy}>
-                Remove bey {i + 1}
+                {t("Remove bey {n}", { n: i + 1 })}
               </button>
             </div>
           ))}
@@ -430,14 +437,14 @@ export function ParticipantBeyCard({
 
       {canEdit && hasDeckPhoto && (
         <div>
-          <PhotoImg src={deckPhotoUrl} token={token} alt={`Your ${gFormat(deck)} deck`} />
+          <PhotoImg src={deckPhotoUrl} token={token} alt={t("Your deck ({format})", { format: gFormat(deck) })} />
         </div>
       )}
       {canEdit && (
         <label className="filebtn">
           {hasDeckPhoto
-            ? "📷 Replace deck photo"
-            : "📷 Upload photo of your whole deck (all beys together)"}
+            ? t("📷 Replace deck photo")
+            : t("📷 Upload photo of your whole deck (all beys together)")}
           <input
             type="file"
             accept="image/png,image/jpeg,image/gif,image/webp"
@@ -455,14 +462,14 @@ export function ParticipantBeyCard({
             return (
               <div key={i} className="bey-slot">
                 <div className="kicker">
-                  Bey {count + i + 1}
+                  {t("Bey {n}", { n: count + i + 1 })}
                   <span className="bey-slot-note">
                     {cx
                       ? expand
-                        ? " · CX Expand (takes an Over Blade)"
-                        : " · CX"
+                        ? t(" · CX Expand (takes an Over Blade)")
+                        : t(" · CX")
                       : ratchetIntegrated || combinedBit
-                        ? " · no ratchet needed"
+                        ? t(" · no ratchet needed")
                         : ""}
                   </span>
                 </div>
@@ -472,12 +479,15 @@ export function ParticipantBeyCard({
           })}
           <button className="btn btn--primary" type="submit" disabled={busy || !catalog || filledRows === 0}>
             {busy
-              ? "Working…"
+              ? t("Working…")
               : filledRows > 0
-                ? `Add ${filledRows} ${filledRows === 1 ? "bey" : "beys"}${count === 0 ? " & submit deck" : ""}`
+                ? t(filledRows === 1 ? "Add {n} bey" : "Add {n} beys", { n: filledRows }) +
+                  (count === 0 ? t(" & submit deck") : "")
                 : count === 0
-                  ? `Declare ${deck === 1 ? "your bey" : `all ${deck} beys`}`
-                  : "Add the next bey"}
+                  ? deck === 1
+                    ? t("Declare your bey")
+                    : t("Declare all {deck} beys", { deck })
+                  : t("Add the next bey")}
           </button>
         </form>
       )}
@@ -604,29 +614,30 @@ function buildBeyParts(
   row: Slot,
   catalog: CatalogPart[] | null,
   n: number,
+  t: Translate,
 ): { parts?: BeyParts; error?: string } {
   const c = catalog ?? [];
   const missing = requiredFields(row, c).filter((k) => row[k].trim() === "");
   if (missing.length > 0) {
-    return { error: `Bey ${n} is half filled in — pick every part for it, or clear the row.` };
+    return { error: t("Bey {n} is half filled in — pick every part for it, or clear the row.", { n }) };
   }
   const { blade, cx, expand, needsRatchet, combinedBit } = shapeOf(row, c);
   if (!blade) {
-    return { error: `Bey ${n}: "${row.blade.trim()}" is not in the blade list — pick one from the suggestions.` };
+    return { error: t("Bey {n}: \"{part}\" is not in the blade list — pick one from the suggestions.", { n, part: row.blade.trim() }) };
   }
   const bit = resolvePart(c, BIT_TYPES, row.bit);
   if (!bit) {
-    return { error: `Bey ${n}: "${row.bit.trim()}" is not in the bit list — pick one from the suggestions.` };
+    return { error: t("Bey {n}: \"{part}\" is not in the bit list — pick one from the suggestions.", { n, part: row.bit.trim() }) };
   }
   const parts: BeyParts = { blade_id: blade.id, bit_id: bit.id };
   if (cx) {
     const chip = resolvePart(c, ["chip"], row.chip);
     if (!chip) {
-      return { error: `Bey ${n}: "${row.chip.trim()}" is not in the chip list — pick one from the suggestions.` };
+      return { error: t("Bey {n}: \"{part}\" is not in the chip list — pick one from the suggestions.", { n, part: row.chip.trim() }) };
     }
     const assist = resolvePart(c, ["assist_blade"], row.assist);
     if (!assist) {
-      return { error: `Bey ${n}: "${row.assist.trim()}" is not in the assist blade list — pick one from the suggestions.` };
+      return { error: t("Bey {n}: \"{part}\" is not in the assist blade list — pick one from the suggestions.", { n, part: row.assist.trim() }) };
     }
     parts.chip_id = chip.id;
     parts.assist_blade_id = assist.id;
@@ -636,7 +647,7 @@ function buildBeyParts(
     if (expand && row.over.trim()) {
       const over = resolvePart(c, ["over_blade"], row.over);
       if (!over) {
-        return { error: `Bey ${n}: "${row.over.trim()}" is not in the over blade list — pick one from the suggestions.` };
+        return { error: t("Bey {n}: \"{part}\" is not in the over blade list — pick one from the suggestions.", { n, part: row.over.trim() }) };
       }
       parts.over_blade_id = over.id;
     }
@@ -649,7 +660,7 @@ function buildBeyParts(
   } else if (needsRatchet) {
     ratchet = resolvePart(c, ["ratchet", "ratchet_bit"], row.ratchet);
     if (!ratchet) {
-      return { error: `Bey ${n}: "${row.ratchet.trim()}" is not in the ratchet list — pick one from the suggestions.` };
+      return { error: t("Bey {n}: \"{part}\" is not in the ratchet list — pick one from the suggestions.", { n, part: row.ratchet.trim() }) };
     }
     parts.ratchet_id = ratchet.id;
   }
@@ -657,7 +668,7 @@ function buildBeyParts(
   // the message is instant, and again on the server.
   if (blade.name === "ClockMirage" && ratchet && !SIMPLE_RATCHETS.has(ratchet.name)) {
     return {
-      error: `Bey ${n}: ClockMirage only takes a Simple Type Ratchet (3-85, 4-55, 7-55, 9-65, M-85), not ${ratchet.name}.`,
+      error: t("Bey {n}: ClockMirage only takes a Simple Type Ratchet (3-85, 4-55, 7-55, 9-65, M-85), not {ratchet}.", { n, ratchet: ratchet.name }),
     };
   }
   return { parts };
@@ -702,6 +713,7 @@ function PartPicker({
   placeholder?: string;
   disabled?: boolean;
 }) {
+  const { t } = useT();
   // React's useId can contain characters that are awkward in an id, so keep only
   // the safe ones — the datalist lookup is a plain string match on this value.
   const listId = "parts-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -717,7 +729,7 @@ function PartPicker({
         list={listId}
         value={value}
         disabled={disabled}
-        placeholder={placeholder ?? "Search…"}
+        placeholder={placeholder ?? t("Search…")}
         autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
@@ -759,6 +771,7 @@ function BeyFields({
   // They are dropped from every picker — D51: a part may not repeat in a deck.
   taken?: Set<string>;
 }) {
+  const { t } = useT();
   const { cx, expand, ratchetIntegrated } = shapeOf(row, catalog);
   const byType = (...types: PartType[]) =>
     (catalog ?? []).filter((p) => types.includes(p.type) && !taken?.has(p.id));
@@ -771,27 +784,27 @@ function BeyFields({
   return (
     <div className="row">
       <PartPicker
-        label="Blade / main blade"
+        label={t("Blade / main blade")}
         value={row.blade}
         parts={byType(...BLADE_TYPES)}
         onChange={(v) => onEdit("blade", v)}
-        placeholder="Search, e.g. DranSword or Blitz"
+        placeholder={t("Search, e.g. DranSword or Blitz")}
       />
       {cx && (
         <>
-          <PartPicker label="Chip" value={row.chip} parts={byType("chip")} onChange={(v) => onEdit("chip", v)} />
+          <PartPicker label={t("Chip")} value={row.chip} parts={byType("chip")} onChange={(v) => onEdit("chip", v)} />
           {/* An Over Blade only fits a CX Expand (Metal) main blade, so a plain
               CX blade locks this slot (D49). */}
           <PartPicker
-            label="Over blade"
+            label={t("Over blade")}
             value={row.over}
             parts={byType("over_blade")}
             onChange={(v) => onEdit("over", v)}
             disabled={!expand}
-            placeholder={expand ? "Search (optional)" : "Expand blades only"}
+            placeholder={expand ? t("Search (optional)") : t("Expand blades only")}
           />
           <PartPicker
-            label="Assist blade"
+            label={t("Assist blade")}
             value={row.assist}
             parts={byType("assist_blade")}
             onChange={(v) => onEdit("assist", v)}
@@ -803,13 +816,13 @@ function BeyFields({
           filled it, so the auto-filled pair is on screen. */}
       {!ratchetIntegrated && (
         <PartPicker
-          label={clockMirage ? "Ratchet (Simple Type only)" : "Ratchet"}
+          label={clockMirage ? t("Ratchet (Simple Type only)") : t("Ratchet")}
           value={row.ratchet}
           parts={ratchetParts}
           onChange={(v) => onEdit("ratchet", v)}
         />
       )}
-      <PartPicker label="Bit" value={row.bit} parts={bitParts} onChange={(v) => onEdit("bit", v)} />
+      <PartPicker label={t("Bit")} value={row.bit} parts={bitParts} onChange={(v) => onEdit("bit", v)} />
     </div>
   );
 }
@@ -823,7 +836,7 @@ export function AdminReview({
   eventId,
   initialRegistrationId,
   initialDetail,
-  closeLabel = "Close review",
+  closeLabel,
   onClose,
 }: {
   token: string;
@@ -836,6 +849,7 @@ export function AdminReview({
   closeLabel?: string;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const [queue, setQueue] = useState<AdminQueue | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialDetail?.id ?? initialRegistrationId ?? null,
@@ -854,7 +868,7 @@ export function AdminReview({
       setNotice("");
       setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : "Failed to load queue");
+      setNotice(ex instanceof Error ? ex.message : t("Failed to load queue"));
     }
   }
 
@@ -866,7 +880,7 @@ export function AdminReview({
       const res = await adminRegistration(token, id);
       setDetail(res.registration);
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : "Failed to load registration");
+      setNotice(ex instanceof Error ? ex.message : t("Failed to load registration"));
     }
   }
 
@@ -891,7 +905,7 @@ export function AdminReview({
     } catch (ex) {
       // A 502 here means the player *is* verified but the Challonge add failed
       // (AC-R6.3): the message says so, and the event-card sync retries it.
-      setNotice(ex instanceof Error ? ex.message : "Confirm failed");
+      setNotice(ex instanceof Error ? ex.message : t("Confirm failed"));
       await refreshDetailAndQueue().catch(() => {});
     } finally {
       setBusy(false);
@@ -905,10 +919,10 @@ export function AdminReview({
     try {
       await adminRetake(token, selectedId, note);
       setNote("");
-      setNotice("Retake requested — participant was asked to re-upload the deck photo.");
+      setNotice(t("Retake requested — participant was asked to re-upload the deck photo."));
       await refreshDetailAndQueue();
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : "Retake failed");
+      setNotice(ex instanceof Error ? ex.message : t("Retake failed"));
     } finally {
       setBusy(false);
     }
@@ -926,7 +940,7 @@ export function AdminReview({
       setNotice(res.message);
       await refreshDetailAndQueue();
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : "Add to bracket failed");
+      setNotice(ex instanceof Error ? ex.message : t("Add to bracket failed"));
     } finally {
       setBusy(false);
     }
@@ -958,12 +972,12 @@ export function AdminReview({
         setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
       })
       .catch((ex) => {
-        if (alive) setNotice(ex instanceof Error ? ex.message : "Failed to load queue");
+        if (alive) setNotice(ex instanceof Error ? ex.message : t("Failed to load queue"));
       });
     return () => {
       alive = false;
     };
-  }, [eventId, token, lateOnly, initialRegistrationId, initialDetail]);
+  }, [eventId, token, lateOnly, initialRegistrationId, initialDetail, t]);
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
@@ -974,15 +988,15 @@ export function AdminReview({
     <section className="panel panel--cream rise" style={{ marginTop: 14 }}>
       <div className="between">
         <h2 className="h3">
-          Review registrations{ev ? ` · ${ev.name}` : ""}
+          {t("Review registrations")}{ev ? ` · ${ev.name}` : ""}
           {ev ? <span className="muted" style={{ fontWeight: 400 }}> ({gFormat(ev.deck_size)})</span> : null}
         </h2>
         <button className="btn btn--ghost btn--sm" onClick={() => { onClose(); }}>
-          {closeLabel}
+          {closeLabel ?? t("Close review")}
         </button>
       </div>
       <div className="row" style={{ marginTop: 8 }}>
-        <button className="btn btn--ghost btn--sm" onClick={refreshQueue}>Refresh queue</button>
+        <button className="btn btn--ghost btn--sm" onClick={refreshQueue}>{t("Refresh queue")}</button>
         {/* R5.6 — the chase list. The unfiltered queue already lists these
             players first, so this is "and only these" when the admin is working
             through them. */}
@@ -990,19 +1004,21 @@ export function AdminReview({
           className={`btn btn--sm ${lateOnly ? "btn--primary" : "btn--ghost"}`}
           onClick={() => setLateOnly((v) => !v)}
         >
-          🕒 {lateOnly ? "Showing arriving late" : `Arriving late${lateCount ? ` (${lateCount})` : ""}`}
+          🕒 {lateOnly
+            ? t("Showing arriving late")
+            : t("Arriving late") + (lateCount ? ` (${lateCount})` : "")}
         </button>
       </div>
       {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
       {queue && rows.length === 0 && (
         <p className="muted" style={{ marginTop: 10 }}>
-          {lateOnly ? "Everyone who was marked Arriving Late has arrived." : "No registrations yet."}
+          {lateOnly ? t("Everyone who was marked Arriving Late has arrived.") : t("No registrations yet.")}
         </p>
       )}
 
       <div className="review-grid">
         <div>
-          <h3 className="card-title" style={{ marginBottom: 8 }}>Participants</h3>
+          <h3 className="card-title" style={{ marginBottom: 8 }}>{t("Participants")}</h3>
           {rows.map((r) => (
             <button
               key={r.id}
@@ -1014,10 +1030,10 @@ export function AdminReview({
                 <div className="muted">{r.email}</div>
               </div>
               {/* Who has not turned up yet, at a glance (D55). */}
-              {r.arriving_late && <span className="chip chip--warn">Late</span>}
+              {r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
               <StatusPill status={r.status} />
               <span className="muted" style={{ whiteSpace: "nowrap" }}>
-                {r.has_photo ? `📷 ${r.bey_count}/${deck}` : `no photo · ${r.bey_count}/${deck}`}
+                {r.has_photo ? `📷 ${r.bey_count}/${deck}` : t("no photo · {count}/{deck}", { count: r.bey_count, deck })}
               </span>
             </button>
           ))}
@@ -1033,25 +1049,26 @@ export function AdminReview({
               <StatusPill status={detail.status} />
             </div>
             <p className="muted">
-              Proof code: <strong className="tnum" style={{ letterSpacing: 1 }}>{detail.proof_code}</strong>
+              {t("Proof code:")} <strong className="tnum" style={{ letterSpacing: 1 }}>{detail.proof_code}</strong>
               {/* The mark the desk left (D55) — who still has not turned up. */}
-              {detail.mark === "verified" && <span className="chip chip--lime" style={{ marginLeft: 8 }}>Verified at desk</span>}
-              {detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>Arriving late</span>}
+              {detail.mark === "verified" && <span className="chip chip--lime" style={{ marginLeft: 8 }}>{t("Verified at desk")}</span>}
+              {detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
             </p>
             <p className="muted">
-              Format: <strong>{gFormat(deck)}</strong> · {detail.beys.length}/{deck} beys declared · deck photo{" "}
-              {detail.has_deck_photo ? "✓" : "missing"}
+              {t("Format:")} <strong>{gFormat(deck)}</strong> ·{" "}
+              {t("{count}/{deck} beys declared", { count: detail.beys.length, deck })} ·{" "}
+              {detail.has_deck_photo ? t("deck photo ✓") : t("deck photo missing")}
             </p>
             {detail.admin_note && (
               <p className="alert alert--err">
-                Admin note: {detail.admin_note}
+                {t("Admin note: {note}", { note: detail.admin_note })}
               </p>
             )}
 
             {/* The single deck photo (D18). */}
             {detail.has_deck_photo ? (
               <div style={{ margin: "8px 0" }}>
-                <PhotoImg src={detail.deck_photo_url} token={token} alt={`Deck of ${detail.username}`} />
+                <PhotoImg src={detail.deck_photo_url} token={token} alt={t("Deck of {name}", { name: detail.username })} />
               </div>
             ) : (
               editable(detail.status) && (
@@ -1061,13 +1078,14 @@ export function AdminReview({
 
             {/* Declared bey parts */}
             {detail.beys.length === 0 ? (
-              <p className="muted">No bey parts declared yet.</p>
+              <p className="muted">{t("No bey parts declared yet.")}</p>
             ) : (
               <div className="part-grid" style={{ margin: "8px 0" }}>
                 {detail.beys.map((b, i) => (
                   <div key={b.id} className="part-box">
                     <div className="part-name">
-                      Bey {i + 1} <span className="part-sub">{b.source === "admin" ? "· by admin" : "· by player"}</span>
+                      {t("Bey {n}", { n: i + 1 })}{" "}
+                      <span className="part-sub">{b.source === "admin" ? t("· by admin") : t("· by player")}</span>
                     </div>
                     <div style={{ fontSize: 13, marginTop: 3 }}>
                       <strong>{[b.chip_name, b.blade_name].filter(Boolean).join(" ")}</strong>
@@ -1095,12 +1113,12 @@ export function AdminReview({
                 <div className="row" style={{ marginTop: 8 }}>
                   <input
                     className="input"
-                    placeholder="Retake note (optional)"
+                    placeholder={t("Retake note (optional)")}
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                   />
                   <button className="btn btn--ghost" onClick={retake} disabled={busy}>
-                    Request retake
+                    {t("Request retake")}
                   </button>
                 </div>
                 {/* The desk verifies whoever is standing in front of it: the
@@ -1110,10 +1128,10 @@ export function AdminReview({
                     player is not physically here yet (D55). */}
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn btn--primary" onClick={() => confirm("verified")} disabled={busy}>
-                    {busy ? "Working…" : "✓ Verified — at the table"}
+                    {busy ? t("Working…") : t("✓ Verified — at the table")}
                   </button>
                   <button className="btn btn--ghost" onClick={() => confirm("arriving_late")} disabled={busy}>
-                    🕒 Arriving late
+                    🕒 {t("Arriving late")}
                   </button>
                 </div>
               </>
@@ -1124,41 +1142,42 @@ export function AdminReview({
             {!editable(detail.status) && detail.arriving_late && (
               <div className="row" style={{ marginTop: 8 }}>
                 <button className="btn btn--primary" onClick={() => confirm("verified")} disabled={busy}>
-                  {busy ? "Working…" : "✓ They arrived — mark Verified"}
+                  {busy ? t("Working…") : t("✓ They arrived — mark Verified")}
                 </button>
               </div>
             )}
             {detail.status === "confirmed" && (
               <div className="bracket-box">
                 <p className="alert alert--ok" style={{ margin: 0 }}>
-                  {detail.mark === "arriving_late" ? "Arriving late ✓" : "Verified ✓"} — payment marked paid.
+                  {detail.mark === "arriving_late" ? t("Arriving late ✓") : t("Verified ✓")}{" "}
+                  {t("— payment marked paid.")}
                   {detail.event.challonge_url
-                    ? " Not in the bracket yet."
-                    : " No bracket is linked to this event yet."}
+                    ? t(" Not in the bracket yet.")
+                    : t(" No bracket is linked to this event yet.")}
                 </p>
                 {detail.event.challonge_url && (
                   <button className="btn btn--primary" onClick={addToBracket} disabled={busy}>
-                    {busy ? "Working…" : "＋ Add to Challonge bracket"}
+                    {busy ? t("Working…") : t("＋ Add to Challonge bracket")}
                   </button>
                 )}
                 {detail.event.challonge_url ? (
                   <p className="muted">
                     <a className="link" href={detail.event.challonge_url} target="_blank" rel="noreferrer">
-                      Open the event&apos;s bracket ↗
+                      {t("Open the event's bracket ↗")}
                     </a>
                   </p>
                 ) : (
-                  <p className="muted">Build it in the club&apos;s Challonge community and set its URL on this event — the event-card sync then adds everyone verified.</p>
+                  <p className="muted">{t("Build it in the club's Challonge community and set its URL on this event — the event-card sync then adds everyone verified.")}</p>
                 )}
               </div>
             )}
             {detail.status === "added_to_bracket" && (
               <div className="bracket-box">
-                <p className="alert alert--ok" style={{ margin: 0 }}>✓ In the Challonge bracket.</p>
+                <p className="alert alert--ok" style={{ margin: 0 }}>{t("✓ In the Challonge bracket.")}</p>
                 {detail.event.challonge_url && (
                   <p className="muted">
                     <a className="link" href={detail.event.challonge_url} target="_blank" rel="noreferrer">
-                      Open the bracket ↗
+                      {t("Open the bracket ↗")}
                     </a>
                   </p>
                 )}
@@ -1184,6 +1203,7 @@ function AdminAddBeyForm({
   // Parts already on the deck — the admin's pickers hide them too (D51).
   taken?: Set<string>;
 }) {
+  const { t } = useT();
   const [catalog, setCatalog] = useState<CatalogPart[] | null>(null);
   // The admin gets the same row as a participant: any line, any shape (D49).
   const [row, setRow] = useState<Slot>(emptySlot());
@@ -1202,9 +1222,9 @@ function AdminAddBeyForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!catalog) return;
-    const { parts, error } = buildBeyParts(row, catalog, 1);
+    const { parts, error } = buildBeyParts(row, catalog, 1, t);
     if (error || !parts) {
-      setErr(error ?? "Pick the bey's parts from the suggestions.");
+      setErr(error ?? t("Pick the bey's parts from the suggestions."));
       return;
     }
     setBusy(true);
@@ -1214,7 +1234,7 @@ function AdminAddBeyForm({
       setRow(emptySlot());
       await onDone();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Record failed");
+      setErr(ex instanceof Error ? ex.message : t("Record failed"));
     } finally {
       setBusy(false);
     }
@@ -1222,11 +1242,11 @@ function AdminAddBeyForm({
 
   return (
     <form onSubmit={submit} className="form" style={{ marginTop: 8 }}>
-      <p className="card-title">Record a bey&apos;s parts myself</p>
+      <p className="card-title">{t("Record a bey's parts myself")}</p>
       <BeyFields row={row} catalog={catalog} onEdit={edit} taken={taken} />
       {err && <p className="alert alert--err">{err}</p>}
       <button className="btn btn--primary" type="submit" disabled={busy || !catalog || blank}>
-        {busy ? "Saving…" : "Record bey parts (this device)"}
+        {busy ? t("Saving…") : t("Record bey parts (this device)")}
       </button>
     </form>
   );
@@ -1242,6 +1262,7 @@ function AdminDeckPhotoForm({
   regId: string;
   onDone: () => Promise<void>;
 }) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -1253,7 +1274,7 @@ function AdminDeckPhotoForm({
       await adminDeckPhoto(token, regId, f);
       await onDone();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Capture failed");
+      setErr(ex instanceof Error ? ex.message : t("Capture failed"));
     } finally {
       setBusy(false);
     }
@@ -1261,10 +1282,10 @@ function AdminDeckPhotoForm({
 
   return (
     <div className="form" style={{ marginTop: 8 }}>
-      <p className="card-title">No deck photo yet</p>
-      <p className="muted">Capture the whole deck on this device, or ask the participant to upload one.</p>
+      <p className="card-title">{t("No deck photo yet")}</p>
+      <p className="muted">{t("Capture the whole deck on this device, or ask the participant to upload one.")}</p>
       <label className="filebtn">
-        {busy ? "Uploading…" : "📷 Take / choose deck photo (this device)"}
+        {busy ? t("Uploading…") : t("📷 Take / choose deck photo (this device)")}
         <input
           type="file"
           accept="image/*"

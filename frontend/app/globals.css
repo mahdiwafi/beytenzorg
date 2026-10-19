@@ -2186,6 +2186,25 @@ input[type="datetime-local"].input {
   flex: none;
 }
 
+/* D80 — the language toggle: current language, one tap to the other. */
+.lang-switch {
+  flex: none;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--faint);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color var(--dur), border-color var(--dur);
+}
+.lang-switch:hover { color: var(--fg); border-color: var(--brand); }
+
 /* D79 — the phone sub-navigation. The burger sits at the far right, beside
    the account block, and opens a card holding the destinations that are not
    sections: profile, registrations, history, account settings, admin and log
@@ -2330,6 +2349,7 @@ input[type="datetime-local"].input {
   .nav-inner { gap: 8px; padding: 0 12px; }
   .nav-tabs { gap: 2px; }
   .tab { padding: 8px 10px; font-size: 13px; }
+  .lang-switch { min-width: 30px; height: 30px; padding: 0 6px; }
   /* D79 — the burger is a phone affordance only. */
   .nav-burger { display: grid; }
   .nav-scrim { display: block; }

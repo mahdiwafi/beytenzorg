@@ -43,9 +43,10 @@ export function statusColor(status: string): string {
   return STATUS_COLOR[status] ?? "#6b7060";
 }
 
-// "21 Oct 2026, 09:00" — medium date, local time, the reader's own locale.
-export function fmtDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+// "21 Oct 2026, 09:00" — medium date, local time. The caller passes the app's
+// locale tag (D80) so the date follows the language toggle, not the device.
+export function fmtDateTime(iso: string, locale?: string): string {
+  return new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 }
 
 // Rupiah, because every price the league charges is in rupiah (R2.2).

@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from "react";
 import { EventMatchesResult, eventMatches, EventView, gFormat, MatchPlayer, MatchRow, RegistrationView, Season } from "@/lib/api";
+import { localeTag, useT } from "@/lib/i18n";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
 export function EventsPanel(props: {
@@ -22,17 +23,18 @@ export function EventsPanel(props: {
   onRefresh: () => void;
 }) {
   const [viewingId, setViewingId] = useState<string | null>(null);
+  const { locale, t } = useT();
   const viewing = props.events.find((ev) => ev.id === viewingId) || null;
   return (
     <section>
       <div className="section-head">
         <h2 className="h2">
-          Events {props.season ? <span className="muted">· {props.season.name}</span> : null}
+          {t("Events")} {props.season ? <span className="muted">· {props.season.name}</span> : null}
         </h2>
-        <button className="btn btn--ghost btn--sm" onClick={props.onRefresh}>Refresh</button>
+        <button className="btn btn--ghost btn--sm" onClick={props.onRefresh}>{t("Refresh")}</button>
       </div>
       {props.events.length === 0 ? (
-        <p className="empty">No events open yet. Check back soon.</p>
+        <p className="empty">{t("No events open yet. Check back soon.")}</p>
       ) : (
         <div className="card-grid">
           {props.events.map((ev, idx) => {
@@ -43,31 +45,31 @@ export function EventsPanel(props: {
               <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
                 <div className="between">
                   <h3 className="card-title">{ev.name}</h3>
-                  <span className="status" style={dot(statusColor(ev.status))}>{statusLabel(ev.status)}</span>
+                  <span className="status" style={dot(statusColor(ev.status))}>{t(statusLabel(ev.status))}</span>
                 </div>
-                <p className="muted">{fmtDateTime(ev.date)}</p>
+                <p className="muted">{fmtDateTime(ev.date, localeTag(locale))}</p>
                 <p className="muted">
                   {ev.location || "TBA"} · <strong>{gFormat(ev.deck_size)}</strong>
-                  {ev.is_rated ? " · rated" : " · friendly"}
+                  {ev.is_rated ? ` · ${t("rated")}` : ` · ${t("friendly")}`}
                 </p>
-                <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
+                <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : t("Free")}</p>
                 {ev.challonge_url && (
                   <div className="row">
-                    <a className="link" href={ev.challonge_url} target="_blank" rel="noreferrer">Bracket ↗</a>
+                    <a className="link" href={ev.challonge_url} target="_blank" rel="noreferrer">{t("Bracket ↗")}</a>
                     <button className="btn btn--ghost btn--sm"
                       onClick={() => setViewingId(isViewing ? null : ev.id)}>
-                      {isViewing ? "Hide matches" : "View matches"}
+                      {t(isViewing ? "Hide matches" : "View matches")}
                     </button>
                   </div>
                 )}
                 <div className="card-foot">
                   {mineHere ? (
-                    <span className="muted">You are registered · {statusLabel(mineHere.status)}</span>
+                    <span className="muted">{t("You are registered")} · {t(statusLabel(mineHere.status))}</span>
                   ) : open ? (
                     <button className="btn btn--primary btn--block" disabled={props.busy}
-                      onClick={() => props.onRegister(ev.id)}>Register</button>
+                      onClick={() => props.onRegister(ev.id)}>{t("Register")}</button>
                   ) : (
-                    <span className="muted">Registration closed</span>
+                    <span className="muted">{t("Registration closed")}</span>
                   )}
                 </div>
               </article>
@@ -85,6 +87,7 @@ export function EventsPanel(props: {
 /* ---------- R6.6 view all matches ---------- */
 
 export function EventMatchesPanel(props: { token: string; ev: EventView; username: string; onClose: () => void }) {
+  const { t } = useT();
   const [res, setRes] = useState<EventMatchesResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -102,7 +105,7 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
         setError("");
       } catch (ex) {
         if (!alive) return;
-        setError(ex instanceof Error ? ex.message : "Failed to load matches");
+        setError(ex instanceof Error ? ex.message : t("Failed to load matches"));
       } finally {
         if (alive) setLoading(false);
       }
@@ -111,7 +114,7 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
     return () => {
       alive = false;
     };
-  }, [props.token, props.ev.id]);
+  }, [props.token, props.ev.id, t]);
 
   const group = (res?.matches || []).filter((m) => m.stage === "group");
   const bracket = (res?.matches || []).filter((m) => m.stage === "bracket");
@@ -120,19 +123,19 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
     <section className="panel panel--cream rise" style={{ marginTop: 18 }}>
       <div className="between">
         <h2 className="h3">
-          Matches · {props.ev.name}
+          {t("Matches")} · {props.ev.name}
           {res ? (
             <span className="muted" style={{ fontWeight: 400 }}>
-              {" "}· {group.length} group match{group.length === 1 ? "" : "es"}
-              {bracket.length > 0 ? ` · ${bracket.length} final match${bracket.length === 1 ? "" : "es"}` : ""}
+              {" "}· {t("{n} group matches", { n: group.length })}
+              {bracket.length > 0 ? ` · ${t("{n} final matches", { n: bracket.length })}` : ""}
             </span>
           ) : null}
         </h2>
         <div className="row" style={{ alignItems: "center" }}>
           {res?.bracket_url ? (
-            <a className="link" href={res.bracket_url} target="_blank" rel="noreferrer">Full bracket ↗</a>
+            <a className="link" href={res.bracket_url} target="_blank" rel="noreferrer">{t("Full bracket ↗")}</a>
           ) : null}
-          <button className="btn btn--ghost btn--sm" onClick={props.onClose}>Close</button>
+          <button className="btn btn--ghost btn--sm" onClick={props.onClose}>{t("Close")}</button>
         </div>
       </div>
 
@@ -145,33 +148,33 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
       )}
 
       {!loading && error && (
-        <p className="alert alert--err" style={{ marginTop: 12 }}>Could not load matches: {error}</p>
+        <p className="alert alert--err" style={{ marginTop: 12 }}>{t("Could not load matches: {error}", { error })}</p>
       )}
 
       {!loading && !error && (!res || res.matches.length === 0) && (
-        <p className="empty" style={{ marginTop: 12 }}>No matches have been played on this bracket yet.</p>
+        <p className="empty" style={{ marginTop: 12 }}>{t("No matches have been played on this bracket yet.")}</p>
       )}
 
       {!loading && !error && res && res.matches.length > 0 && (
         <>
           <p className="match-legend">
             <span className="win-mark">✓</span>
-            <span>winner</span>
-            <span className="match-name is-you">name</span>
-            <span>your match</span>
+            <span>{t("winner")}</span>
+            <span className="match-name is-you">{t("name")}</span>
+            <span>{t("your match")}</span>
           </p>
           {group.length > 0 && (
             <MatchStageSection
-              title="Group stage"
-              subtitle={`round robin · ${group.length} match${group.length === 1 ? "" : "es"}`}
+              title={t("Group stage")}
+              subtitle={t("round robin · {n} matches", { n: group.length })}
               rows={group}
               username={props.username}
             />
           )}
           {bracket.length > 0 && (
             <MatchStageSection
-              title="Final stage"
-              subtitle={`double elimination · ${bracket.length} match${bracket.length === 1 ? "" : "es"}`}
+              title={t("Final stage")}
+              subtitle={t("double elimination · {n} matches", { n: bracket.length })}
               rows={bracket}
               username={props.username}
             />
@@ -198,6 +201,7 @@ function MatchStageSection(props: { title: string; subtitle: string; rows: Match
 }
 
 function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
+  const { t } = useT();
   const done = m.state === "complete";
   // A draw is a scoreless/tied no-show: neither name gets the ✓, and the sync
   // leaves the match out of Rank Points (R10.4).
@@ -211,13 +215,13 @@ function MatchRowView({ m, username }: { m: MatchRow; username: string }) {
           m.draw ? (
             <>
               {m.scores || "0 - 0"}
-              <em className="match-draw"> · draw, not rated</em>
+              <em className="match-draw"> · {t("draw, not rated")}</em>
             </>
           ) : (
             m.scores || "win"
           )
         ) : (
-          <em className="match-state">{m.state || "pending"}</em>
+          <em className="match-state">{m.state || t("pending")}</em>
         )}
       </span>
       <PlayerSideCell p={m.player2} win={p2Win} dim={done && p1Win} username={username} align="right" />

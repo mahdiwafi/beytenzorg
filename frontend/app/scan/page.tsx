@@ -11,6 +11,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { adminRegistrationByProof, AdminRegDetail, ApiAuthError } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import {
   readStoredToken,
   scanCodeFromURL,
@@ -30,17 +31,28 @@ const AdminReview = dynamic(
 // Turn a failed desk lookup into something the admin can act on. The backend
 // sends a bare message ("not found", "admin role required"); ApiAuthError is an
 // expired session, and "timeout" comes from withScanTimeout.
-function describeLookupError(err: unknown, code: string): string {
-  if (err instanceof ApiAuthError) return "Your session has expired — sign in again and rescan.";
+// The effect stores the phrase, not the rendered sentence: `t` changes with the
+// locale, and using it inside the loader would make the effect retry itself.
+type LookupError = { phrase: string; vars?: Record<string, string> };
+
+function describeLookupError(err: unknown, code: string): LookupError {
+  if (err instanceof ApiAuthError) {
+    return { phrase: "Your session has expired — sign in again and rescan." };
+  }
   const msg = err instanceof Error ? err.message : "";
-  if (msg === "not found") return `No registration matches code ${code}.`;
-  if (msg === "admin role required") return `Code ${code} is a desk scan — it needs an admin account to open.`;
-  if (msg === "timeout") return "The desk lookup timed out — check the connection and scan again.";
-  return "Could not open the scanned code.";
+  if (msg === "not found") return { phrase: "No registration matches code {code}.", vars: { code } };
+  if (msg === "admin role required") {
+    return { phrase: "Code {code} is a desk scan — it needs an admin account to open.", vars: { code } };
+  }
+  if (msg === "timeout") {
+    return { phrase: "The desk lookup timed out — check the connection and scan again." };
+  }
+  return { phrase: "Could not open the scanned code." };
 }
 
 export default function ScanPage() {
   const router = useRouter();
+  const { t } = useT();
   // Browser-only values, read through useSyncExternalStore so the hydration
   // render uses the server snapshot ("") and matches the server HTML.
   const code = useBrowserValue(scanCodeFromURL);
@@ -52,7 +64,7 @@ export default function ScanPage() {
   const hydrated = useHydrated();
 
   const [detail, setDetail] = useState<AdminRegDetail | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<LookupError | null>(null);
 
   useEffect(() => {
     if (!code || !token || detail) return;
@@ -75,7 +87,7 @@ export default function ScanPage() {
   if (!hydrated) {
     return (
       <main className="app app--desk">
-        <p className="alert alert--info">Opening the scanned registration…</p>
+        <p className="alert alert--info">{t("Opening the scanned registration…")}</p>
       </main>
     );
   }
@@ -85,13 +97,12 @@ export default function ScanPage() {
     return (
       <main className="auth-wrap">
         <section className="auth-card rise">
-          <h1 className="h2">Desk scan</h1>
+          <h1 className="h2">{t("Desk scan")}</h1>
           <p className="muted">
-            This page opens a participant&apos;s registration from the QR they show at the desk.
-            Scan the QR with your camera, or type the code on the admin page.
+            {t("This page opens a participant's registration from the QR they show at the desk. Scan the QR with your camera, or type the code on the admin page.")}
           </p>
           <Link className="btn btn--primary btn--block" href="/">
-            Open Beytenzorg
+            {t("Open Beytenzorg")}
           </Link>
         </section>
       </main>
@@ -104,13 +115,13 @@ export default function ScanPage() {
     return (
       <main className="auth-wrap">
         <section className="auth-card rise">
-          <h1 className="h2">Scanned {code}</h1>
-          <p className="muted">Sign in as an admin and this registration opens straight away.</p>
+          <h1 className="h2">{t("Scanned {code}", { code })}</h1>
+          <p className="muted">{t("Sign in as an admin and this registration opens straight away.")}</p>
           <Link
             className="btn btn--primary btn--block"
             href={`/login?next=${encodeURIComponent(`/scan?code=${code}`)}`}
           >
-            Sign in to open it
+            {t("Sign in to open it")}
           </Link>
         </section>
       </main>
@@ -120,9 +131,9 @@ export default function ScanPage() {
   if (error) {
     return (
       <main className="app app--desk">
-        <p className="alert alert--err">{error}</p>
+        <p className="alert alert--err">{t(error.phrase, error.vars)}</p>
         <Link className="btn btn--ghost" href="/">
-          Open Beytenzorg
+          {t("Open Beytenzorg")}
         </Link>
       </main>
     );
@@ -131,7 +142,7 @@ export default function ScanPage() {
   if (!detail) {
     return (
       <main className="app app--desk">
-        <p className="alert alert--info">Opening scanned registration {code}…</p>
+        <p className="alert alert--info">{t("Opening scanned registration {code}…", { code })}</p>
       </main>
     );
   }
@@ -143,7 +154,7 @@ export default function ScanPage() {
         eventId={detail.event_id}
         initialRegistrationId={detail.id}
         initialDetail={detail}
-        closeLabel="← Back to the app"
+        closeLabel={t("← Back to the app")}
         onClose={() => router.push("/")}
       />
     </main>

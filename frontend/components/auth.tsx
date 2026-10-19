@@ -10,6 +10,7 @@ import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { leaderboard, LeaderboardPlayer } from "@/lib/api";
 import { Avatar } from "@/components/avatar";
+import { localeTag, useT } from "@/lib/i18n";
 
 export function AuthLayout(props: {
   title: ReactNode;
@@ -23,6 +24,7 @@ export function AuthLayout(props: {
   solo?: boolean;
   foot?: ReactNode;
 }) {
+  const { t } = useT();
   if (props.solo) {
     return (
       <main className="auth-panel">
@@ -69,7 +71,7 @@ export function AuthLayout(props: {
         {props.steps ? <AuthSteps steps={props.steps} /> : <TopThree />}
 
         <p className="faint auth-footnote" style={{ fontSize: 12 }}>
-          Beyblade X · Rank Points reset each season
+          {t("Beyblade X · Rank Points reset each season")}
         </p>
       </aside>
 
@@ -130,6 +132,7 @@ function stepStyle(i: number): CSSProperties {
 // sign-up screen belongs to the app rather than floating beside it. Nothing is
 // invented here: if the board cannot be read, the panel simply shows nothing.
 function TopThree() {
+  const { locale, t } = useT();
   const [players, setPlayers] = useState<LeaderboardPlayer[] | null>(null);
   const [season, setSeason] = useState("");
 
@@ -154,8 +157,8 @@ function TopThree() {
   return (
     <div className="mini rise" style={{ animationDelay: "120ms" }}>
       <div className="mini-head">
-        <span className="kicker">{season || "This season"}</span>
-        <span className="chip chip--lime">Top 3</span>
+        <span className="kicker">{season || t("This season")}</span>
+        <span className="chip chip--lime">{t("Top 3")}</span>
       </div>
       {players.map((p) => (
         <div className="mini-row" key={p.user_id}>
@@ -164,7 +167,7 @@ function TopThree() {
             <Avatar name={p.username} size={24} />
             <span>{p.username}</span>
           </span>
-          <span className="mini-pts">{p.rating.toLocaleString()}</span>
+          <span className="mini-pts">{p.rating.toLocaleString(localeTag(locale))}</span>
         </div>
       ))}
     </div>

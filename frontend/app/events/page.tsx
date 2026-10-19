@@ -19,10 +19,12 @@ import {
   RegistrationView,
   Season,
 } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { signOut, useRequireAuth } from "@/lib/session";
 
 export default function EventsPage() {
   const { token, account } = useRequireAuth();
+  const { t } = useT();
   const [season, setSeason] = useState<Season | null>(null);
   const [events, setEvents] = useState<EventView[]>([]);
   const [mine, setMine] = useState<RegistrationView[]>([]);
@@ -45,14 +47,14 @@ export default function EventsPage() {
         // A rejected token is not a message to read: drop it and let the guard
         // send the visitor to /login with this page as the way back.
         if (err instanceof ApiAuthError) signOut();
-        else setNotice(err instanceof Error ? err.message : "Could not load the events.");
+        else setNotice(err instanceof Error ? err.message : t("Could not load the events."));
       }
     }
     load();
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [token, t]);
 
   async function refresh() {
     if (!token) return;
@@ -62,7 +64,7 @@ export default function EventsPage() {
       setEvents(pub.events);
     } catch (err) {
       if (err instanceof ApiAuthError) signOut();
-      else setNotice(err instanceof Error ? err.message : "Could not load the events.");
+      else setNotice(err instanceof Error ? err.message : t("Could not load the events."));
     }
   }
 
@@ -77,7 +79,7 @@ export default function EventsPage() {
       const regs = await myRegistrations(token);
       setMine(regs.registrations);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Registration failed");
+      setNotice(err instanceof Error ? err.message : t("Registration failed"));
     } finally {
       setBusy(false);
     }
@@ -101,7 +103,7 @@ export default function EventsPage() {
               onRefresh={refresh}
             />
           ) : (
-            <p className="faint">Signing you in…</p>
+            <p className="faint">{t("Signing you in…")}</p>
           )}
         </div>
       </main>

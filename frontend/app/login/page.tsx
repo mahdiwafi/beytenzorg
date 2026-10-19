@@ -9,11 +9,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthLayout, Field } from "@/components/auth";
 import { ApiAuthError, login } from "@/lib/api";
+import { useT, type Translate } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
 
 export default function LoginPage() {
   const router = useRouter();
   const session = useSession();
+  const { t } = useT();
   const next = safeNext(useQueryParam("next"));
 
   const [email, setEmail] = useState("");
@@ -36,31 +38,34 @@ export default function LoginPage() {
       setSession(res.token, res.user);
       router.replace(next);
     } catch (err) {
-      setError(authMessage(err));
+      setError(authMessage(err, t));
       setBusy(false);
     }
   }
 
   return (
     <AuthLayout
-      title="Welcome back"
-      sub="Sign in to manage your deck, your registrations and your matches."
+      title={t("Welcome back")}
+      sub={t("Sign in to manage your deck, your registrations and your matches.")}
       asideTitle={
         <>
-          Own the
+          {t("Own the")}
           <br />
-          season.
+          {t("season.")}
         </>
       }
-      asideSub="Register, get your deck checked in, and climb the Rank Points table — every rated match counts."
+      asideSub={t("Register, get your deck checked in, and climb the Rank Points table — every rated match counts.")}
       foot={
         <>
-          New here? <Link className="link" href={`/register?next=${encodeURIComponent(next)}`}>Create an account</Link>
+          {t("New here?")}{" "}
+          <Link className="link" href={`/register?next=${encodeURIComponent(next)}`}>
+            {t("Create an account")}
+          </Link>
         </>
       }
     >
       <form className="stack" onSubmit={submit}>
-        <Field label="Email">
+        <Field label={t("Email")}>
           <input
             className="input"
             type="email"
@@ -75,7 +80,7 @@ export default function LoginPage() {
           />
         </Field>
 
-        <Field label="Password">
+        <Field label={t("Password")}>
           <span className="input-wrap">
             <input
               className="input"
@@ -91,7 +96,7 @@ export default function LoginPage() {
               onClick={() => setShow((v) => !v)}
               style={{ position: "absolute", right: 10, fontSize: 12 }}
             >
-              {show ? "Hide" : "Show"}
+              {t(show ? "Hide" : "Show")}
             </button>
           </span>
         </Field>
@@ -99,24 +104,25 @@ export default function LoginPage() {
         <div className="between">
           <span />
           <Link className="link" href="/forgot">
-            Forgot password?
+            {t("Forgot password?")}
           </Link>
         </div>
 
         {error && <p className="alert alert--err">{error}</p>}
 
         <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
+          {t(busy ? "Signing in…" : "Sign in")}
         </button>
       </form>
 
       <div className="row" style={{ gap: 12, color: "var(--faint)", fontSize: 12 }}>
-        <span style={{ height: 1, flex: 1, background: "var(--border-strong)" }} /> or{" "}
+        <span style={{ height: 1, flex: 1, background: "var(--border-strong)" }} />{" "}
+        {t("or")}{" "}
         <span style={{ height: 1, flex: 1, background: "var(--border-strong)" }} />
       </div>
 
       <Link className="btn btn--ghost btn--block" href={`/register?next=${encodeURIComponent(next)}`}>
-        Create an account
+        {t("Create an account")}
       </Link>
     </AuthLayout>
   );
@@ -124,11 +130,11 @@ export default function LoginPage() {
 
 // The API's own words when it has a useful one ("invalid email or password"),
 // and something plainer when the failure was the network.
-function authMessage(err: unknown): string {
-  if (err instanceof ApiAuthError) return "Your session expired — sign in again.";
+function authMessage(err: unknown, t: Translate): string {
+  if (err instanceof ApiAuthError) return t("Your session expired — sign in again.");
   const msg = err instanceof Error ? err.message : "";
   if (!msg || msg.startsWith("HTTP") || msg === "Failed to fetch") {
-    return "Could not reach the server. Check your connection and try again.";
+    return t("Could not reach the server. Check your connection and try again.");
   }
   return msg;
 }

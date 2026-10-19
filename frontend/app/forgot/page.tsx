@@ -9,8 +9,10 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { AuthLayout, Field } from "@/components/auth";
 import { requestPasswordReset } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 export default function ForgotPage() {
+  const { t } = useT();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -31,24 +33,23 @@ export default function ForgotPage() {
   return (
     <AuthLayout
       solo
-      title="Forgot your password?"
-      sub="Enter your email and an admin will issue you a one-time temporary password. There is no reset email — you sign in with the temporary password, then set your own."
+      title={t("Forgot your password?")}
+      sub={t("Enter your email and an admin will issue you a one-time temporary password. There is no reset email — you sign in with the temporary password, then set your own.")}
       asideTitle=""
     >
       {sent ? (
         <>
           <p className="alert alert--ok">
-            Request received. An admin will hand you a temporary password at the next event —
-            or from the desk. Sign in with it, then set your own under Account.
+            {t("Request received. An admin will hand you a temporary password at the next event — or from the desk. Sign in with it, then set your own under Account.")}
           </p>
           <Link className="btn btn--ghost btn--block" href="/login">
-            ← Back to sign in
+            {t("← Back to sign in")}
           </Link>
         </>
       ) : (
         <>
           <form className="stack" onSubmit={submit}>
-            <Field label="Email">
+            <Field label={t("Email")}>
               <input
                 className="input"
                 type="email"
@@ -63,11 +64,11 @@ export default function ForgotPage() {
               />
             </Field>
             <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
-              {busy ? "Sending…" : "Send reset request"}
+              {t(busy ? "Sending…" : "Send reset request")}
             </button>
           </form>
           <Link className="btn btn--ghost btn--block" href="/login">
-            ← Back to sign in
+            {t("← Back to sign in")}
           </Link>
         </>
       )}

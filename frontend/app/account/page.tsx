@@ -10,10 +10,12 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navbar";
 import { changePassword } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/session";
 
 export default function AccountPage() {
   const { token, account } = useRequireAuth();
+  const { t } = useT();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [msg, setMsg] = useState("");
@@ -32,7 +34,7 @@ export default function AccountPage() {
       setCurrent("");
       setNext("");
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Could not change the password");
+      setErr(ex instanceof Error ? ex.message : t("Could not change the password"));
     } finally {
       setBusy(false);
     }
@@ -46,41 +48,41 @@ export default function AccountPage() {
           {account ? (
             <>
               <section className="card">
-                <h3 className="card-title">Signed in as</h3>
+                <h3 className="card-title">{t("Signed in as")}</h3>
                 <p className="muted">
                   {account.username} · {account.email} ·{" "}
                   <em className="chip chip--lime">{account.role}</em>
                 </p>
                 <div className="row">
                   <Link className="link" href="/me">
-                    My profile →
+                    {t("My profile →")}
                   </Link>
                   <Link className="link" href="/me/registrations">
-                    My registrations →
+                    {t("My registrations →")}
                   </Link>
                 </div>
               </section>
 
               <section className="card">
-                <h3 className="card-title">Change password</h3>
+                <h3 className="card-title">{t("Change password")}</h3>
                 <p className="muted">
-                  This is how you replace a temporary password an admin handed you.
+                  {t("This is how you replace a temporary password an admin handed you.")}
                 </p>
                 <form onSubmit={submit} className="form">
-                  <input className="input" type="password" placeholder="Current password" value={current}
+                  <input className="input" type="password" placeholder={t("Current password")} value={current}
                     onChange={(e) => setCurrent(e.target.value)} required />
-                  <input className="input" type="password" placeholder="New password (8+ chars)" value={next}
+                  <input className="input" type="password" placeholder={t("New password (8+ chars)")} value={next}
                     onChange={(e) => setNext(e.target.value)} required />
                   {err && <p className="alert alert--err">{err}</p>}
                   {msg && <p className="alert alert--ok">{msg}</p>}
                   <button className="btn btn--primary" type="submit" disabled={busy}>
-                    {busy ? "Saving…" : "Update password"}
+                    {t(busy ? "Saving…" : "Update password")}
                   </button>
                 </form>
               </section>
             </>
           ) : (
-            <p className="faint">Signing you in…</p>
+            <p className="faint">{t("Signing you in…")}</p>
           )}
         </div>
       </main>

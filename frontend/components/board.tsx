@@ -24,6 +24,7 @@ import {
   leaderboard,
   listSeasons,
 } from "@/lib/api";
+import { localeTag, useT, type Translate } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
 const MEDALS = ["gold", "silver", "bronze"] as const;
@@ -32,6 +33,7 @@ type Mode = "everyone" | "ranked";
 
 export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
   const { token, account, ready } = useSession();
+  const { locale, t } = useT();
   const [mode, setMode] = useState<Mode>("everyone");
   // D76/D77 — the server renders the season the public board defaults to (the
   // admin's pin, or the date-based current season). The dropdown is signed-in
@@ -73,7 +75,7 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
       .catch(() => {
         if (seq !== requestSeq.current) return;
         setSelected("");
-        setSeasonError("Could not load that season.");
+        setSeasonError(t("Could not load that season."));
       })
       .finally(() => {
         if (seq === requestSeq.current) setSwitching(false);
@@ -113,7 +115,7 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
   const hidden = account
     ? everyone.calibrating.find((p) => p.user_id === account.id)
     : undefined;
-  const mine = pickPinned(mode, official, preview, hidden);
+  const mine = pickPinned(mode, official, preview, hidden, t);
 
   const nothingYet = everyone.players === 0 && hiddenCount === 0;
   // Newest first; the default season is already what the empty value shows.
@@ -125,21 +127,21 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
         <div>
           <p className="eyebrow">
             <span className="pulse" />
-            {board.season?.name ? board.season.name : "Season"}
+            {board.season?.name ? board.season.name : t("Season")}
           </p>
-          <h1>Leaderboard</h1>
+          <h1>{t("Leaderboard")}</h1>
           <p className="board-sub">
-            <b>Rank Points</b> · resets each season
+            <b>{t("Rank Points")}</b> · {t("resets each season")}
           </p>
           <div className="board-controls">
-            <div className="board-modes" role="group" aria-label="Leaderboard view">
+            <div className="board-modes" role="group" aria-label={t("Leaderboard view")}>
               <button
                 type="button"
                 className={mode === "everyone" ? "board-mode is-on" : "board-mode"}
                 aria-pressed={mode === "everyone"}
                 onClick={() => setMode("everyone")}
               >
-                Everyone
+                {t("Everyone")}
               </button>
               <button
                 type="button"
@@ -147,19 +149,20 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
                 aria-pressed={mode === "ranked"}
                 onClick={() => setMode("ranked")}
               >
-                Ranked only
+                {t("Ranked only")}
               </button>
             </div>
             {ready && token && seasonOptions.length > 0 && (
               <label className="board-season">
-                <span>Season</span>
+                <span>{t("Season")}</span>
                 <select
                   value={selected}
                   onChange={(e) => chooseSeason(e.target.value)}
                   disabled={switching}
                 >
                   <option value="">
-                    Default{defaultBoard?.season?.name ? ` — ${defaultBoard.season.name}` : ""}
+                    {t("Default")}
+                    {defaultBoard?.season?.name ? ` — ${defaultBoard.season.name}` : ""}
                   </option>
                   {seasonOptions.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -174,30 +177,38 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
           <p className="board-mode-note">
             {mode === "everyone"
               ? provisionalCount > 0
-                ? `${provisionalCount} provisional ${provisionalCount === 1 ? "player" : "players"} marked. Placements are a preview; the official board is one tap away.`
-                : "Placements include provisional players, marked as such."
+                ? t(
+                    provisionalCount === 1
+                      ? "{n} provisional player marked. Placements are a preview; the official board is one tap away."
+                      : "{n} provisional players marked. Placements are a preview; the official board is one tap away.",
+                    { n: provisionalCount },
+                  )
+                : t("Placements include provisional players, marked as such.")
               : provisionalCount > 0
-                ? `Official board — calibrated players only. ${provisionalCount} still calibrating.`
-                : "Official board — calibrated players only."}
+                ? t("Official board — calibrated players only. {n} still calibrating.", {
+                    n: provisionalCount,
+                  })
+                : t("Official board — calibrated players only.")}
           </p>
         </div>
         <div className="board-count">
           <b>{mode === "everyone" ? everyone.players : board.players}</b>
-          <span>{mode === "everyone" ? "players shown" : "ranked players"}</span>
+          <span>{t(mode === "everyone" ? "players shown" : "ranked players")}</span>
         </div>
       </header>
 
       {nothingYet ? (
         <div className="empty" style={{ marginTop: 22 }}>
-          Nobody has played a rated match yet this season. Rank Points appear after 5
-          rated matches, and a player joins the ranks at 15.
+          {t("Nobody has played a rated match yet this season. Rank Points appear after 5 rated matches, and a player joins the ranks at 15.")}
         </div>
       ) : players.length === 0 && calibrating.length === 0 ? (
         <div className="empty" style={{ marginTop: 22 }}>
-          No ranked players yet.{" "}
+          {t("No ranked players yet.")}{" "}
           {provisionalCount > 0
-            ? `${provisionalCount} still calibrating — switch to Everyone to see where they place.`
-            : "Players appear here once they reach 15 rated matches."}
+            ? t("{n} still calibrating — switch to Everyone to see where they place.", {
+                n: provisionalCount,
+              })
+            : t("Players appear here once they reach 15 rated matches.")}
         </div>
       ) : (
         <>
@@ -215,9 +226,9 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
               <section key={band.label}>
                 <div className="lb-head rise" style={delay(140 + i * 60)}>
                   <span>
-                    {band.label} · {bandCount(rows.length, band.players.length)}
+                    {t(band.label)} · {bandCount(rows.length, band.players.length, t)}
                   </span>
-                  {band.awarded && <span className="chip chip--lime">Awarded</span>}
+                  {band.awarded && <span className="chip chip--lime">{t("Awarded")}</span>}
                 </div>
                 <ol className="lb-list">
                   {rows.map((p, j) => (
@@ -231,8 +242,8 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
           {calibrating.length > 0 && (
             <section>
               <div className="lb-head rise" style={delay(140 + shownBands.length * 60)}>
-                <span>Calibrating · {calibrating.length} players</span>
-                <span className="chip chip--warn">Unranked</span>
+                <span>{t("Calibrating · {n} players", { n: calibrating.length })}</span>
+                <span className="chip chip--warn">{t("Unranked")}</span>
               </div>
               <ol className="lb-list">
                 {calibrating.map((p, j) => (
@@ -258,13 +269,13 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
                 <span className="lb-name">
                   <Link href="/me">
                     <b>
-                      {mine.username} <span className="you-tag">You</span>
+                      {mine.username} <span className="you-tag">{t("You")}</span>
                     </b>
                   </Link>
                   <em>{mine.note}</em>
                 </span>
                 <span className={mine.rating === null ? "lb-pts is-muted" : "lb-pts"}>
-                  {mine.rating === null ? "—" : mine.rating.toLocaleString()}
+                  {mine.rating === null ? "—" : mine.rating.toLocaleString(localeTag(locale))}
                 </span>
               </>
             ) : (
@@ -275,12 +286,12 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
                   <b>{account.username}</b>
                   <em>
                     {selected
-                      ? "Not on the board in this season"
-                      : "Not on the board yet — RP appears after 5 rated matches"}
+                      ? t("Not on the board in this season")
+                      : t("Not on the board yet — RP appears after 5 rated matches")}
                   </em>
                 </span>
                 <Link className="link" href="/me">
-                  My profile →
+                  {t("My profile →")}
                 </Link>
               </>
             )}
@@ -294,11 +305,11 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
             <span />
             <span />
             <span className="lb-name">
-              <b>Your name here?</b>
-              <em>An account keeps your Rank Points, your deck and your match history</em>
+              <b>{t("Your name here?")}</b>
+              <em>{t("An account keeps your Rank Points, your deck and your match history")}</em>
             </span>
             <Link className="btn btn--primary btn--sm" href="/register">
-              Join
+              {t("Join")}
             </Link>
           </div>
         </div>
@@ -308,6 +319,7 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
 }
 
 function NoBoard() {
+  const { t } = useT();
   return (
     <>
       <header className="board-head">
@@ -315,25 +327,25 @@ function NoBoard() {
           <p className="eyebrow">
             <span className="pulse" /> Beytenzorg
           </p>
-          <h1>Leaderboard</h1>
+          <h1>{t("Leaderboard")}</h1>
           <p className="board-sub">
-            <b>Rank Points</b> · resets each season
+            <b>{t("Rank Points")}</b> · {t("resets each season")}
           </p>
         </div>
       </header>
       <div className="empty" style={{ marginTop: 22 }}>
-        The board opens with the first season — no season has been created yet, or the
-        standings could not be loaded. Reload in a moment.
+        {t("The board opens with the first season — no season has been created yet, or the standings could not be loaded. Reload in a moment.")}
       </div>
     </>
   );
 }
 
 function Podium({ top }: { top: LeaderboardPlayer[] }) {
+  const { t } = useT();
   const [first, second, third] = top;
   // The champion stands in the middle, so the grid order is 2 · 1 · 3.
   return (
-    <section className="podium" aria-label="Top three players">
+    <section className="podium" aria-label={t("Top three players")}>
       <div className="slot slot--2 rise" style={delay(120)}>
         <Slot player={second} place={2} />
       </div>
@@ -349,6 +361,7 @@ function Podium({ top }: { top: LeaderboardPlayer[] }) {
 }
 
 function Slot({ player, place }: { player: LeaderboardPlayer; place: 1 | 2 | 3 }) {
+  const { locale, t } = useT();
   return (
     <>
       <Avatar
@@ -362,10 +375,10 @@ function Slot({ player, place }: { player: LeaderboardPlayer; place: 1 | 2 | 3 }
         {player.username}
       </Link>
       <div className="ptag">
-        {place === 1 ? "Champion" : `${place}${place === 2 ? "nd" : "rd"} place`}
-        {player.provisional && <span className="ptag__prov">Provisional</span>}
+        {t(place === 1 ? "Champion" : place === 2 ? "2nd place" : "3rd place")}
+        {player.provisional && <span className="ptag__prov">{t("Provisional")}</span>}
       </div>
-      <div className="ppts">{player.rating.toLocaleString()}</div>
+      <div className="ppts">{player.rating.toLocaleString(localeTag(locale))}</div>
       <div className={`pedestal pedestal--${place}`}>
         <b>{place}</b>
       </div>
@@ -397,6 +410,7 @@ function Crown() {
 // A row is the way into a profile (R9.3): the whole line is the link, so the
 // tap target is the row and not the username in it.
 function BoardRow({ player, delay: after }: { player: LeaderboardPlayer; delay: number }) {
+  const { locale, t } = useT();
   return (
     <li>
       <Link
@@ -409,11 +423,11 @@ function BoardRow({ player, delay: after }: { player: LeaderboardPlayer; delay: 
         <span className="lb-name">
           <b>{player.username}</b>
           <em>
-            {player.provisional && <span className="lb-prov">Provisional</span>}
+            {player.provisional && <span className="lb-prov">{t("Provisional")}</span>}
             {record(player)}
           </em>
         </span>
-        <span className="lb-pts">{player.rating.toLocaleString()}</span>
+        <span className="lb-pts">{player.rating.toLocaleString(localeTag(locale))}</span>
       </Link>
     </li>
   );
@@ -429,6 +443,7 @@ function CalibratingRow({
   player: CalibratingPlayer;
   delay: number;
 }) {
+  const { locale, t } = useT();
   return (
     <li>
       <Link
@@ -444,9 +459,9 @@ function CalibratingRow({
         </span>
         <span className={player.rating === null ? "lb-pts is-muted" : "lb-pts"}>
           {player.rating === null ? (
-            <small>{player.games_to_rating} to RP</small>
+            <small>{t("{n} to RP", { n: player.games_to_rating })}</small>
           ) : (
-            player.rating.toLocaleString()
+            player.rating.toLocaleString(localeTag(locale))
           )}
         </span>
       </Link>
@@ -471,6 +486,7 @@ function pickPinned(
   official: LeaderboardPlayer | undefined,
   preview: LeaderboardPlayer | undefined,
   hidden: CalibratingPlayer | undefined,
+  t: Translate,
 ): Pinned | undefined {
   if (mode === "ranked" && official) {
     return {
@@ -498,8 +514,10 @@ function pickPinned(
       rank: mode === "everyone" ? preview.rank : null,
       note:
         mode === "everyone"
-          ? `${record(preview)} · Provisional`
-          : `${record(preview)} · Provisional · ${preview.games_needed} to ranked`,
+          ? `${record(preview)} · ${t("Provisional")}`
+          : `${record(preview)} · ${t("Provisional")} · ${t("{n} to ranked", {
+              n: preview.games_needed,
+            })}`,
     };
   }
   if (hidden) {
@@ -508,7 +526,7 @@ function pickPinned(
       avatar_url: hidden.avatar_url,
       rating: null,
       rank: null,
-      note: `${record(hidden)} · ${hidden.games_to_rating} matches to RP`,
+      note: `${record(hidden)} · ${t("{n} matches to RP", { n: hidden.games_to_rating })}`,
     };
   }
   return undefined;
@@ -530,6 +548,8 @@ function record(p: { wins: number; losses: number; draws: number }): string {
 
 // The podium eats the first three ranks, so a band's heading counts what the
 // list below it actually shows.
-function bandCount(shown: number, total: number): string {
-  return shown === total ? `${total} players` : `${shown} of ${total} players`;
+function bandCount(shown: number, total: number, t: Translate): string {
+  return shown === total
+    ? t("{n} players", { n: total })
+    : t("{shown} of {total} players", { shown, total });
 }

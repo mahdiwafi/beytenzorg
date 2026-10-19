@@ -7,6 +7,7 @@
 
 import dynamic from "next/dynamic";
 import { RegistrationView } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { stagger } from "@/lib/ui";
 
 const ParticipantBeyCard = dynamic(
@@ -19,17 +20,18 @@ export function MyPanel(props: {
   token: string;
   onChanged: () => Promise<void>;
 }) {
+  const { t } = useT();
   if (props.registrations.length === 0) {
     return (
       <section>
-        <h2 className="h2" style={{ marginBottom: 12 }}>My registrations</h2>
-        <p className="empty">You haven&apos;t registered for any event yet.</p>
+        <h2 className="h2" style={{ marginBottom: 12 }}>{t("My registrations")}</h2>
+        <p className="empty">{t("You haven't registered for any event yet.")}</p>
       </section>
     );
   }
   return (
     <section>
-      <h2 className="h2" style={{ marginBottom: 12 }}>My registrations</h2>
+      <h2 className="h2" style={{ marginBottom: 12 }}>{t("My registrations")}</h2>
       <div className="card-grid">
         {props.registrations.map((r, idx) => (
           <ParticipantBeyCard

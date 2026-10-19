@@ -15,6 +15,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { User } from "@/lib/api";
 import { initials } from "@/lib/avatar";
+import { useT } from "@/lib/i18n";
 import { signOut, useSession } from "@/lib/session";
 
 // D78 — the bar carries the app's sections, and only those. The Leaderboard
@@ -46,6 +47,7 @@ function visibleTabs(ready: boolean, account: User | null) {
 
 export function Navbar() {
   const { token, account, ready } = useSession();
+  const { locale, setLocale, t } = useT();
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -123,31 +125,44 @@ export function Navbar() {
           <span>Beytenzorg</span>
         </Link>
 
-        <nav className="nav-tabs" aria-label="Sections">
-          {visibleTabs(ready, account).map((t) => {
-            const active = t.href === current;
+        <nav className="nav-tabs" aria-label={t("Sections")}>
+          {visibleTabs(ready, account).map((tab) => {
+            const active = tab.href === current;
             return (
               <Link
-                key={t.href}
+                key={tab.href}
                 ref={active ? activeTab : undefined}
                 className={active ? "tab is-active" : "tab"}
-                href={t.href}
+                href={tab.href}
                 aria-current={active ? "page" : undefined}
                 onClick={() => setMenuOpen(false)}
               >
-                {t.label}
+                {t(tab.label)}
               </Link>
             );
           })}
         </nav>
+
+        {/* D80 — one tap swaps the whole UI between Indonesian and English.
+            It sits outside the account cluster so a signed-out visitor (the
+            public board) can reach it too. */}
+        <button
+          className="lang-switch"
+          type="button"
+          title={locale === "id" ? t("Switch to English") : t("Switch to Indonesian")}
+          aria-label={locale === "id" ? t("Switch to English") : t("Switch to Indonesian")}
+          onClick={() => setLocale(locale === "id" ? "en" : "id")}
+        >
+          {locale === "id" ? "ID" : "EN"}
+        </button>
 
         {token && account ? (
           <div className="nav-users">
             <Link
               className={onProfile ? "nav-user is-active" : "nav-user"}
               href="/me"
-              title="Your profile"
-              aria-label={`${account.username} — your profile`}
+              title={t("Your profile")}
+              aria-label={`${account.username} — ${t("your profile")}`}
             >
               <span className="nav-avatar" aria-hidden="true">
                 {initials(account.username)}
@@ -155,13 +170,13 @@ export function Navbar() {
               <span className="nav-user__name">{account.username}</span>
             </Link>
             <button className="linkbtn" onClick={logOut}>
-              Log out
+              {t("Log out")}
             </button>
             <button
               ref={burger}
               className="nav-burger"
               type="button"
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-label={menuOpen ? t("Close menu") : t("Open menu")}
               aria-expanded={menuOpen}
               aria-controls={menuOpen ? "nav-menu" : undefined}
               onClick={() => setMenuOpen((open) => !open)}
@@ -174,10 +189,10 @@ export function Navbar() {
         ) : (
           <div className="nav-users">
             <Link className="linkbtn" href="/login">
-              Log in
+              {t("Log in")}
             </Link>
             <Link className="btn btn--primary btn--sm" href="/register">
-              Create account
+              {t("Create account")}
             </Link>
           </div>
         )}
@@ -195,17 +210,17 @@ export function Navbar() {
             <button
               className="nav-scrim"
               type="button"
-              aria-label="Close menu"
+              aria-label={t("Close menu")}
               onClick={() => setMenuOpen(false)}
             />
-            <nav ref={sheet} className="nav-sheet" id="nav-menu" aria-label="Account">
+            <nav ref={sheet} className="nav-sheet" id="nav-menu" aria-label={t("Account")}>
               <Link className="nav-sheet__id" href="/me" onClick={() => setMenuOpen(false)}>
                 <span className="nav-avatar" aria-hidden="true">
                   {initials(account.username)}
                 </span>
                 <span>
                   <b>{account.username}</b>
-                  <small>View profile</small>
+                  <small>{t("View profile")}</small>
                 </span>
               </Link>
               <span className="nav-sheet__sep" aria-hidden="true" />
@@ -214,30 +229,30 @@ export function Navbar() {
                 href="/me/registrations"
                 onClick={() => setMenuOpen(false)}
               >
-                My registrations
+                {t("My registrations")}
               </Link>
               <Link
                 className={pathname === "/me/matches" ? "is-active" : undefined}
                 href="/me/matches"
                 onClick={() => setMenuOpen(false)}
               >
-                My history
+                {t("My history")}
               </Link>
               <Link
                 className={pathname === "/account" ? "is-active" : undefined}
                 href="/account"
                 onClick={() => setMenuOpen(false)}
               >
-                Account settings
+                {t("Account settings")}
               </Link>
               {account.role === "admin" && (
                 <Link href="/admin" onClick={() => setMenuOpen(false)}>
-                  Admin
+                  {t("Admin")}
                 </Link>
               )}
               <span className="nav-sheet__sep" aria-hidden="true" />
               <button className="nav-sheet__out" type="button" onClick={logOut}>
-                Log out
+                {t("Log out")}
               </button>
             </nav>
           </>,

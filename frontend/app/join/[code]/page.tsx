@@ -27,6 +27,7 @@ import {
   RegistrationView,
   resolveJoinCode,
 } from "@/lib/api";
+import { localeTag, useT } from "@/lib/i18n";
 import { signOut, useSession } from "@/lib/session";
 import { dot, fmtDateTime, fmtPrice, statusColor, statusLabel } from "@/lib/ui";
 
@@ -36,6 +37,7 @@ export default function JoinPage() {
   const self = `/join/${code}`;
 
   const session = useSession();
+  const { locale, t } = useT();
 
   const [ev, setEv] = useState<EventView | null>(null);
   const [missing, setMissing] = useState(false);
@@ -94,7 +96,7 @@ export default function JoinPage() {
       setMine(res.registration);
       setNotice(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not join this event.");
+      setError(err instanceof Error ? err.message : t("Could not join this event."));
     } finally {
       setBusy(false);
     }
@@ -108,13 +110,14 @@ export default function JoinPage() {
         <Navbar />
         <main className="auth-wrap">
           <section className="auth-card rise">
-            <h1 className="h2">That link doesn&apos;t open an event</h1>
+            <h1 className="h2">{t("That link doesn't open an event")}</h1>
             <p className="muted">
-              We couldn&apos;t find an event with the code <strong className="tnum">{code}</strong>.
-              Ask for the link again, or check the code for a typo.
+              {t("We couldn't find an event with the code {code}. Ask for the link again, or check the code for a typo.", {
+                code,
+              })}
             </p>
             <Link className="btn btn--primary btn--block" href="/">
-              Back to the leaderboard
+              {t("Back to the leaderboard")}
             </Link>
           </section>
         </main>
@@ -127,7 +130,7 @@ export default function JoinPage() {
       <>
         <Navbar />
         <main className="app">
-          <p className="alert alert--info">Opening the event…</p>
+          <p className="alert alert--info">{t("Opening the event…")}</p>
         </main>
       </>
     );
@@ -145,13 +148,14 @@ export default function JoinPage() {
           <article className="panel panel--cream rise">
             <div className="between">
               <h1 className="h2" style={{ margin: 0 }}>{ev.name}</h1>
-              <span className="status" style={dot(statusColor(ev.status))}>{statusLabel(ev.status)}</span>
+              <span className="status" style={dot(statusColor(ev.status))}>{t(statusLabel(ev.status))}</span>
             </div>
             <p className="muted" style={{ marginTop: 8 }}>
-              {fmtDateTime(ev.date)} · {ev.location || "TBA"} · <strong>{gFormat(ev.deck_size)}</strong>
-              {ev.is_rated ? " · rated" : " · friendly"}
+              {fmtDateTime(ev.date, localeTag(locale))} · {ev.location || "TBA"} ·{" "}
+              <strong>{gFormat(ev.deck_size)}</strong>
+              {ev.is_rated ? ` · ${t("rated")}` : ` · ${t("friendly")}`}
             </p>
-            <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : "Free"}</p>
+            <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : t("Free")}</p>
             {ev.notes && <p className="muted">{ev.notes}</p>}
 
             {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
@@ -160,43 +164,42 @@ export default function JoinPage() {
             {mine ? (
               <div style={{ marginTop: 14 }}>
                 <p className="alert alert--ok" style={{ margin: 0 }}>
-                  You&apos;re in ✓ — {statusLabel(mine.status)}.
+                  {t("You're in ✓ — {status}.", { status: t(statusLabel(mine.status)) })}
                 </p>
                 {/* The desk QR card is what this whole flow is for (D58), so it
                     is the first thing offered once they are registered. */}
                 <Link className="btn btn--primary btn--block" href="/me/registrations" style={{ marginTop: 8 }}>
-                  Show my desk QR
+                  {t("Show my desk QR")}
                 </Link>
                 <p className="muted">
-                  Declaring a deck is optional — you can show this QR at the desk
-                  with nothing declared at all.
+                  {t("Declaring a deck is optional — you can show this QR at the desk with nothing declared at all.")}
                 </p>
               </div>
             ) : !signedIn ? (
               <div style={{ marginTop: 14 }}>
                 <p className="muted">
-                  {open
+                  {t(open
                     ? "Sign in or create an account, and you'll land right back here to join."
-                    : "The code is kept, so you can still open this event afterwards."}
+                    : "The code is kept, so you can still open this event afterwards.")}
                 </p>
                 <Link className="btn btn--primary btn--block" href={`/login?next=${next}`}>
-                  Sign in to join
+                  {t("Sign in to join")}
                 </Link>
                 <p className="muted" style={{ marginTop: 8 }}>
-                  New here?{" "}
-                  <Link className="link" href={`/register?next=${next}`}>Create an account</Link>
+                  {t("New here?")}{" "}
+                  <Link className="link" href={`/register?next=${next}`}>{t("Create an account")}</Link>
                 </p>
               </div>
             ) : open ? (
               <button className="btn btn--primary btn--block" style={{ marginTop: 14 }}
                 disabled={busy} onClick={join}>
-                {busy ? "Joining…" : "Join this event"}
+                {t(busy ? "Joining…" : "Join this event")}
               </button>
             ) : (
               <p className="muted" style={{ marginTop: 14 }}>
                 {ev.status === "draft"
-                  ? "This event isn't open yet — the link works once the admin opens registration."
-                  : "Registration for this event is closed."}
+                  ? t("This event isn't open yet — the link works once the admin opens registration.")
+                  : t("Registration for this event is closed.")}
               </p>
             )}
           </article>

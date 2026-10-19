@@ -7,10 +7,12 @@
 import { useParams } from "next/navigation";
 import { Navbar } from "@/components/navbar";
 import { PlayerProfile } from "@/components/profile";
+import { useT } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/session";
 
 export default function PlayerMatchesPage() {
   const { account } = useRequireAuth();
+  const { t } = useT();
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
 
@@ -22,7 +24,7 @@ export default function PlayerMatchesPage() {
       ) : (
         <div className="page-wrap">
           <p className="faint" style={{ padding: "40px 0" }}>
-            {id ? "Signing you in…" : "Loading…"}
+            {t(id ? "Signing you in…" : "Loading…")}
           </p>
         </div>
       )}

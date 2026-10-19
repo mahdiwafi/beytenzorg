@@ -15,10 +15,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navbar";
 import { UsersCard } from "@/components/admin";
+import { useT } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/session";
 
 export default function ManageAccountsPage() {
   const { token, account, ready } = useRequireAuth();
+  const { t } = useT();
   const router = useRouter();
   const isAdmin = account?.role === "admin";
 
@@ -32,13 +34,13 @@ export default function ManageAccountsPage() {
       <main className="app">
         <div className="stack">
           <div className="section-head">
-            <h1 className="h1">Manage accounts</h1>
-            <Link className="btn btn--ghost btn--sm" href="/admin">← Admin tools</Link>
+            <h1 className="h1">{t("Manage accounts")}</h1>
+            <Link className="btn btn--ghost btn--sm" href="/admin">{t("← Admin tools")}</Link>
           </div>
           {token && account && isAdmin ? (
             <UsersCard token={token} />
           ) : (
-            <p className="faint">Signing you in…</p>
+            <p className="faint">{t("Signing you in…")}</p>
           )}
         </div>
       </main>

@@ -12,10 +12,12 @@ import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navbar";
 import { AdminPanel, AdminReviewModal } from "@/components/admin";
 import { ApiAuthError, EventView, listAllEvents, listSeasons, Season, updateEvent } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { signOut, useRequireAuth } from "@/lib/session";
 
 export default function AdminPage() {
   const { token, account, ready } = useRequireAuth();
+  const { t } = useT();
   const router = useRouter();
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [events, setEvents] = useState<EventView[]>([]);
@@ -42,14 +44,14 @@ export default function AdminPage() {
       } catch (err) {
         if (!alive) return;
         if (err instanceof ApiAuthError) signOut();
-        else setNotice(err instanceof Error ? err.message : "Could not load the admin data.");
+        else setNotice(err instanceof Error ? err.message : t("Could not load the admin data."));
       }
     }
     load();
     return () => {
       alive = false;
     };
-  }, [token, isAdmin]);
+  }, [token, isAdmin, t]);
 
   async function loadSeasons() {
     if (!token) return;
@@ -58,7 +60,7 @@ export default function AdminPage() {
       setSeasons(res.seasons);
     } catch (err) {
       if (err instanceof ApiAuthError) signOut();
-      else setNotice(err instanceof Error ? err.message : "Could not load the seasons.");
+      else setNotice(err instanceof Error ? err.message : t("Could not load the seasons."));
     }
   }
 
@@ -69,7 +71,7 @@ export default function AdminPage() {
       setEvents(res.events);
     } catch (err) {
       if (err instanceof ApiAuthError) signOut();
-      else setNotice(err instanceof Error ? err.message : "Could not load the events.");
+      else setNotice(err instanceof Error ? err.message : t("Could not load the events."));
     }
   }
 
@@ -80,7 +82,7 @@ export default function AdminPage() {
       await updateEvent(token, eventId, { status: status as EventView["status"] });
       await loadAdminEvents();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Update failed");
+      setNotice(err instanceof Error ? err.message : t("Update failed"));
     }
   }
 
@@ -114,7 +116,7 @@ export default function AdminPage() {
               )}
             </>
           ) : (
-            <p className="faint">Signing you in…</p>
+            <p className="faint">{t("Signing you in…")}</p>
           )}
         </div>
       </main>

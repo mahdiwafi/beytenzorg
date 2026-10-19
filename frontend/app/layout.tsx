@@ -51,9 +51,11 @@ const SCAN_PREFETCH = `(function () {
   }
 })();`;
 
+// Indonesian is the default UI language (D80); the locale store switches the
+// document language to "en" on hydration when that is what the visitor stored.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="id" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
         {/* A plain inline script (NOT next/script, which queues the code into
             self.__next_s and runs it with the bundle): this executes as the

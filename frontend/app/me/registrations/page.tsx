@@ -10,10 +10,12 @@ import { useEffect, useState } from "react";
 import { Navbar } from "@/components/navbar";
 import { MyPanel } from "@/components/registrations";
 import { ApiAuthError, myRegistrations, RegistrationView } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { signOut, useRequireAuth } from "@/lib/session";
 
 export default function MyRegistrationsPage() {
   const { token, account } = useRequireAuth();
+  const { t } = useT();
   const [registrations, setRegistrations] = useState<RegistrationView[]>([]);
   const [notice, setNotice] = useState("");
 
@@ -27,14 +29,14 @@ export default function MyRegistrationsPage() {
       } catch (err) {
         if (!alive) return;
         if (err instanceof ApiAuthError) signOut();
-        else setNotice(err instanceof Error ? err.message : "Could not load your registrations.");
+        else setNotice(err instanceof Error ? err.message : t("Could not load your registrations."));
       }
     }
     load();
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [token, t]);
 
   // The deck card calls this after it submits beys or a photo, so the list
   // reflects what the server now holds.
@@ -53,7 +55,7 @@ export default function MyRegistrationsPage() {
       <>
         <Navbar />
         <main className="app">
-          <p className="faint">Signing you in…</p>
+          <p className="faint">{t("Signing you in…")}</p>
         </main>
       </>
     );

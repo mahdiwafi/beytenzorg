@@ -27,6 +27,7 @@ import {
   setUserRole,
 } from "@/lib/api";
 import { EventMatchesPanel } from "@/components/events";
+import { localeTag, useT } from "@/lib/i18n";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
 const AdminReview = dynamic(
@@ -51,6 +52,7 @@ export function AdminPanel(props: {
   onAdminEvents: () => void;
   onReview: (eventId: string) => void;
 }) {
+  const { locale, t } = useT();
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
   const [ratingMsg, setRatingMsg] = useState<{ id: string; text: string; ok: boolean } | null>(null);
@@ -65,7 +67,7 @@ export function AdminPanel(props: {
       const res = await adminSyncRatings(props.token, evId);
       setRatingMsg({ id: evId, text: res.message, ok: true });
     } catch (ex) {
-      setRatingMsg({ id: evId, text: ex instanceof Error ? ex.message : "Rating sync failed", ok: false });
+      setRatingMsg({ id: evId, text: ex instanceof Error ? ex.message : t("Rating sync failed"), ok: false });
     } finally {
       setSyncing(null);
     }
@@ -82,7 +84,7 @@ export function AdminPanel(props: {
       setSyncMsg({ id: evId, text: res.message, ok: true, bracketUrl: res.bracket_url });
       props.onAdminEvents(); // refresh so the card shows the new bracket link
     } catch (ex) {
-      setSyncMsg({ id: evId, text: ex instanceof Error ? ex.message : "Challonge sync failed", ok: false });
+      setSyncMsg({ id: evId, text: ex instanceof Error ? ex.message : t("Challonge sync failed"), ok: false });
     } finally {
       setSyncing(null);
     }
@@ -94,8 +96,8 @@ export function AdminPanel(props: {
           third grid column it was too narrow for a name, its counts and three
           buttons, on a desktop as much as on a phone. */}
       <div className="section-head" style={{ marginTop: 0 }}>
-        <h2 className="h2">Admin</h2>
-        <Link className="btn btn--ghost btn--sm" href="/admin/accounts">Manage accounts</Link>
+        <h2 className="h2">{t("Admin")}</h2>
+        <Link className="btn btn--ghost btn--sm" href="/admin/accounts">{t("Manage accounts")}</Link>
       </div>
       <div className="card-grid">
         <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
@@ -104,23 +106,23 @@ export function AdminPanel(props: {
       </div>
 
       <div className="section-head">
-        <h2 className="h2">All events</h2>
-        <button className="btn btn--ghost btn--sm" onClick={props.onAdminEvents}>Load all events</button>
+        <h2 className="h2">{t("All events")}</h2>
+        <button className="btn btn--ghost btn--sm" onClick={props.onAdminEvents}>{t("Load all events")}</button>
       </div>
       <div className="card-grid">
         {props.events.map((ev, idx) => (
           <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
             <div className="between">
               <h3 className="card-title">{ev.name}</h3>
-              <span className="status" style={dot(statusColor(ev.status))}>{statusLabel(ev.status)}</span>
+              <span className="status" style={dot(statusColor(ev.status))}>{t(statusLabel(ev.status))}</span>
             </div>
-            <p className="muted">{fmtDateTime(ev.date)} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
-            <p className="muted">Season: {ev.season_name || ev.season_id}</p>
+            <p className="muted">{fmtDateTime(ev.date, localeTag(locale))} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
+            <p className="muted">{t("Season: {name}", { name: ev.season_name || ev.season_id })}</p>
             {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
               <a className="link"
                 href={(syncMsg?.id === ev.id && syncMsg.bracketUrl) || ev.challonge_url || undefined}
                 target="_blank" rel="noreferrer">
-                Challonge bracket ↗
+                {t("Challonge bracket ↗")}
               </a>
             )}
             <div className="row" style={{ alignItems: "center" }}>
@@ -128,31 +130,31 @@ export function AdminPanel(props: {
                 <button key={st} className="btn btn--ghost btn--sm"
                   disabled={ev.status === st}
                   onClick={() => props.onStatus(ev.id, st)}>
-                  {statusLabel(st)}
+                  {t(statusLabel(st))}
                 </button>
               ))}
               <button className="btn btn--ghost btn--sm"
                 onClick={() => props.onReview(ev.id)}>
-                Review registrations
+                {t("Review registrations")}
               </button>
               {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
                 <button className="btn btn--ghost btn--sm"
                   onClick={() => setViewingMatchesId(viewingMatchesId === ev.id ? null : ev.id)}>
-                  {viewingMatchesId === ev.id ? "Hide matches" : "View matches"}
+                  {t(viewingMatchesId === ev.id ? "Hide matches" : "View matches")}
                 </button>
               )}
               <button className="btn btn--soft btn--sm"
-                title="Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge — an event with no link is refused until one is set."
+                title={t("Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge — an event with no link is refused until one is set.")}
                 disabled={syncing === ev.id}
                 onClick={() => syncBracket(ev.id)}>
-                {syncing === ev.id ? "Syncing…" : "Sync players to bracket"}
+                {syncing === ev.id ? t("Syncing…") : t("Sync players to bracket")}
               </button>
               {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
                 <button className="btn btn--soft btn--sm"
-                  title="Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again."
+                  title={t("Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again.")}
                   disabled={syncing === ev.id}
                   onClick={() => syncRatings(ev.id)}>
-                  {syncing === ev.id ? "Syncing…" : "Sync results → RP"}
+                  {syncing === ev.id ? t("Syncing…") : t("Sync results → RP")}
                 </button>
               )}
             </div>
@@ -188,6 +190,7 @@ export function AdminReviewModal(props: { token: string; eventId: string; onClos
 // sees what each account has actually done, and can switch an abusive account
 // off without deleting the history it accumulated.
 export function UsersCard(props: { token: string }) {
+  const { t } = useT();
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [neverPlayed, setNeverPlayed] = useState(false);
   // Which filter the loaded rows belong to: flipping the checkbox makes the
@@ -208,9 +211,9 @@ export function UsersCard(props: { token: string }) {
         setUsers(res.users);
         setLoadedFilter(neverPlayed);
       })
-      .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : "Could not load users"); });
+      .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : t("Could not load users")); });
     return () => { alive = false; };
-  }, [props.token, neverPlayed]);
+  }, [props.token, neverPlayed, t]);
 
   const fresh = users !== null && loadedFilter === neverPlayed;
 
@@ -224,7 +227,7 @@ export function UsersCard(props: { token: string }) {
       setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
       setMsg(res.message);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Could not change the role");
+      setErr(ex instanceof Error ? ex.message : t("Could not change the role"));
     } finally {
       setBusy(null);
     }
@@ -241,7 +244,7 @@ export function UsersCard(props: { token: string }) {
       setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
       setMsg(res.message);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Could not change the account");
+      setErr(ex instanceof Error ? ex.message : t("Could not change the account"));
     } finally {
       setBusy(null);
     }
@@ -258,7 +261,7 @@ export function UsersCard(props: { token: string }) {
       setMsg(res.message);
       setTemp({ username: res.user.username, password: res.password });
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Could not reset the password");
+      setErr(ex instanceof Error ? ex.message : t("Could not reset the password"));
     } finally {
       setBusy(null);
     }
@@ -266,11 +269,9 @@ export function UsersCard(props: { token: string }) {
 
   return (
     <section className="card">
-      <h3 className="card-title">Accounts</h3>
+      <h3 className="card-title">{t("Accounts")}</h3>
       <p className="muted">
-        Promote a participant here. They sign in again and see the admin tab.
-        Disabling an account keeps its registrations and matches — it only stops
-        the sign-in. If someone is locked out, issue them a temporary password.
+        {t("Promote a participant here. They sign in again and see the admin tab. Disabling an account keeps its registrations and matches — it only stops the sign-in. If someone is locked out, issue them a temporary password.")}
       </p>
       <label className="row user-filter">
         <input
@@ -278,12 +279,12 @@ export function UsersCard(props: { token: string }) {
           checked={neverPlayed}
           onChange={(e) => setNeverPlayed(e.target.checked)}
         />
-        <span>Never played — no rated games and no registrations</span>
+        <span>{t("Never played — no rated games and no registrations")}</span>
       </label>
       {!fresh ? (
         err ? <p className="alert alert--err">{err}</p> : <div className="skeleton" style={{ height: 52 }} />
       ) : (users ?? []).length === 0 ? (
-        <p className="muted">No accounts match this filter.</p>
+        <p className="muted">{t("No accounts match this filter.")}</p>
       ) : (
         <div className="stack" style={{ gap: 6 }}>
           {(users ?? []).map((u) => (
@@ -291,25 +292,25 @@ export function UsersCard(props: { token: string }) {
               <span className="user-who">
                 <span className="board-name">
                   {u.username}
-                  <em className="chip chip--lime">{u.role}</em>
-                  {u.disabled && <em className="chip chip--err">disabled</em>}
-                  {u.password_reset_requested && <em className="chip chip--warn">wants reset</em>}
+                  <em className="chip chip--lime">{t(u.role === "admin" ? "admin" : "participant")}</em>
+                  {u.disabled && <em className="chip chip--err">{t("disabled")}</em>}
+                  {u.password_reset_requested && <em className="chip chip--warn">{t("wants reset")}</em>}
                 </span>
                 <span className="board-record">{u.email}</span>
                 <span className="board-record">
-                  {u.games} {u.games === 1 ? "game" : "games"} · {u.registrations}{" "}
-                  {u.registrations === 1 ? "registration" : "registrations"}
+                  {t(u.games === 1 ? "{n} game" : "{n} games", { n: u.games })} ·{" "}
+                  {t(u.registrations === 1 ? "{n} registration" : "{n} registrations", { n: u.registrations })}
                 </span>
               </span>
               <span className="user-actions">
                 <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
-                  {busy === u.id ? "Working…" : "Reset password"}
+                  {busy === u.id ? t("Working…") : t("Reset password")}
                 </button>
                 <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
-                  {busy === u.id ? "Working…" : u.role === "admin" ? "Make participant" : "Make admin"}
+                  {busy === u.id ? t("Working…") : t(u.role === "admin" ? "Make participant" : "Make admin")}
                 </button>
                 <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggleDisabled(u)}>
-                  {busy === u.id ? "Working…" : u.disabled ? "Enable" : "Disable"}
+                  {busy === u.id ? t("Working…") : t(u.disabled ? "Enable" : "Disable")}
                 </button>
               </span>
             </div>
@@ -318,10 +319,10 @@ export function UsersCard(props: { token: string }) {
       )}
       {temp && (
         <p className="temp-pw">
-          Temporary password for <strong>{temp.username}</strong>:{" "}
+          {t("Temporary password for")} <strong>{temp.username}</strong>:{" "}
           <code>{temp.password}</code>
           <br />
-          <span className="muted">Shown once — pass it on; they change it after signing in.</span>
+          <span className="muted">{t("Shown once — pass it on; they change it after signing in.")}</span>
         </p>
       )}
       {msg && <p className="alert alert--ok">{msg}</p>}
@@ -331,6 +332,7 @@ export function UsersCard(props: { token: string }) {
 }
 
 function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => void }) {
+  const { t } = useT();
   const [name, setName] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -339,7 +341,7 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setErr("");
-    if (!start || !end || end <= start) { setErr("End date must be after start date"); return; }
+    if (!start || !end || end <= start) { setErr(t("End date must be after start date")); return; }
     try {
       await createSeason(props.token, {
         name,
@@ -349,19 +351,19 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
       setName(""); setStart(""); setEnd("");
       props.onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Failed to create season");
+      setErr(ex instanceof Error ? ex.message : t("Failed to create season"));
     }
   }
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3 className="card-title">New season</h3>
-      <p className="muted">Existing: {props.seasons.map((s) => s.name).join(", ") || "none"}</p>
-      <input className="input" placeholder="Name e.g. 2026-1" value={name} onChange={(e) => setName(e.target.value)} required />
-      <label className="field">Start <input className="input" type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
-      <label className="field">End <input className="input" type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
+      <h3 className="card-title">{t("New season")}</h3>
+      <p className="muted">{t("Existing: {names}", { names: props.seasons.map((s) => s.name).join(", ") || t("none") })}</p>
+      <input className="input" placeholder={t("Name e.g. 2026-1")} value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">{t("Start")} <input className="input" type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
+      <label className="field">{t("End")} <input className="input" type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
       {err && <p className="alert alert--err">{err}</p>}
-      <button className="btn btn--primary" type="submit">Create season</button>
+      <button className="btn btn--primary" type="submit">{t("Create season")}</button>
     </form>
   );
 }
@@ -369,6 +371,7 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
 // R9.7/D77 — the one setting that changes what a stranger sees first. The API
 // is the guard (admin-only); this card is the only place to change it.
 function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
+  const { t } = useT();
   const [pinned, setPinned] = useState("");
   const [effective, setEffective] = useState<Season | null>(null);
   const [saving, setSaving] = useState(false);
@@ -384,12 +387,12 @@ function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
         setEffective(res.effective_season);
       })
       .catch((ex) => {
-        if (live) setErr(ex instanceof Error ? ex.message : "Could not load the default season");
+        if (live) setErr(ex instanceof Error ? ex.message : t("Could not load the default season"));
       });
     return () => {
       live = false;
     };
-  }, [props.token]);
+  }, [props.token, t]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -402,11 +405,11 @@ function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
       setEffective(res.effective_season);
       setMsg(
         res.effective_season
-          ? `Saved — the public board now shows ${res.effective_season.name}.`
-          : "Saved — create a season to give the public board something to show.",
+          ? t("Saved — the public board now shows {name}.", { name: res.effective_season.name })
+          : t("Saved — create a season to give the public board something to show."),
       );
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Could not save the default season");
+      setErr(ex instanceof Error ? ex.message : t("Could not save the default season"));
     } finally {
       setSaving(false);
     }
@@ -414,15 +417,14 @@ function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3 className="card-title">Public board</h3>
+      <h3 className="card-title">{t("Public board")}</h3>
       <p className="muted">
-        Which season the leaderboard shows to everyone. Automatic follows the season
-        whose dates cover today.
+        {t("Which season the leaderboard shows to everyone. Automatic follows the season whose dates cover today.")}
       </p>
       <label className="field">
-        Default season
+        {t("Default season")}
         <select className="input" value={pinned} onChange={(e) => setPinned(e.target.value)}>
-          <option value="">Automatic — {effective?.name ?? "latest"}</option>
+          <option value="">{t("Automatic — {name}", { name: effective?.name ?? t("latest") })}</option>
           {props.seasons.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
@@ -431,13 +433,14 @@ function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
       {err && <p className="alert alert--err">{err}</p>}
       {msg && <p className="alert alert--ok">{msg}</p>}
       <button className="btn btn--primary" type="submit" disabled={saving}>
-        {saving ? "Saving…" : "Save default"}
+        {saving ? t("Saving…") : t("Save default")}
       </button>
     </form>
   );
 }
 
 function EventForm(props: { token: string; seasons: Season[]; onCreated: () => void }) {
+  const { t } = useT();
   const [seasonId, setSeasonId] = useState("");
   const [name, setName] = useState("");
   const [date, setDate] = useState("");
@@ -452,8 +455,8 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
     e.preventDefault();
     setErr("");
     const deckSize = Number(deck);
-    if (!seasonId || !name || !date) { setErr("Season, name and date are required"); return; }
-    if (!Number.isInteger(deckSize) || deckSize < 1) { setErr("Format must be 1G or more (1G = 1 bey, 3G = 3 beys…)"); return; }
+    if (!seasonId || !name || !date) { setErr(t("Season, name and date are required")); return; }
+    if (!Number.isInteger(deckSize) || deckSize < 1) { setErr(t("Format must be 1G or more (1G = 1 bey, 3G = 3 beys…)")); return; }
     try {
       await createEvent(props.token, {
         season_id: seasonId,
@@ -469,46 +472,46 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
       setName(""); setDate(""); setLocation(""); setLink(""); setStatus("draft");
       props.onCreated();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Failed to create event");
+      setErr(ex instanceof Error ? ex.message : t("Failed to create event"));
     }
   }
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3 className="card-title">New event</h3>
+      <h3 className="card-title">{t("New event")}</h3>
       <select className="input" value={seasonId} onChange={(e) => setSeasonId(e.target.value)} required>
-        <option value="">Season…</option>
+        <option value="">{t("Season…")}</option>
         {props.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
-      <input className="input" placeholder="Event name" value={name} onChange={(e) => setName(e.target.value)} required />
-      <label className="field">Date &amp; time
+      <input className="input" placeholder={t("Event name")} value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">{t("Date & time")}
         <input className="input" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
       </label>
-      <input className="input" placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
+      <input className="input" placeholder={t("Location (optional)")} value={location} onChange={(e) => setLocation(e.target.value)} />
       <div className="row">
-        <label className="field">Price (IDR)
+        <label className="field">{t("Price (IDR)")}
           <input className="input" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
         </label>
-        <label className="field">Format
+        <label className="field">{t("Format")}
           <select className="input" value={deck} onChange={(e) => setDeck(e.target.value)}>
-            <option value="1">1G — 1 bey (3 parts)</option>
-            <option value="3">3G — 3 beys (9 parts)</option>
-            <option value="4">4G — 4 beys (12 parts)</option>
-            <option value="5">5G — 5 beys (15 parts)</option>
+            <option value="1">{t("1G — 1 bey (3 parts)")}</option>
+            <option value="3">{t("3G — 3 beys (9 parts)")}</option>
+            <option value="4">{t("4G — 4 beys (12 parts)")}</option>
+            <option value="5">{t("5G — 5 beys (15 parts)")}</option>
           </select>
         </label>
-        <label className="field">Status
+        <label className="field">{t("Status")}
           <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="draft">draft</option>
-            <option value="open">open</option>
-            <option value="closed">closed</option>
+            <option value="draft">{t("draft")}</option>
+            <option value="open">{t("open")}</option>
+            <option value="closed">{t("closed")}</option>
           </select>
         </label>
       </div>
-      <p className="muted">Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.</p>
-      <input className="input" placeholder="Challonge link (optional)" value={link} onChange={(e) => setLink(e.target.value)} />
+      <p className="muted">{t("Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.")}</p>
+      <input className="input" placeholder={t("Challonge link (optional)")} value={link} onChange={(e) => setLink(e.target.value)} />
       {err && <p className="alert alert--err">{err}</p>}
-      <button className="btn btn--primary" type="submit">Create event</button>
+      <button className="btn btn--primary" type="submit">{t("Create event")}</button>
     </form>
   );
 }

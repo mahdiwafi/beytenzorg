@@ -7,10 +7,12 @@
 
 import { Navbar } from "@/components/navbar";
 import { PlayerProfile } from "@/components/profile";
+import { useT } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/session";
 
 export default function MePage() {
   const { account } = useRequireAuth();
+  const { t } = useT();
 
   return (
     <>
@@ -20,7 +22,7 @@ export default function MePage() {
       ) : (
         <div className="page-wrap">
           <p className="faint" style={{ padding: "40px 0" }}>
-            Signing you in…
+            {t("Signing you in…")}
           </p>
         </div>
       )}
