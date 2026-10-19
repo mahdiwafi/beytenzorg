@@ -1,10 +1,11 @@
 "use client";
 
-// D80 — the app speaks Indonesian and English. The locale lives in one small
+// D80 — the app speaks English and Indonesian. The locale lives in one small
 // external store (the same pattern as lib/session.ts), so every client component
 // re-renders the moment the navbar toggle flips it, with no provider to thread
-// through the tree. The server snapshot is Indonesian: it is the club's own
-// language, and it keeps hydration deterministic before localStorage is read.
+// through the tree. The server snapshot is English: that keeps hydration
+// deterministic before localStorage is read, and English is the default for a
+// visitor who has never chosen.
 //
 // The dictionary is keyed by the English sentence itself. That keeps call sites
 // readable (`t("My registrations")`) and makes a missing translation fall back
@@ -17,7 +18,7 @@ export type Locale = "id" | "en";
 
 const STORAGE_KEY = "beytenzorg_locale";
 
-let current: Locale = "id";
+let current: Locale = "en";
 let adopted = false;
 const listeners = new Set<() => void>();
 
@@ -35,7 +36,7 @@ function subscribe(listener: () => void) {
 }
 
 // Read the stored choice once per page load. Anything else (no value, an old
-// malformed value) leaves the Indonesian default in place.
+// malformed value) leaves the English default in place.
 function adopt() {
   if (adopted || typeof window === "undefined") return;
   adopted = true;
@@ -49,7 +50,7 @@ function adopt() {
 }
 
 export function useLocale(): Locale {
-  const locale = useSyncExternalStore(subscribe, () => current, () => "id" as Locale);
+  const locale = useSyncExternalStore(subscribe, () => current, () => "en" as Locale);
   useEffect(adopt, []);
   return locale;
 }
