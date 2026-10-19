@@ -565,3 +565,40 @@ func TestScoreRounds(t *testing.T) {
 		}
 	}
 }
+
+// D82 — a linked bracket with no participants has no matches to list. The
+// viewer must get an empty result, not a Challonge error, and the matches
+// endpoint must not be called at all.
+func TestD82_EmptyBracketListsNoMatches(t *testing.T) {
+	st := store.NewMemoryStore()
+	fake := &fakeAPI{
+		participants: nil,
+		matchesErr:   errors.New("challonge: no matches for an empty tournament"),
+	}
+	svc := NewService(st, WithAPI(fake), WithLogf(func(string, ...any) {}))
+	_, _ = seedFixture(t, st, true)
+
+	// seedFixture does not return the event id; there is exactly one event in
+	// the fixture, and the store exposes the list.
+	ctx := context.Background()
+	all, err := st.ListEvents(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("list events: %v (%d)", err, len(all))
+	}
+	ev, view, err := svc.ListEventMatches(ctx, all[0].ID)
+	if err != nil {
+		t.Fatalf("empty bracket must not error: %v", err)
+	}
+	if ev.ID != all[0].ID {
+		t.Fatalf("event = %q, want %q", ev.ID, all[0].ID)
+	}
+	if len(view.Matches) != 0 {
+		t.Fatalf("matches = %d, want 0", len(view.Matches))
+	}
+	if fake.matchesN != 0 {
+		t.Fatalf("ListMatches called %d times for an empty bracket", fake.matchesN)
+	}
+	if fake.participantN != 1 {
+		t.Fatalf("ListParticipants called %d times, want 1", fake.participantN)
+	}
+}

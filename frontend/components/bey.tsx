@@ -337,6 +337,16 @@ export function ParticipantBeyCard({
         <div>
           <h3 className="card-title">{reg.event.name}</h3>
           <p className="muted">{new Date(reg.event.date).toLocaleString(localeTag(locale), { dateStyle: "medium", timeStyle: "short" })}</p>
+          {/* D82 — the bracket linked to this event travels with the player's
+              card, so they can open it from My registrations without going
+              back to the event list. */}
+          {reg.event.challonge_url && (
+            <p className="muted" style={{ marginTop: 4 }}>
+              <a className="link" href={reg.event.challonge_url} target="_blank" rel="noreferrer">
+                {t("Bracket ↗")}
+              </a>
+            </p>
+          )}
         </div>
         <StatusPill status={reg.status} />
       </div>

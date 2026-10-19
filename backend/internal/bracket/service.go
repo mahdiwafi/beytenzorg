@@ -365,6 +365,13 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 	if err != nil {
 		return ev, view, wrapChallonge("listing bracket participants", err)
 	}
+	// A bracket that exists but has nobody in it yet cannot have matches, and
+	// asking Challonge for them is a request the API does not always answer
+	// gracefully. Return the empty view directly (D82): "View matches" on a
+	// freshly linked bracket shows "no matches yet", not an error.
+	if len(participants) == 0 {
+		return ev, view, nil
+	}
 	raw, err := s.api.ListMatches(ctx, tid)
 	if err != nil {
 		return ev, view, wrapChallonge("listing bracket matches", err)
