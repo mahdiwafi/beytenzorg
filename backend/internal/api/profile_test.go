@@ -81,9 +81,9 @@ func card(t *testing.T, h http.Handler, playerToken, userID string) map[string]a
 	return p
 }
 
-// AC-R11.4 — a profile and a history are login-only; the avatar image alone is
-// public, because the public board draws it. A player with no avatar is a plain
-// 404, and an upload always belongs to the signed-in player.
+// AC-R11.3/AC-R11.4/D75 — a profile, a history and an avatar are all
+// login-only. A player with no avatar is a plain 404 once signed in, and an
+// upload always belongs to the signed-in player.
 func TestProfileRoutesAuthBoundary(t *testing.T) {
 	h, st := newApp(t)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
@@ -103,9 +103,13 @@ func TestProfileRoutesAuthBoundary(t *testing.T) {
 		}
 	}
 
-	// The image is public; there is simply nothing to serve yet.
-	if rec := getBytes(t, h, "/api/users/"+u.ID+"/avatar", ""); rec.Code != http.StatusNotFound {
-		t.Errorf("anonymous avatar with none uploaded: got %d, want 404", rec.Code)
+	// The image is login-only (D75): anonymous gets 401, and a signed-in
+	// caller with nothing uploaded gets a plain 404.
+	if rec := getBytes(t, h, "/api/users/"+u.ID+"/avatar", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous avatar: got %d, want 401", rec.Code)
+	}
+	if rec := getBytes(t, h, "/api/users/"+u.ID+"/avatar", player); rec.Code != http.StatusNotFound {
+		t.Errorf("signed-in avatar with none uploaded: got %d, want 404", rec.Code)
 	}
 	if rec, _ := doPhotoUpload(t, h, http.MethodPut, "/api/me/avatar", "", pngBytes()); rec.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous avatar upload: got %d, want 401", rec.Code)
@@ -302,9 +306,9 @@ func TestPlayerMatchesHistory(t *testing.T) {
 	}
 }
 
-// AC-R11.3 — an avatar is validated like a deck photo, a rejected upload leaves
-// the previous one in place, the image is served without a token, and the board
-// that draws it points at it.
+// AC-R11.3/D75 — an avatar is validated like a deck photo, a rejected upload
+// leaves the previous one in place, the image is served to a signed-in caller,
+// and the board that draws it points at it.
 func TestAvatarUploadReplaceAndServe(t *testing.T) {
 	h, st := newApp(t)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
@@ -324,7 +328,7 @@ func TestAvatarUploadReplaceAndServe(t *testing.T) {
 			t.Fatalf("bad avatar: got %d, want 422", rec.Code)
 		}
 	}
-	if rec := getBytes(t, h, path, ""); rec.Code != http.StatusNotFound {
+	if rec := getBytes(t, h, path, player); rec.Code != http.StatusNotFound {
 		t.Fatalf("after rejected uploads the avatar is %d, want 404", rec.Code)
 	}
 
@@ -336,8 +340,8 @@ func TestAvatarUploadReplaceAndServe(t *testing.T) {
 	if body["avatar_url"] != path {
 		t.Errorf("avatar_url = %v, want %s", body["avatar_url"], path)
 	}
-	// Public: no token, and the bytes come back as the type that was sniffed.
-	served := getBytes(t, h, path, "")
+	// Signed in, and the bytes come back as the type that was sniffed.
+	served := getBytes(t, h, path, player)
 	if served.Code != http.StatusOK {
 		t.Fatalf("serving the avatar: got %d, want 200", served.Code)
 	}
@@ -357,7 +361,7 @@ func TestAvatarUploadReplaceAndServe(t *testing.T) {
 	if rec, _ := doPhotoUpload(t, h, http.MethodPut, "/api/me/avatar", player, []byte("junk")); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad replacement: got %d, want 422", rec.Code)
 	}
-	served = getBytes(t, h, path, "")
+	served = getBytes(t, h, path, player)
 	if ct := served.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Errorf("after a refused replacement the avatar is %q, want the previous jpeg", ct)
 	}

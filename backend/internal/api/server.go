@@ -127,13 +127,13 @@ func (s *Server) Handler() http.Handler {
 	// R9 leaderboard (public homepage — no token; D20)
 	mux.HandleFunc("GET /api/leaderboard", s.handleLeaderboard)
 
-	// R11 player profile, match history and avatar. The profile and the history
-	// are login-only (D40/D54); the avatar image alone is public, because the
-	// public board draws it (R11.3/D63).
+	// R11 player profile, match history and avatar. All three are login-only
+	// (D40/D54/D75): the board shows a player's initials until a signed-in
+	// visitor asks for the image.
 	mux.HandleFunc("GET /api/users/{id}/profile", s.requireAuth(s.handleProfile))
 	mux.HandleFunc("GET /api/users/{id}/matches", s.requireAuth(s.handlePlayerMatches))
 	mux.HandleFunc("PUT /api/me/avatar", s.requireAuth(s.handleUploadAvatar))
-	mux.HandleFunc("GET /api/users/{id}/avatar", s.handleAvatar)
+	mux.HandleFunc("GET /api/users/{id}/avatar", s.requireAuth(s.handleAvatar))
 
 	return withCORS(logRequests(mux))
 }

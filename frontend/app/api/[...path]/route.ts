@@ -27,7 +27,18 @@ async function proxy(request: Request, path: string[]) {
   // the real caller: without it every request would arrive from this proxy, and
   // one busy minute would lock out the whole club. The platform's edge puts the
   // client address on the incoming request; the backend reads the last entry.
-  const fwdHeaders = ["authorization", "content-type", "x-requested-with", "x-forwarded-for"];
+  // if-none-match / if-modified-since are forwarded so the backend's strong
+  // ETag on the board (D59) can answer 304 even through this proxy. Dropping
+  // them turned every revalidation into a full board render — the opposite of
+  // what the ETag is for, and exactly what a scraper wants.
+  const fwdHeaders = [
+    "authorization",
+    "content-type",
+    "x-requested-with",
+    "x-forwarded-for",
+    "if-none-match",
+    "if-modified-since",
+  ];
   const headers = new Headers();
   for (const name of fwdHeaders) {
     const v = request.headers.get(name);
@@ -46,6 +57,13 @@ async function proxy(request: Request, path: string[]) {
   if (ct) outHeaders.set("content-type", ct);
   const sc = upstream.headers.get("set-cookie");
   if (sc) outHeaders.set("set-cookie", sc);
+  // Caching is the backend's call: it owns the board snapshot and its ETag
+  // (D59) and marks avatars private (D75). Without these the proxy's own
+  // defaults applied and every board poll paid for a fresh render.
+  for (const name of ["etag", "cache-control", "last-modified", "vary"]) {
+    const v = upstream.headers.get(name);
+    if (v) outHeaders.set(name, v);
+  }
 
   return new NextResponse(await upstream.arrayBuffer(), {
     status: upstream.status,

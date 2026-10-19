@@ -86,9 +86,10 @@ func (s *Server) handleUploadAvatar(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAvatar serves a player's avatar to anyone, token or not: the board is
-// public and draws it, so it is the one public per-player image (R11.3, D63).
-// No avatar is a plain 404, which the client answers with its placeholder.
+// handleAvatar serves a player's avatar to a signed-in caller (D75). The board
+// is public, but the image is not: the client fetches it with its bearer token
+// and falls back to initials for a signed-out visitor. No avatar is a plain
+// 404, which the client answers with its placeholder.
 func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 	photo, ct, err := s.profileSvc.Avatar(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -96,9 +97,10 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", ct)
-	// Public and briefly cacheable: the bytes change only when the player
-	// uploads again, and the client appends its own version when it does.
-	w.Header().Set("Cache-Control", "public, max-age=300")
+	// Private for a day: the bytes change only when the player uploads again,
+	// and the browser appends its own version to the URL when it does. It is
+	// auth-gated, so a shared cache must not keep it.
+	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(photo)
 }

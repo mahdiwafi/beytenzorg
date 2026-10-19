@@ -104,7 +104,8 @@ one screen without an account, and a player looks for their own name.
   - **Ranked only** — the official board: calibrated players only. Ranks, bands,
     awards and the percentile pool are the real result; provisional players do not
     occupy a place here.
-- Each view: rank, **avatar**, username, **RP**, **band**, **win %**; the **top 10**
+- Each view: rank, **avatar** (the uploaded image for a signed-in visitor; initials
+  for a signed-out one, D75), username, **RP**, **band**, **win %**; the **top 10**
   highlighted regardless of band; bands are **Top 20%**, **Top 60%**, Participant
   (no award), sized over that view's own pool.
 - The header states the difference in one line ("N provisional players marked —
@@ -337,14 +338,18 @@ it must answer one question — *is this the right player, and are they paid?*
 - **Palette** is the club kit: dark green `#003333` and khaki `#F0E1C3` (D42/D53).
 - **Mobile first, phone in one hand.** The desk page is the strictest case.
 - **A signed-out visitor sees the board and a join link and nothing else.**
-- **Avatars are public** (D63): the board draws them, so the image is served without a token.
+- **Avatars are login-only** (D75, reversing D63): the public board still shows a
+  face, but a signed-out visitor gets the player's initials; the uploaded image is
+  fetched with the session's bearer token and rendered from a blob URL. A missing
+  or failed image is the same initials placeholder — never a broken-image icon.
 
 ---
 
 ## 16. Settled (was "things to settle")
 
-1. **The avatar is public** — the board draws it, so it is served without a token;
-   the empty-avatar placeholder covers the rest (D63).
+1. **The avatar is login-only** — the board still draws a face, but the uploaded
+   image needs a session; a signed-out visitor sees initials, and the
+   empty-avatar placeholder covers a player with no image (D75).
 2. **Only the board is public.** The event list is login-only; the one page a stranger
    can still open is an event's join link (`/join/<code>`), because that is where a
    shared WhatsApp link has to land (D63).
