@@ -19,10 +19,12 @@ export async function getLeaderboard(seasonId?: string): Promise<Leaderboard | n
   const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";
   try {
     const res = await fetch(`${backend}/api/leaderboard${query}`, {
-      // D59: the board only moves when an admin syncs a finished bracket, so a
-      // short revalidate is plenty — and it keeps a burst of visitors off the
-      // database on tournament day.
-      next: { revalidate: 30 },
+      // D59: the backend already memoizes the rendered board per season and
+      // clears it only on a rebuild, so this layer must not keep a second
+      // copy. A stale entry here outlives a backend deploy and can pair the
+      // new board UI with an old payload shape (which renders as an empty
+      // board). Always ask the snapshot itself; it is already cheap.
+      cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) return null;
