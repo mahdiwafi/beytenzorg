@@ -221,8 +221,10 @@ export function setDefaultSeason(token: string, seasonId: string) {
   });
 }
 
+// D81 — every open/closed event across all seasons; completed events are
+// history and are not listed. Season is on each row (`season_name`).
 export function listEvents() {
-  return request<{ season: Season; events: EventView[] }>("/api/events", null);
+  return request<{ events: EventView[] }>("/api/events", null);
 }
 
 // R2.4 — the join link's code resolves with no token: the QR carries the code

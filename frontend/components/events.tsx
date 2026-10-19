@@ -3,17 +3,16 @@
 // The events a signed-in player can join, and what was played on one (R2/R6).
 //
 // The panels take everything as props — the page above them owns the loading —
-// because the same two panels are drawn for a player (/events, `/events` only
-// lists open and closed events) and for an admin (/admin, which lists drafts
-// too). Only the callers differ.
+// because the same two panels are drawn for a player (/events, which lists
+// every open and closed event across seasons, D81) and for an admin (/admin,
+// which lists drafts and completed events too). Only the callers differ.
 
 import { useEffect, useState } from "react";
-import { EventMatchesResult, eventMatches, EventView, gFormat, MatchPlayer, MatchRow, RegistrationView, Season } from "@/lib/api";
+import { EventMatchesResult, eventMatches, EventView, gFormat, MatchPlayer, MatchRow, RegistrationView } from "@/lib/api";
 import { localeTag, useT } from "@/lib/i18n";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
 export function EventsPanel(props: {
-  season: Season | null;
   events: EventView[];
   mine: RegistrationView[];
   busy: boolean;
@@ -28,9 +27,7 @@ export function EventsPanel(props: {
   return (
     <section>
       <div className="section-head">
-        <h2 className="h2">
-          {t("Events")} {props.season ? <span className="muted">· {props.season.name}</span> : null}
-        </h2>
+        <h2 className="h2">{t("Events")}</h2>
         <button className="btn btn--ghost btn--sm" onClick={props.onRefresh}>{t("Refresh")}</button>
       </div>
       {props.events.length === 0 ? (
@@ -47,7 +44,9 @@ export function EventsPanel(props: {
                   <h3 className="card-title">{ev.name}</h3>
                   <span className="status" style={dot(statusColor(ev.status))}>{t(statusLabel(ev.status))}</span>
                 </div>
-                <p className="muted">{fmtDateTime(ev.date, localeTag(locale))}</p>
+                <p className="muted">
+                  {fmtDateTime(ev.date, localeTag(locale))} · {ev.season_name}
+                </p>
                 <p className="muted">
                   {ev.location || "TBA"} · <strong>{gFormat(ev.deck_size)}</strong>
                   {ev.is_rated ? ` · ${t("rated")}` : ` · ${t("friendly")}`}

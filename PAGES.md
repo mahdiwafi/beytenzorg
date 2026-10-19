@@ -44,7 +44,7 @@ Two constraints drive almost every layout decision:
 | `/leaderboard` | → redirects to `/` | public | **[live]** |
 | `/join/<code>` | Event join — the public door into registering | **public** (joining needs an account) | **[live]** |
 | `/login`, `/register`, `/forgot` | Auth | public | **[live]** |
-| `/events` | Event list, current season | signed-in | **[live]** |
+| `/events` | Event list — all open/closed events across seasons (D81) | signed-in | **[live]** |
 | `/events/<id>` | Event detail + "all matches" | signed-in | **[split]** |
 | `/players/<id>` | Another player's profile + history | signed-in | **[live]** |
 | `/me` | My profile — card, avatar, last five, history preview | signed-in | **[live]** |

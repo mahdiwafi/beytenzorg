@@ -119,9 +119,9 @@ func (s *Service) OwnRegistration(ctx context.Context, userID, regID string) (Vi
 	return s.view(ctx, r, "")
 }
 
-// ListOwn returns all registrations belonging to the participant. They all
-// belong to one account, so the username the desk card is labelled with (D62)
-// is read once rather than per row.
+// ListOwn returns the participant's registrations for events that are not
+// completed (D81). They all belong to one account, so the username the desk
+// card is labelled with (D62) is read once rather than per row.
 func (s *Service) ListOwn(ctx context.Context, userID string) ([]View, error) {
 	regs, err := s.st.ListRegistrationsByUser(ctx, userID)
 	if err != nil {
@@ -136,6 +136,13 @@ func (s *Service) ListOwn(ctx context.Context, userID string) ([]View, error) {
 		v, err := s.view(ctx, r, name)
 		if err != nil {
 			return nil, err
+		}
+		// D81 — a finished event is history: it disappears from My
+		// registrations and from the events list together. The registration
+		// itself is untouched, so the admin views, the desk and the match
+		// history still resolve it.
+		if v.Event.Status == domain.EventStatusCompleted {
+			continue
 		}
 		out = append(out, v)
 	}

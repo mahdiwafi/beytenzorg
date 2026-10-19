@@ -316,8 +316,9 @@ func (s *Server) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
-	seasonID := r.URL.Query().Get("season_id")
-	eventsList, season, err := s.eventsSvc.ListPublicEvents(r.Context(), seasonID)
+	// D81 — the list is every open/closed event across all seasons. The
+	// optional ?season_id= still narrows it for callers that ask.
+	eventsList, err := s.eventsSvc.ListPublicEvents(r.Context(), r.URL.Query().Get("season_id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -326,10 +327,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	for _, ev := range eventsList {
 		out = append(out, eventView(ev))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"season": seasonView(season),
-		"events": out,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"events": out})
 }
 
 // handleResolveJoinCode is the one public door into a single event (R2.4/D63):

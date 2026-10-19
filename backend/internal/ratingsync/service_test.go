@@ -458,3 +458,42 @@ func TestSyncPropagatesBracketFailure(t *testing.T) {
 		t.Fatalf("err = %v, want ErrChallonge", err)
 	}
 }
+
+// D81 — the bracket is credited to the event's own season, which may differ
+// from the season the admin pinned as the public default (D77). The default is
+// never consulted by the sync.
+func TestD81_SyncCreditsTheEventsSeasonNotTheDefault(t *testing.T) {
+	ctx := context.Background()
+	svc, st, ev, src := newSync(t)
+
+	// A second, newer season is pinned as the public default.
+	other, err := st.CreateSeason(ctx, domain.Season{
+		ID: id.New(), Name: "S2",
+		StartsAt: time.Now(), EndsAt: time.Now().Add(48 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("seed other season: %v", err)
+	}
+	if err := st.SetDefaultSeasonID(ctx, other.ID); err != nil {
+		t.Fatalf("pin default season: %v", err)
+	}
+
+	ava := link(t, st, ev, "ava", "p1")
+	bo := link(t, st, ev, "bo", "p2")
+	src.view = bracket.EventMatchesView{Matches: []bracket.MatchRow{
+		complete("m1", bracket.WinnerPlayer1, side("p1", "ava"), side("p2", "bo")),
+	}}
+
+	if _, err := svc.SyncEventResults(ctx, ev.ID); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if got := ratingOf(t, st, ev.SeasonID, ava.ID); got.Games != 1 {
+		t.Fatalf("event season rating games = %d, want 1", got.Games)
+	}
+	if got := ratingOf(t, st, ev.SeasonID, bo.ID); got.Games != 1 {
+		t.Fatalf("event season rating games = %d, want 1", got.Games)
+	}
+	if _, err := st.GetPlayerRating(ctx, other.ID, ava.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("default season should be untouched, got err %v", err)
+	}
+}

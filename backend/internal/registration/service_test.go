@@ -87,6 +87,38 @@ func TestAC_R2_3_Service_DraftEventRefused(t *testing.T) {
 	}
 }
 
+// D81 — a completed event is hidden from My registrations. The row itself is
+// kept: only the participant-facing list filters it, so the admin queue, the
+// desk and the match history still resolve the registration.
+func TestD81_ListOwnHidesCompletedEvents(t *testing.T) {
+	st, svc := newTestService(t)
+	ctx := context.Background()
+	_, open := seedSeasonAndEvent(t, st, domain.EventStatusOpen)
+	_, done := seedSeasonAndEvent(t, st, domain.EventStatusCompleted)
+
+	for i, ev := range []domain.Event{open, done} {
+		if _, err := st.CreateRegistration(ctx, domain.Registration{
+			ID: "reg-" + strconv.Itoa(i), EventID: ev.ID, UserID: "user-1",
+			Status: domain.RegStatusRegistered, ProofCode: "PROOF-" + strconv.Itoa(i),
+		}); err != nil {
+			t.Fatalf("seed registration for %s: %v", ev.Name, err)
+		}
+	}
+
+	views, err := svc.ListOwn(ctx, "user-1")
+	if err != nil {
+		t.Fatalf("list own: %v", err)
+	}
+	if len(views) != 1 || views[0].Event.ID != open.ID {
+		t.Fatalf("ListOwn = %+v, want only the open event", views)
+	}
+
+	// The completed event's registration is still there for the admin/desk.
+	if _, err := st.GetRegistrationByID(ctx, "reg-1"); err != nil {
+		t.Fatalf("completed registration should still resolve: %v", err)
+	}
+}
+
 // AC-R3.2 (service): a second registration for the same event+user conflicts.
 func TestAC_R3_2_Service_DuplicateRefused(t *testing.T) {
 	st, svc := newTestService(t)

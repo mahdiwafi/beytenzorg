@@ -54,8 +54,8 @@ func TestAC_R2_1_Service_PublicListShowsOpenEvent(t *testing.T) {
 		t.Fatalf("create completed event: %v", err)
 	}
 
-	// No season id -> current season is picked automatically.
-	pub, _, err := svc.ListPublicEvents(ctx, "")
+	// No season id -> every season is listed.
+	pub, err := svc.ListPublicEvents(ctx, "")
 	if err != nil {
 		t.Fatalf("list public: %v", err)
 	}
@@ -73,6 +73,90 @@ func TestAC_R2_1_Service_PublicListShowsOpenEvent(t *testing.T) {
 	}
 	if len(all) != 3 {
 		t.Fatalf("expected 3 events stored, got %d", len(all))
+	}
+}
+
+// D81 — the participant list is every open/closed event across all seasons,
+// not just the admin's default season. A completed event is history in every
+// season, and the optional season filter still narrows the list on request.
+func TestD81_PublicListSpansSeasonsAndHidesCompleted(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTestSvc(t)
+	now := time.Now().UTC()
+
+	first, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2025-1", StartsAt: now.Add(-200 * 24 * time.Hour), EndsAt: now.Add(-100 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create first season: %v", err)
+	}
+	second, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create second season: %v", err)
+	}
+
+	oldOpen, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: first.ID, Name: "Last season open", Date: now.Add(-150 * 24 * time.Hour),
+		Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create old open event: %v", err)
+	}
+	oldDone, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: first.ID, Name: "Last season completed", Date: now.Add(-160 * 24 * time.Hour),
+		Status: domain.EventStatusCompleted,
+	})
+	if err != nil {
+		t.Fatalf("create old completed event: %v", err)
+	}
+	newClosed, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: second.ID, Name: "This season closed", Date: now,
+		Status: domain.EventStatusClosed,
+	})
+	if err != nil {
+		t.Fatalf("create new closed event: %v", err)
+	}
+	newDone, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: second.ID, Name: "This season completed", Date: now.Add(-24 * time.Hour),
+		Status: domain.EventStatusCompleted,
+	})
+	if err != nil {
+		t.Fatalf("create new completed event: %v", err)
+	}
+
+	pub, err := svc.ListPublicEvents(ctx, "")
+	if err != nil {
+		t.Fatalf("list public: %v", err)
+	}
+	if len(pub) != 2 {
+		t.Fatalf("public events = %d, want 2 across seasons: %+v", len(pub), pub)
+	}
+	// Open registration comes first even though its date is older; closed
+	// events follow newest-first.
+	if pub[0].ID != oldOpen.ID || pub[1].ID != newClosed.ID {
+		t.Fatalf("public order = [%s, %s], want [%s, %s]",
+			pub[0].Name, pub[1].Name, oldOpen.Name, newClosed.Name)
+	}
+	seen := map[string]bool{}
+	for _, e := range pub {
+		seen[e.ID] = true
+		if e.ID == oldDone.ID || e.ID == newDone.ID {
+			t.Fatalf("completed event %q was listed", e.Name)
+		}
+	}
+	if !seen[oldOpen.ID] || !seen[newClosed.ID] {
+		t.Fatalf("expected both open/closed events, got %+v", pub)
+	}
+
+	// The optional filter still narrows the list to the season asked for.
+	onlyFirst, err := svc.ListPublicEvents(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("list first season: %v", err)
+	}
+	if len(onlyFirst) != 1 || onlyFirst[0].ID != oldOpen.ID {
+		t.Fatalf("first-season events = %+v, want only %q", onlyFirst, oldOpen.Name)
 	}
 }
 

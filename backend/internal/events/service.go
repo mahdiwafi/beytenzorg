@@ -4,6 +4,7 @@ package events
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -301,33 +302,38 @@ func (s *Service) SetDefaultSeason(ctx context.Context, seasonID string) error {
 	return s.st.SetDefaultSeasonID(ctx, seasonID)
 }
 
-// ListPublicEvents returns the season's events a participant may see. When
-// seasonID is empty it uses the default season. Public = open or closed
-// (draft/completed are excluded).
-func (s *Service) ListPublicEvents(ctx context.Context, seasonID string) ([]domain.Event, domain.Season, error) {
-	if seasonID == "" {
-		cur, err := s.DefaultSeason(ctx)
-		if err != nil {
-			return nil, domain.Season{}, err
-		}
-		seasonID = cur.ID
-	}
+// ListPublicEvents returns the events a participant may see: every open or
+// closed event, across every season. Completed events are history and drafts
+// have not been announced, so both stay out of the list (D81). The event's own
+// season travels on the row (`season_id`/`season_name`), which lets a bracket
+// from an older season sit beside this season's events without either one being
+// credited to the other. seasonID optionally narrows the list to one season.
+func (s *Service) ListPublicEvents(ctx context.Context, seasonID string) ([]domain.Event, error) {
 	all, err := s.st.ListEvents(ctx)
 	if err != nil {
-		return nil, domain.Season{}, err
+		return nil, err
 	}
 	out := []domain.Event{}
 	for _, e := range all {
-		if e.SeasonID != seasonID {
+		if seasonID != "" && e.SeasonID != seasonID {
 			continue
 		}
 		if e.Status == domain.EventStatusOpen || e.Status == domain.EventStatusClosed {
 			out = append(out, e)
 		}
 	}
-	season, err := s.st.GetSeason(ctx, seasonID)
-	if err != nil {
-		return out, domain.Season{}, domain.ErrNotFound
-	}
-	return out, season, nil
+	// A list that spans seasons needs an order the reader can act on: events
+	// still open for registration first (soonest first), then closed ones with
+	// the most recent at the top.
+	sort.SliceStable(out, func(i, j int) bool {
+		io, jo := out[i].Status == domain.EventStatusOpen, out[j].Status == domain.EventStatusOpen
+		if io != jo {
+			return io
+		}
+		if io {
+			return out[i].Date.Before(out[j].Date)
+		}
+		return out[i].Date.After(out[j].Date)
+	})
+	return out, nil
 }

@@ -1,6 +1,6 @@
 "use client";
 
-// /events — the season as a list of events to join (R2.3).
+// /events — every open or closed event to join, across seasons (R2.3/D81).
 //
 // Signed-in only (D63): the board is the one public page, and the door for
 // someone without an account is an event's join link (R2.4), which leads here
@@ -17,7 +17,6 @@ import {
   myRegistrations,
   registerForEvent,
   RegistrationView,
-  Season,
 } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { signOut, useRequireAuth } from "@/lib/session";
@@ -25,7 +24,6 @@ import { signOut, useRequireAuth } from "@/lib/session";
 export default function EventsPage() {
   const { token, account } = useRequireAuth();
   const { t } = useT();
-  const [season, setSeason] = useState<Season | null>(null);
   const [events, setEvents] = useState<EventView[]>([]);
   const [mine, setMine] = useState<RegistrationView[]>([]);
   const [busy, setBusy] = useState(false);
@@ -39,7 +37,6 @@ export default function EventsPage() {
         const pub = await listEvents();
         const regs = await myRegistrations(token!);
         if (!alive) return;
-        setSeason(pub.season);
         setEvents(pub.events);
         setMine(regs.registrations);
       } catch (err) {
@@ -60,7 +57,6 @@ export default function EventsPage() {
     if (!token) return;
     try {
       const pub = await listEvents();
-      setSeason(pub.season);
       setEvents(pub.events);
     } catch (err) {
       if (err instanceof ApiAuthError) signOut();
@@ -93,7 +89,6 @@ export default function EventsPage() {
           {notice && <p className="alert alert--ok">{notice}</p>}
           {token && account ? (
             <EventsPanel
-              season={season}
               events={events}
               mine={mine}
               busy={busy}
