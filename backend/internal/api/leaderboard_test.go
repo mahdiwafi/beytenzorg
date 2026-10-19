@@ -86,6 +86,23 @@ func TestLeaderboardIsPublic(t *testing.T) {
 	}
 }
 
+// createPastSeason makes a closed season ("2025-1") so a test has a second,
+// older board to switch to.
+func createPastSeason(t *testing.T, h http.Handler, adminTok string) string {
+	t.Helper()
+	body := `{"name":"2025-1","starts_at":"` + ts(time.Now().AddDate(-1, 0, 0)) +
+		`","ends_at":"` + ts(time.Now().AddDate(0, -6, 0)) + `"}`
+	rec, parsed := doJSON(t, h, http.MethodPost, "/api/seasons", body, adminTok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create past season: got %d; body=%v", rec.Code, parsed)
+	}
+	id, _ := parsed["id"].(string)
+	if id == "" {
+		t.Fatal("past season id missing")
+	}
+	return id
+}
+
 // AC-R9.4/D76 — only the latest board is public. Naming a season is
 // account-only (the signed-in dropdown is the one caller allowed to do it), and
 // the season list it reads is login-only too.
@@ -94,19 +111,13 @@ func TestLeaderboardNamedSeasonIsAccountOnly(t *testing.T) {
 	adminTok := registerToken(t, h, "admin@example.com", "admin")
 	playerTok := registerToken(t, h, "player@example.com", "player")
 
-	pastBody := `{"name":"2025-1","starts_at":"` + ts(time.Now().AddDate(-1, 0, 0)) +
-		`","ends_at":"` + ts(time.Now().AddDate(0, -6, 0)) + `"}`
-	rec, body := doJSON(t, h, http.MethodPost, "/api/seasons", pastBody, adminTok)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create past season: got %d; body=%v", rec.Code, body)
-	}
-	pastID, _ := body["id"].(string)
+	pastID := createPastSeason(t, h, adminTok)
 	currentID := createSeason(t, h, adminTok)
 	seedRanked(t, st, currentID, "current_player", 1300, rating.CalibrationGames)
 	seedRanked(t, st, pastID, "past_player", 1500, rating.CalibrationGames)
 
 	// No season named: the current board, public and shareable.
-	rec, body = doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	rec, body := doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("anonymous latest board: got %d, want 200", rec.Code)
 	}
@@ -156,6 +167,103 @@ func TestLeaderboardNamedSeasonIsAccountOnly(t *testing.T) {
 	}
 	if seasons, _ := body["seasons"].([]any); len(seasons) != 2 {
 		t.Errorf("season list = %d entries, want 2", len(seasons))
+	}
+}
+
+// AC-R9.7/D77 — an admin chooses the season the public board and default reads
+// show. The pin is what the bare endpoint resolves; clearing it returns to the
+// date-based current season. Only an admin may read or change it.
+func TestAdminPinsDefaultSeason(t *testing.T) {
+	h, st := newApp(t)
+	adminTok := registerToken(t, h, "admin@example.com", "admin")
+	playerTok := registerToken(t, h, "player@example.com", "player")
+	pastID := createPastSeason(t, h, adminTok)
+	currentID := createSeason(t, h, adminTok)
+	seedRanked(t, st, currentID, "current_player", 1300, rating.CalibrationGames)
+	seedRanked(t, st, pastID, "past_player", 1500, rating.CalibrationGames)
+
+	// The setting is admin-only, in both directions.
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/settings", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous settings: got %d, want 401", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/settings", "", playerTok); rec.Code != http.StatusForbidden {
+		t.Errorf("participant settings: got %d, want 403", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPut, "/api/admin/settings",
+		`{"default_season_id":"`+pastID+`"}`, playerTok); rec.Code != http.StatusForbidden {
+		t.Errorf("participant pin: got %d, want 403", rec.Code)
+	}
+
+	// Automatic: no pin, and the effective season is the date-based current one.
+	rec, body := doJSON(t, h, http.MethodGet, "/api/admin/settings", "", adminTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin settings: got %d; body=%v", rec.Code, body)
+	}
+	if body["default_season_id"] != "" {
+		t.Errorf("default_season_id = %v, want empty before a pin", body["default_season_id"])
+	}
+	if eff, _ := body["effective_season"].(map[string]any); eff == nil || eff["name"] != "2026-1" {
+		t.Errorf("effective season = %v, want 2026-1", body["effective_season"])
+	}
+
+	// Pinning an unknown season is a 404, not a stored bad id.
+	if rec, _ := doJSON(t, h, http.MethodPut, "/api/admin/settings",
+		`{"default_season_id":"nope"}`, adminTok); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown pin: got %d, want 404", rec.Code)
+	}
+
+	// Pin the older season: both the setting and the public board follow it.
+	rec, body = doJSON(t, h, http.MethodPut, "/api/admin/settings",
+		`{"default_season_id":"`+pastID+`"}`, adminTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pin: got %d; body=%v", rec.Code, body)
+	}
+	if body["default_season_id"] != pastID {
+		t.Errorf("default_season_id = %v, want %s", body["default_season_id"], pastID)
+	}
+	if eff, _ := body["effective_season"].(map[string]any); eff == nil || eff["name"] != "2025-1" {
+		t.Errorf("effective season = %v, want 2025-1", body["effective_season"])
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public board after pin: got %d", rec.Code)
+	}
+	if season, _ := body["season"].(map[string]any); season == nil || season["name"] != "2025-1" {
+		t.Errorf("public board season = %v, want the pinned 2025-1", body["season"])
+	}
+	if bands, _ := body["bands"].([]any); len(bands) == 0 {
+		t.Fatal("pinned board has no bands")
+	} else if topPlayers, _ := bands[0].(map[string]any)["players"].([]any); len(topPlayers) != 1 {
+		t.Fatalf("pinned board top band holds %d players, want 1", len(topPlayers))
+	} else if top, _ := topPlayers[0].(map[string]any); top["username"] != "past_player" {
+		t.Errorf("pinned board top = %v, want past_player", top)
+	}
+
+	// Clearing the pin returns the public board to the current season.
+	if rec, body := doJSON(t, h, http.MethodPut, "/api/admin/settings",
+		`{"default_season_id":""}`, adminTok); rec.Code != http.StatusOK || body["default_season_id"] != "" {
+		t.Fatalf("clear pin: got %d; body=%v", rec.Code, body)
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/leaderboard", "", "")
+	if season, _ := body["season"].(map[string]any); season == nil || season["name"] != "2026-1" {
+		t.Errorf("board after clearing the pin = %v, want 2026-1", body["season"])
+	}
+}
+
+// A fresh install has no seasons: the settings read still answers, with an
+// empty pin and no effective season, rather than a 404 on the admin card.
+func TestAdminSettingsWithNoSeasons(t *testing.T) {
+	h, _ := newApp(t)
+	adminTok := registerToken(t, h, "admin@example.com", "admin")
+	rec, body := doJSON(t, h, http.MethodGet, "/api/admin/settings", "", adminTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("settings without seasons: got %d, want 200", rec.Code)
+	}
+	if body["default_season_id"] != "" {
+		t.Errorf("default_season_id = %v, want empty", body["default_season_id"])
+	}
+	if body["effective_season"] != nil {
+		t.Errorf("effective_season = %v, want null", body["effective_season"])
 	}
 }
 

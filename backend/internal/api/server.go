@@ -88,6 +88,9 @@ func (s *Server) Handler() http.Handler {
 	// with neither more specific, which panics at routing time.
 	mux.HandleFunc("GET /api/join/{code}", s.handleResolveJoinCode)
 	mux.HandleFunc("GET /api/admin/events", s.requireAdmin(s.handleListAllEvents))
+	// R9.7/D77 — the season the public board and default reads show.
+	mux.HandleFunc("GET /api/admin/settings", s.requireAdmin(s.handleAdminSettings))
+	mux.HandleFunc("PUT /api/admin/settings", s.requireAdmin(s.handleSetAdminSettings))
 
 	// R3 registration + proof
 	mux.HandleFunc("POST /api/events/{id}/register", s.requireAuth(s.handleRegisterForEvent))
@@ -500,11 +503,14 @@ func bearerToken(r *http.Request) string {
 // seasonID resolves ?season_id=, falling back to the current season — the same
 // resolution the public board and the event list use, so every read of a season
 // agrees on which one it means.
+// seasonID resolves the season a read defaults to: an explicit ?season_id=
+// wins, otherwise the admin's pinned default when set, otherwise the
+// date-based current season (D77).
 func (s *Server) seasonID(r *http.Request) (string, error) {
 	if id := r.URL.Query().Get("season_id"); id != "" {
 		return id, nil
 	}
-	cur, err := s.eventsSvc.CurrentSeason(r.Context())
+	cur, err := s.eventsSvc.DefaultSeason(r.Context())
 	if err != nil {
 		return "", err
 	}

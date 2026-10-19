@@ -13,6 +13,7 @@ import Link from "next/link";
 import {
   AdminUser,
   adminResetPassword,
+  adminSettings,
   adminSyncRatings,
   adminSyncToBracket,
   createEvent,
@@ -21,6 +22,7 @@ import {
   gFormat,
   listUsers,
   Season,
+  setDefaultSeason,
   setUserDisabled,
   setUserRole,
 } from "@/lib/api";
@@ -97,6 +99,7 @@ export function AdminPanel(props: {
       </div>
       <div className="card-grid">
         <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
+        <DefaultSeasonForm token={props.token} seasons={props.seasons} />
         <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
       </div>
 
@@ -359,6 +362,77 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
       <label className="field">End <input className="input" type="date" value={end} onChange={(e) => setEnd(e.target.value)} required /></label>
       {err && <p className="alert alert--err">{err}</p>}
       <button className="btn btn--primary" type="submit">Create season</button>
+    </form>
+  );
+}
+
+// R9.7/D77 — the one setting that changes what a stranger sees first. The API
+// is the guard (admin-only); this card is the only place to change it.
+function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
+  const [pinned, setPinned] = useState("");
+  const [effective, setEffective] = useState<Season | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    adminSettings(props.token)
+      .then((res) => {
+        if (!live) return;
+        setPinned(res.default_season_id);
+        setEffective(res.effective_season);
+      })
+      .catch((ex) => {
+        if (live) setErr(ex instanceof Error ? ex.message : "Could not load the default season");
+      });
+    return () => {
+      live = false;
+    };
+  }, [props.token]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setErr("");
+    setMsg("");
+    try {
+      const res = await setDefaultSeason(props.token, pinned);
+      setPinned(res.default_season_id);
+      setEffective(res.effective_season);
+      setMsg(
+        res.effective_season
+          ? `Saved — the public board now shows ${res.effective_season.name}.`
+          : "Saved — create a season to give the public board something to show.",
+      );
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not save the default season");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h3 className="card-title">Public board</h3>
+      <p className="muted">
+        Which season the leaderboard shows to everyone. Automatic follows the season
+        whose dates cover today.
+      </p>
+      <label className="field">
+        Default season
+        <select className="input" value={pinned} onChange={(e) => setPinned(e.target.value)}>
+          <option value="">Automatic — {effective?.name ?? "latest"}</option>
+          {props.seasons.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </label>
+      {err && <p className="alert alert--err">{err}</p>}
+      {msg && <p className="alert alert--ok">{msg}</p>}
+      <button className="btn btn--primary" type="submit" disabled={saving}>
+        {saving ? "Saving…" : "Save default"}
+      </button>
     </form>
   );
 }

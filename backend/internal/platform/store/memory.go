@@ -18,6 +18,7 @@ type MemoryStore struct {
 
 	seasonsByID   map[string]domain.Season
 	seasonsByName map[string]string // name -> id
+	defaultSeason string            // D77 — "" when the admin has not pinned one
 
 	eventsByID map[string]domain.Event
 
@@ -226,6 +227,21 @@ func (m *MemoryStore) ListSeasons(_ context.Context) ([]domain.Season, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// --- settings (R9.7/D77) ---
+
+func (m *MemoryStore) DefaultSeasonID(_ context.Context) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.defaultSeason, nil
+}
+
+func (m *MemoryStore) SetDefaultSeasonID(_ context.Context, seasonID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.defaultSeason = seasonID
+	return nil
 }
 
 // --- events (R2) ---

@@ -73,8 +73,10 @@ type Row struct {
 	GamesNeeded   int
 }
 
-// AvatarPath is the one public per-player image (R11.3). It is a path, not an
-// absolute URL: the same host serves the app and the API.
+// AvatarPath is a player's login-only image path (R11.3/D75): the board row
+// carries it, but a signed-out visitor draws initials and only a signed-in
+// client fetches it. It is a path, not an absolute URL: the same host serves
+// the app and the API.
 func AvatarPath(userID string, hasAvatar bool) string {
 	if !hasAvatar {
 		return ""

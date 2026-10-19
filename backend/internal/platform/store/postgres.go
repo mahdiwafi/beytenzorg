@@ -59,7 +59,8 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ;`,
 		// R11.3 — one avatar per account, in its own table so the user rows a
 		// scan reads never drag an image along (the deck-photo pattern, D18).
-		// The image is public: the leaderboard draws it.
+		// The image is login-only (D75): the board draws initials without a
+		// session and fetches this image with a token.
 		`CREATE TABLE IF NOT EXISTS user_avatars (
 		    user_id      TEXT PRIMARY KEY REFERENCES users(id),
 		    photo        BYTEA NOT NULL,
@@ -219,6 +220,13 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_match_source_external
 		    ON matches (source, external_id) WHERE external_id <> '';`,
 		`CREATE INDEX IF NOT EXISTS ix_matches_season ON matches (season_id);`,
+		// R9.7/D77 — small key/value settings table. Today it holds the admin's
+		// default season for the public board ("default_season_id"); a missing
+		// row means no pin.
+		`CREATE TABLE IF NOT EXISTS app_settings (
+		    key   TEXT PRIMARY KEY,
+		    value TEXT NOT NULL
+		);`,
 	}
 	for _, q := range stmts {
 		if _, err := p.pool.Exec(ctx, q); err != nil {

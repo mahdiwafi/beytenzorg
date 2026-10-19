@@ -345,10 +345,11 @@ func (s *Service) SetAvatar(ctx context.Context, userID string, photo []byte) er
 	return s.st.SetUserAvatar(ctx, userID, photo, ct)
 }
 
-// Avatar returns an avatar's bytes for anyone who asks: the leaderboard is
-// public and draws them, so this is the one public per-player image (R11.3,
-// D61/D63). A player who has never uploaded one has none — ErrNotFound, which
-// the API serves as 404 and the client answers with its placeholder.
+// Avatar returns an avatar's bytes to the API's signed-in caller (R11.3/D75):
+// the board is public but the image is not, so the handler is behind auth and a
+// signed-out visitor sees initials instead. A player who has never uploaded one
+// has none — ErrNotFound, which the API serves as 404 and the client answers
+// with its placeholder.
 func (s *Service) Avatar(ctx context.Context, userID string) ([]byte, string, error) {
 	return s.st.UserAvatar(ctx, userID)
 }

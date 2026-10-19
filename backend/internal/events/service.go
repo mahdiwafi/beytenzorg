@@ -265,12 +265,48 @@ func (s *Service) CurrentSeason(ctx context.Context) (domain.Season, error) {
 	return *latest, nil
 }
 
+// DefaultSeason is the season the public app treats as current (D77): the
+// admin's pinned season when one is set, otherwise the date-based CurrentSeason.
+// A pin that no longer resolves (a season removed out from under it) falls back
+// rather than taking the public board down with it.
+func (s *Service) DefaultSeason(ctx context.Context) (domain.Season, error) {
+	pinned, err := s.st.DefaultSeasonID(ctx)
+	if err != nil {
+		return domain.Season{}, err
+	}
+	if pinned != "" {
+		sn, err := s.st.GetSeason(ctx, pinned)
+		switch {
+		case err == nil:
+			return sn, nil
+		case !errors.Is(err, domain.ErrNotFound):
+			return domain.Season{}, err
+		}
+	}
+	return s.CurrentSeason(ctx)
+}
+
+// DefaultSeasonID reports the pin itself, "" when the admin has not set one.
+func (s *Service) DefaultSeasonID(ctx context.Context) (string, error) {
+	return s.st.DefaultSeasonID(ctx)
+}
+
+// SetDefaultSeason pins the season shown by default ("" clears the pin).
+func (s *Service) SetDefaultSeason(ctx context.Context, seasonID string) error {
+	if seasonID != "" {
+		if _, err := s.st.GetSeason(ctx, seasonID); err != nil {
+			return err
+		}
+	}
+	return s.st.SetDefaultSeasonID(ctx, seasonID)
+}
+
 // ListPublicEvents returns the season's events a participant may see. When
-// seasonID is empty it uses the current season. Public = open or closed
+// seasonID is empty it uses the default season. Public = open or closed
 // (draft/completed are excluded).
 func (s *Service) ListPublicEvents(ctx context.Context, seasonID string) ([]domain.Event, domain.Season, error) {
 	if seasonID == "" {
-		cur, err := s.CurrentSeason(ctx)
+		cur, err := s.DefaultSeason(ctx)
 		if err != nil {
 			return nil, domain.Season{}, err
 		}

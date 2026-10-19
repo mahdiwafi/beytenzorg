@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
 
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/rating"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/standings"
 )
@@ -104,6 +106,52 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(entry.body)
+}
+
+// handleAdminSettings reports which season the public board defaults to
+// (R9.7/D77): the pin itself (`""` when automatic) and the season it currently
+// resolves to, so the admin screen can say "Automatic — currently 2026-1".
+func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
+	pinned, err := s.eventsSvc.DefaultSeasonID(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	effective, err := s.eventsSvc.DefaultSeason(r.Context())
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		writeDomainError(w, err)
+		return
+	}
+	// A fresh install has no seasons yet: the pin is empty and so is the
+	// effective season. The card says so instead of failing.
+	var eff any
+	if err == nil {
+		eff = seasonView(effective)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"default_season_id": pinned,
+		"effective_season":  eff,
+	})
+}
+
+// handleSetAdminSettings pins that season ("" returns it to automatic).
+func (s *Server) handleSetAdminSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		DefaultSeasonID *string `json:"default_season_id"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if in.DefaultSeasonID == nil {
+		writeError(w, http.StatusBadRequest, "default_season_id is required")
+		return
+	}
+	if err := s.eventsSvc.SetDefaultSeason(r.Context(), *in.DefaultSeasonID); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	s.handleAdminSettings(w, r)
 }
 
 // board returns the season's rendered leaderboard, memoized (R9.6).

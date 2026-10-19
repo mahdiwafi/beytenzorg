@@ -16,9 +16,10 @@ import type { Leaderboard } from "@/lib/api";
 const backend = process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
 const TIMEOUT_MS = 9000;
 
-// The latest board only. A server component has no session, and D76 makes
-// naming a season account-only, so this read never passes `season_id`; the
-// signed-in dropdown fetches an older season client-side with its token.
+// The default board only (the admin's pin, or the date-based current season —
+// D77). A server component has no session, and D76 makes naming a season
+// account-only, so this read never passes `season_id`; the signed-in dropdown
+// fetches another season client-side with its token.
 export async function getLeaderboard(): Promise<Leaderboard | null> {
   try {
     const res = await fetch(`${backend}/api/leaderboard`, {

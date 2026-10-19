@@ -30,14 +30,15 @@ const MEDALS = ["gold", "silver", "bronze"] as const;
 
 type Mode = "everyone" | "ranked";
 
-export function Board({ board: latest }: { board: Leaderboard | null }) {
+export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
   const { token, account, ready } = useSession();
   const [mode, setMode] = useState<Mode>("everyone");
-  // D76 — the season dropdown is signed-in chrome. The server always renders
-  // the latest board; a signed-in visitor may ask for an older one, and the API
+  // D76/D77 — the server renders the season the public board defaults to (the
+  // admin's pin, or the date-based current season). The dropdown is signed-in
+  // chrome: a visitor with an account may ask for another season, and the API
   // refuses that request without a token.
   const [seasons, setSeasons] = useState<Season[]>([]);
-  const [selected, setSelected] = useState(""); // "" = latest
+  const [selected, setSelected] = useState(""); // "" = the default season
   const [chosen, setChosen] = useState<Leaderboard | null>(null);
   const [switching, setSwitching] = useState(false);
   const [seasonError, setSeasonError] = useState("");
@@ -51,7 +52,7 @@ export function Board({ board: latest }: { board: Leaderboard | null }) {
         if (live) setSeasons(res.seasons);
       })
       .catch(() => {
-        /* the picker is chrome; the latest board still works without it */
+        /* the picker is chrome; the default board still works without it */
       });
     return () => {
       live = false;
@@ -79,8 +80,8 @@ export function Board({ board: latest }: { board: Leaderboard | null }) {
       });
   }
 
-  // Signing out drops any chosen season: the public board is the latest one.
-  const board = token && selected && chosen ? chosen : latest;
+  // Signing out drops any chosen season: the public board is the default one.
+  const board = token && selected && chosen ? chosen : defaultBoard;
 
   if (!board) {
     return (
@@ -115,7 +116,7 @@ export function Board({ board: latest }: { board: Leaderboard | null }) {
   const mine = pickPinned(mode, official, preview, hidden);
 
   const nothingYet = everyone.players === 0 && hiddenCount === 0;
-  // Newest first; the current season is already what "Latest" shows.
+  // Newest first; the default season is already what the empty value shows.
   const seasonOptions = [...seasons].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
 
   return (
@@ -157,7 +158,9 @@ export function Board({ board: latest }: { board: Leaderboard | null }) {
                   onChange={(e) => chooseSeason(e.target.value)}
                   disabled={switching}
                 >
-                  <option value="">Latest</option>
+                  <option value="">
+                    Default{defaultBoard?.season?.name ? ` — ${defaultBoard.season.name}` : ""}
+                  </option>
                   {seasonOptions.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}

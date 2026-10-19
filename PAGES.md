@@ -111,10 +111,12 @@ one screen without an account, and a player looks for their own name.
 - The header states the difference in one line ("N provisional players marked —
   placements are a preview") so nobody mistakes the Everyone placement for an award.
 - **A signed-in visitor also gets a season picker** beside the view toggle (D76).
-  A signed-out visitor never sees it and always reads the latest board; the API
-  refuses a named season without a token, so the dropdown is not the only guard.
-  Choosing an older season re-renders the whole board for that season; "Latest"
-  returns to the current one. If the fetch fails, the board stays on the latest.
+  A signed-out visitor never sees it and always reads the **default** board; the
+  API refuses a named season without a token, so the dropdown is not the only
+  guard. The first option is **Default — <season>** (the admin's pin, or the
+  date-based current season, D77); choosing another season re-renders the whole
+  board for it, and Default returns to the pinned/current one. If the fetch
+  fails, the board stays on the default.
 - If the visitor *is* signed in: their own row highlighted, and the board becomes the
   way into their profile. The pinned own row follows the selected view, and a
   provisional player in Ranked mode still sees their RP plus the games to be ranked.
@@ -265,6 +267,11 @@ it must answer one question — *is this the right player, and are they paid?*
 
 - Create season (name, start, end); create event (season, name, date, location,
   **price**, status, **format**, optional **Challonge link**).
+- **Public board** card (D77): choose which season the leaderboard shows to
+  everyone — **Automatic** (the season whose dates cover today, showing that
+  season's name) or a pinned season. This is the only control that changes what
+  a signed-out visitor sees first; saving it is one decision, so it needs a
+  clear current state ("Automatic — 2026-1") and a saved confirmation.
 - Event rows carry: status control (`draft/open/closed/completed`), the **join QR**
   and link (with a copy button — the link goes into a WhatsApp group, so copying is
   the action), the Challonge link, sync status, and a way into `/admin/events/<id>`.

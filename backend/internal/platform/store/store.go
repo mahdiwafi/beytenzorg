@@ -31,6 +31,12 @@ type Store interface {
 	GetSeason(ctx context.Context, id string) (domain.Season, error)
 	ListSeasons(ctx context.Context) ([]domain.Season, error)
 
+	// Settings (R9.7/D77). One admin preference today: the season the public
+	// app treats as current. An empty id means "no pin" — fall back to the
+	// date-based season.
+	DefaultSeasonID(ctx context.Context) (string, error)
+	SetDefaultSeasonID(ctx context.Context, seasonID string) error // "" clears
+
 	// Events (R2)
 	CreateEvent(ctx context.Context, e domain.Event) (domain.Event, error) // ErrJoinCodeTaken when the code is another event's
 	GetEvent(ctx context.Context, id string) (domain.Event, error)

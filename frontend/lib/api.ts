@@ -202,6 +202,25 @@ export function createSeason(token: string, s: { name: string; starts_at: string
   });
 }
 
+// R9.7/D77 — the season the public board shows by default. `default_season_id`
+// is "" when the admin has not pinned one; `effective_season` says which season
+// that currently resolves to (the date-based current one in that case).
+export type BoardSettings = {
+  default_season_id: string;
+  effective_season: Season | null; // null only before any season exists
+};
+
+export function adminSettings(token: string) {
+  return request<BoardSettings>("/api/admin/settings", token);
+}
+
+export function setDefaultSeason(token: string, seasonId: string) {
+  return request<BoardSettings>("/api/admin/settings", token, {
+    method: "PUT",
+    body: JSON.stringify({ default_season_id: seasonId }),
+  });
+}
+
 export function listEvents() {
   return request<{ season: Season; events: EventView[] }>("/api/events", null);
 }
@@ -278,8 +297,9 @@ export type Leaderboard = {
   everyone: EveryoneBoard; // placements with provisional players included
 };
 
-// The homepage. The latest board is public — no token, and no season means the
-// current one. Naming a season is account-only (D76): it backs the signed-in
+// The homepage. The default board is public — no token, and no season means the
+// admin's pinned season, or the date-based current one when none is pinned
+// (D77). Naming a season is account-only (D76): it backs the signed-in
 // dropdown, so the token is required when `seasonId` is set.
 export function leaderboard(seasonId?: string, token?: string | null) {
   const query = seasonId ? `?season_id=${encodeURIComponent(seasonId)}` : "";

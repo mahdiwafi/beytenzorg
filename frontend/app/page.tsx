@@ -9,9 +9,10 @@ import { getLeaderboard } from "@/lib/server-api";
 //
 // It is rendered on the server, so a shared link opens on standings rather than
 // a spinner. `force-dynamic` keeps the build from baking in whatever the API
-// happened to answer at build time (the free-tier host sleeps), while the fetch
-// itself is still cached for 30s (D59) — a burst of tournament-day visitors
-// costs one query per window, not one each.
+// happened to answer at build time (the free-tier host sleeps). The backend
+// itself serves the memoized snapshot with an ETag (D59), so a burst of
+// tournament-day visitors costs one render, not one each. The season shown is
+// the admin's default (D77): this read names no season and carries no session.
 
 export const dynamic = "force-dynamic";
 
