@@ -172,7 +172,11 @@ queue.
 
 - `username` + email + password; **Google** as the alternative; one link between
   login and register.
-- Username uniqueness must read as a friendly inline check, not a `409`.
+- The username field states its rule under the input and checks the **shape** as
+  you type (3–20, allowed characters, start/end) — the message appears under the
+  field and disappears when fixed, never as a submit-only rejection. A name that
+  is already taken still comes back from the server as a named `409`, worded as a
+  field error rather than a generic failure.
 - `/forgot`: request a reset. The copy must be **identical whether or not the email
   exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
   differently.

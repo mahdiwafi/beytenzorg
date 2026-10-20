@@ -233,6 +233,11 @@ const ID: Record<string, string> = {
   "3–20 · letters, numbers, spaces, . _ ' - · shows on the leaderboard":
     "3–20 · huruf, angka, spasi, . _ ' - · tampil di papan peringkat",
   "Start and end with a letter, number or underscore": "Awali dan akhiri dengan huruf, angka, atau garis bawah",
+  "Username must be 3–20 characters.": "Nama pengguna harus 3–20 karakter.",
+  "Use only letters, numbers, spaces, dots, dashes, apostrophes or underscores.":
+    "Gunakan hanya huruf, angka, spasi, titik, tanda hubung, apostrof, atau garis bawah.",
+  "Username must start and end with a letter, number or underscore.":
+    "Nama pengguna harus diawali dan diakhiri dengan huruf, angka, atau garis bawah.",
   "Confirm password": "Konfirmasi kata sandi",
   "I agree to the club rules, and to my match results and username appearing on the public leaderboard.":
     "Saya setuju dengan aturan klub, dan hasil pertandingan serta nama pengguna saya tampil di papan peringkat publik.",

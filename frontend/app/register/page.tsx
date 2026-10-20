@@ -11,6 +11,7 @@ import { AuthLayout, Field } from "@/components/auth";
 import { register } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
+import { normalizeUsername, usernameProblem } from "@/lib/username";
 
 const STEPS: [string, string][] = [
   ["Create your account", "Pick a unique username — it is how you appear on the board."],
@@ -32,6 +33,21 @@ export default function RegisterPage() {
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [usernameTouched, setUsernameTouched] = useState(false);
+
+  // D85 — say what is wrong under the field, and only when there is something
+  // to say. A 1–2 character name is a state you pass through while typing, so
+  // length waits for blur; a disallowed character can be named immediately.
+  const usernameIssue = usernameProblem(username);
+  const showUsernameIssue =
+    usernameIssue !== null &&
+    (usernameTouched || usernameIssue === "characters" || normalizeUsername(username).length > 20);
+  const usernameMessage =
+    usernameIssue === "length"
+      ? t("Username must be 3–20 characters.")
+      : usernameIssue === "characters"
+        ? t("Use only letters, numbers, spaces, dots, dashes, apostrophes or underscores.")
+        : t("Username must start and end with a letter, number or underscore.");
 
   useEffect(() => {
     if (session.ready && session.token) router.replace(next);
@@ -79,7 +95,20 @@ export default function RegisterPage() {
       }
     >
       <form className="stack" onSubmit={submit}>
-        <Field label={t("Username")} hint={<span className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>{t("3–20 · letters, numbers, spaces, . _ ' - · shows on the leaderboard")}</span>}>
+        <Field
+          label={t("Username")}
+          hint={
+            showUsernameIssue ? (
+              <span id="username-hint" role="alert" style={{ color: "var(--danger)", fontSize: 11.5, fontWeight: 600 }}>
+                {usernameMessage}
+              </span>
+            ) : (
+              <span id="username-hint" className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                {t("3–20 · letters, numbers, spaces, . _ ' - · shows on the leaderboard")}
+              </span>
+            )
+          }
+        >
           <input
             className="input"
             autoComplete="username"
@@ -90,9 +119,17 @@ export default function RegisterPage() {
             maxLength={20}
             pattern="[A-Za-z0-9_](?:[A-Za-z0-9 ._'-]{1,18}[A-Za-z0-9_])?"
             title={t("Start and end with a letter, number or underscore")}
+            aria-invalid={showUsernameIssue}
+            aria-describedby="username-hint"
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}
+            onBlur={() => {
+              setUsernameTouched(true);
+              // Match what the API stores: collapse the whitespace so a name
+              // is judged on its normalised form, not on a trailing space.
+              setUsername((v) => normalizeUsername(v));
+            }}
           />
         </Field>
 
