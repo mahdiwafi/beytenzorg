@@ -153,6 +153,8 @@ place to offer one).
 Somebody taps it and, if they have an account, is registered in one more tap.
 
 - The **event card**: name, date, location, **price (IDR)**, format (1G/3G/…), status.
+  A priced event adds **"Paid at the desk — QR or cash."** — the app never takes the
+  money, and the join page must not read as free (D89).
 - Signed out → **Sign in / Create account** (then land back here and finish the join;
   never lose the code).
 - Signed in and not registered → **Join this event**.
@@ -196,9 +198,12 @@ queue.
 **What it is for:** the calendar of the season for someone with an account.
 
 - All **open and closed** events across seasons, soonest open first then newest
-  closed (D81): name, date, location, price, format, season, status badge.
+  closed (D81): name, date, location, price, format, season, status badge. A priced
+  event says **"Paid at the desk — QR or cash."** under the price (D89).
 - Open event → **Join**; already registered → **"Registered"** + **Show desk QR**
-  link to that registration's card on `/me/registrations` (D83).
+  link to that registration's card on `/me/registrations` (D83). A **cancelled**
+  registration is ignored here, so Join returns and the API reactivates the row
+  with a fresh proof code (R3.1/AC-R3.2).
 - Closed/completed → read-only, link to the matches.
 
 **Login-only** (D63). The public door into a single event is its join link —
@@ -247,7 +252,7 @@ of the desk page.
 - The QR card is present **from registration**, before any deck exists (D58).
 - Optional deck: **declare/edit your deck** (only `deck_size` rows, all at once),
   upload the deck photo, and see the desk's **retake request note** when there is
-  one.
+  one. Once verified, the edit controls lock but the **photo stays visible** (R4.1).
 - Registration states to design: `registered` → `submitted` → `confirmed` →
   `added_to_bracket`, plus `cancelled` and "retake requested".
 
