@@ -515,6 +515,8 @@ const ID: Record<string, string> = {
   "Refresh queue": "Muat ulang antrean",
   "Showing arriving late": "Menampilkan yang datang terlambat",
   "Arriving late": "Datang terlambat",
+  "Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off.":
+    "Tandai Datang terlambat untuk menambahkan (OTW) setelah nama di bagan Challonge; menandai Terverifikasi nanti akan menghapusnya.",
   "Everyone who was marked Arriving Late has arrived.":
     "Semua yang ditandai Datang Terlambat sudah tiba.",
   "No registrations yet.": "Belum ada pendaftaran.",

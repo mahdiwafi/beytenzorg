@@ -210,6 +210,13 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	regID := r.PathValue("id")
+	// The mark the press is about to change, so a late player who now arrives
+	// can have the "(OTW)" bracket marker taken off.
+	before, err := s.checkSvc.Registration(r.Context(), regID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	reg, err := s.checkSvc.Confirm(r.Context(), regID, mark)
 	if err != nil {
 		writeDomainError(w, err)
@@ -220,10 +227,18 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		label = "Arriving late"
 	}
 	brErr := s.addToBracketAtDesk(r.Context(), regID)
+	renameNote := ""
+	if before.CheckinMark.ArrivingLate() && !reg.CheckinMark.ArrivingLate() && reg.ChallongeParticipantID != "" {
+		if err := s.bracketSvc.RenameInBracket(r.Context(), regID); err != nil {
+			renameNote = fmt.Sprintf(" The bracket name still says (OTW): %v.", err)
+		} else {
+			renameNote = " The (OTW) marker is off the bracket name."
+		}
+	}
 	if brErr != nil {
 		writeError(w, http.StatusBadGateway, fmt.Sprintf(
-			"%s ✓ — payment marked paid, but the Challonge add failed (%v). The player is confirmed; run the event sync to retry.",
-			label, brErr))
+			"%s ✓ — payment marked paid, but the Challonge add failed (%v). The player is confirmed; run the event sync to retry.%s",
+			label, brErr, renameNote))
 		return
 	}
 	d, err := s.checkSvc.AdminDetail(r.Context(), regID)
@@ -234,7 +249,10 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"registration": adminRegistrationView(d),
 		"mark":         reg.CheckinMark,
-		"message":      confirmMessage(label, reg),
+		// The detail is read after the bracket add, so its registration is the
+		// one that knows the player is now in the bracket — the row Confirm
+		// returned predates that write.
+		"message": confirmMessage(label, d.Registration) + renameNote,
 	})
 }
 
@@ -244,6 +262,9 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 func confirmMessage(label string, reg domain.Registration) string {
 	switch {
 	case reg.Status == domain.RegStatusAddedToBracket:
+		if reg.CheckinMark.ArrivingLate() {
+			return label + " ✓ — payment marked paid and the player is in the Challonge bracket; their name ends with (OTW) until they are marked Verified."
+		}
 		return label + " ✓ — payment marked paid and the player is in the Challonge bracket."
 	case reg.ChallongeParticipantID != "":
 		return label + " ✓ — payment marked paid (already in the bracket)."

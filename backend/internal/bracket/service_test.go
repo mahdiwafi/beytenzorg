@@ -25,6 +25,11 @@ type fakeAPI struct {
 	addErr error
 	addIn  []AddParticipantInput
 
+	updateID   int64
+	updateName string
+	updateErr  error
+	updateN    int
+
 	participants   []Participant
 	participantN   int
 	participantErr error
@@ -43,6 +48,13 @@ func (f *fakeAPI) ResolveTournament(_ context.Context, slug string) (Tournament,
 func (f *fakeAPI) AddParticipant(_ context.Context, _ string, in AddParticipantInput) (int64, error) {
 	f.addIn = append(f.addIn, in)
 	return f.addID, f.addErr
+}
+
+func (f *fakeAPI) UpdateParticipant(_ context.Context, _ string, participantID int64, name string) error {
+	f.updateN++
+	f.updateID = participantID
+	f.updateName = name
+	return f.updateErr
 }
 
 func (f *fakeAPI) ListParticipants(_ context.Context, _ string) ([]Participant, error) {
@@ -617,5 +629,83 @@ func TestD82_EmptyBracketListsNoMatches(t *testing.T) {
 	}
 	if fake.participantN != 1 {
 		t.Fatalf("ListParticipants called %d times, want 1", fake.participantN)
+	}
+}
+
+// D55 + the OTW marker: a player marked Arriving Late enters the bracket with
+// " (OTW)" after the app username; the participant id and account are the same,
+// so the RP link is unaffected.
+func TestAddToBracket_ArrivingLateUsesOTWSuffix(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, true)
+	ctx := context.Background()
+
+	reg, err := st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		t.Fatalf("get registration: %v", err)
+	}
+	reg.CheckinMark = domain.MarkArrivingLate
+	if err := st.UpdateRegistration(ctx, reg); err != nil {
+		t.Fatalf("mark late: %v", err)
+	}
+
+	f := &fakeAPI{
+		resolveTour: Tournament{ID: "77", URL: "https://challonge.com/blaze-cup-s1"},
+		addID:       501,
+	}
+	svc := newSvc(t, st, f)
+	if _, err := svc.AddToBracket(ctx, regID); err != nil {
+		t.Fatalf("add to bracket: %v", err)
+	}
+	if len(f.addIn) != 1 || f.addIn[0].Name != "blader_one (OTW)" {
+		t.Fatalf("bracket names = %+v, want one \"blader_one (OTW)\"", f.addIn)
+	}
+}
+
+// The marker comes off when the desk marks the player Verified: the same
+// Challonge participant is renamed, never re-created.
+func TestRenameInBracket_ClearsOTWSuffix(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, true)
+	ctx := context.Background()
+
+	reg, err := st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		t.Fatalf("get registration: %v", err)
+	}
+	reg.Status = domain.RegStatusAddedToBracket
+	reg.CheckinMark = domain.MarkArrivingLate
+	reg.ChallongeParticipantID = "777"
+	if err := st.UpdateRegistration(ctx, reg); err != nil {
+		t.Fatalf("store participant: %v", err)
+	}
+
+	f := &fakeAPI{
+		resolveTour: Tournament{ID: "77", URL: "https://challonge.com/blaze-cup-s1"},
+	}
+	svc := newSvc(t, st, f)
+	if err := svc.RenameInBracket(ctx, regID); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if f.updateN != 1 || f.updateID != 777 || f.updateName != "blader_one" {
+		t.Fatalf("update = (%d, %d, %q), want one rename of 777 to blader_one",
+			f.updateN, f.updateID, f.updateName)
+	}
+	if f.addID != 0 {
+		t.Fatal("rename must not add a second participant")
+	}
+}
+
+// A player who never reached a bracket has nothing to rename.
+func TestRenameInBracket_NoParticipantIsNoOp(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, true)
+	f := &fakeAPI{}
+	svc := newSvc(t, st, f)
+	if err := svc.RenameInBracket(context.Background(), regID); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if f.updateN != 0 {
+		t.Fatalf("renamed %d times, want 0", f.updateN)
 	}
 }

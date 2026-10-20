@@ -80,6 +80,10 @@ func (u unconfiguredAPI) AddParticipant(context.Context, string, AddParticipantI
 	return 0, u.err()
 }
 
+func (u unconfiguredAPI) UpdateParticipant(context.Context, string, int64, string) error {
+	return u.err()
+}
+
 func (u unconfiguredAPI) ListParticipants(context.Context, string) ([]Participant, error) {
 	return nil, u.err()
 }
@@ -157,6 +161,20 @@ func (c *httpAPI) AddParticipant(ctx context.Context, tournamentID string, in Ad
 		return 0, err
 	}
 	return strconv.ParseInt(resp.Data.ID, 10, 64)
+}
+
+// UpdateParticipant renames one participant (PUT /participants/{id}). Only the
+// name changes; the id stays the same, which is what keeps the RP link intact.
+func (c *httpAPI) UpdateParticipant(ctx context.Context, tournamentID string, participantID int64, name string) error {
+	id := strconv.FormatInt(participantID, 10)
+	payload := map[string]any{
+		"data": map[string]any{
+			"type":       "participants",
+			"id":         id,
+			"attributes": map[string]any{"name": name},
+		},
+	}
+	return c.do(ctx, http.MethodPut, c.tournamentPath(tournamentID)+"/participants/"+id, payload, nil)
 }
 
 // ListParticipants pages over GET /participants and returns every participant

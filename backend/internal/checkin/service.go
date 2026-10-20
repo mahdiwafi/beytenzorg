@@ -526,6 +526,13 @@ func (s *Service) AdminDetailByProof(ctx context.Context, code string) (AdminDet
 	return s.adminDetailFor(ctx, reg)
 }
 
+// Registration returns one registration row. The desk uses it to compare the
+// mark before and after a press — the "(OTW)" bracket name has to come off when
+// Arriving Late becomes Verified.
+func (s *Service) Registration(ctx context.Context, regID string) (domain.Registration, error) {
+	return s.st.GetRegistrationByID(ctx, regID)
+}
+
 // AdminDetail returns one registration plus its beys (metadata + part names).
 func (s *Service) AdminDetail(ctx context.Context, regID string) (AdminDetailView, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)

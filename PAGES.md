@@ -270,7 +270,10 @@ it must answer one question — *is this the right player, and are they paid?*
   the buttons.
 - **Two buttons, one action** — **Verified** and **Arriving Late** (D55). Both mark
   the player paid + verified **and add them to the bracket**. The difference is only
-  the mark.
+  the mark: a player marked **Arriving Late** is added under the name
+  `<username> (OTW)`, and pressing **Verified** later renames that same bracket
+  participant back to `<username>` (D88). The app username never changes, so the
+  account, RP link and board are untouched.
 - Deck absent → the page says so plainly and the buttons stay exactly as prominent
   (an empty deck must not look like an error, D58).
 - Already **Arriving Late** → re-scanning shows the buttons again so the mark can be

@@ -31,6 +31,11 @@ type fakeR6API struct {
 	addErr error
 	addIn  []bracket.AddParticipantInput
 
+	updateID   int64
+	updateName string
+	updateErr  error
+	updateN    int
+
 	participants []bracket.Participant
 	matches      []bracket.Match
 }
@@ -51,6 +56,13 @@ func (f *fakeR6API) ResolveTournament(_ context.Context, slug string) (bracket.T
 func (f *fakeR6API) AddParticipant(_ context.Context, _ string, in bracket.AddParticipantInput) (int64, error) {
 	f.addIn = append(f.addIn, in)
 	return f.addID, f.addErr
+}
+
+func (f *fakeR6API) UpdateParticipant(_ context.Context, _ string, participantID int64, name string) error {
+	f.updateN++
+	f.updateID = participantID
+	f.updateName = name
+	return f.updateErr
 }
 
 // newR6App builds a test server whose bracket service uses the given fake.
@@ -409,3 +421,56 @@ func TestEventMatches_ListAllHTTP(t *testing.T) {
 
 // i64p returns a pointer to n (test helper for match player/winner ids).
 func i64p(n int64) *int64 { return &n }
+
+// D55 + OTW (HTTP): pressing Arriving Late adds "(OTW)" to the bracket name, and
+// the later Verified press renames the same participant back — one participant,
+// so the RP link is never broken.
+func TestOTWMarkerHTTP(t *testing.T) {
+	fake := &fakeR6API{
+		resolveTour: bracket.Tournament{ID: "77", URL: "https://challonge.com/blaze"},
+		addID:       900,
+	}
+	h, st, fake := newR6App(t, fake)
+	seedAPICatalog(t, st)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	player := registerToken(t, h, "player@example.com", "blader_one")
+	seasonID := createSeason(t, h, admin)
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events",
+		eventBody(seasonID, "open", "https://challonge.com/blaze"), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	evID, _ := body["id"].(string)
+	rec, regBody := doJSON(t, h, http.MethodPost, "/api/events/"+evID+"/register", "", player)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register: got %d; body=%v", rec.Code, regBody)
+	}
+	regID := regBody["registration"].(map[string]any)["id"].(string)
+
+	// The deck is optional (D58), so the late press works with nothing declared.
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm",
+		`{"mark":"arriving_late"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("late confirm: got %d; body=%v", rec.Code, body)
+	}
+	if len(fake.addIn) != 1 || fake.addIn[0].Name != "blader_one (OTW)" {
+		t.Fatalf("bracket names = %+v, want \"blader_one (OTW)\"", fake.addIn)
+	}
+	if msg, _ := body["message"].(string); !strings.Contains(msg, "(OTW)") || !strings.Contains(msg, "Challonge bracket") {
+		t.Fatalf("late message = %q, want the bracket + OTW outcome", msg)
+	}
+
+	// They turn up: the same participant is renamed, not added again.
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm",
+		`{"mark":"verified"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("verified confirm: got %d; body=%v", rec.Code, body)
+	}
+	if fake.updateN != 1 || fake.updateID != 900 || fake.updateName != "blader_one" {
+		t.Fatalf("rename = (%d, %d, %q), want 900 -> blader_one",
+			fake.updateN, fake.updateID, fake.updateName)
+	}
+	if len(fake.addIn) != 1 {
+		t.Fatalf("verified press added another participant: %+v", fake.addIn)
+	}
+}

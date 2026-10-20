@@ -1155,6 +1155,9 @@ export function AdminReview({
                     🕒 {t("Arriving late")}
                   </button>
                 </div>
+                <p className="muted">
+                  {t("Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off.")}
+                </p>
               </>
             )}
             {/* R5.3 — the late list empties one player at a time: a player

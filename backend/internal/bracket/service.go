@@ -83,6 +83,10 @@ type API interface {
 	ResolveTournament(ctx context.Context, idOrSlug string) (Tournament, error)
 	// AddParticipant adds a player and returns the Challonge participant id.
 	AddParticipant(ctx context.Context, tournamentID string, in AddParticipantInput) (int64, error)
+	// UpdateParticipant renames an existing participant. The app uses it to
+	// take the "(OTW)" marker off a player who was marked Arriving Late and has
+	// now been verified at the desk.
+	UpdateParticipant(ctx context.Context, tournamentID string, participantID int64, name string) error
 	// ListParticipants lists every participant (name + RR group) on the bracket.
 	ListParticipants(ctx context.Context, tournamentID string) ([]Participant, error)
 	// ListMatches lists every match on the bracket — both stages. Implementations
@@ -155,10 +159,11 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 		return domain.Registration{}, err
 	}
 
+	name := bracketName(user.Username, reg.CheckinMark)
 	pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
-		AddParticipantInput{Name: user.Username})
+		AddParticipantInput{Name: name})
 	if err != nil {
-		return domain.Registration{}, wrapChallonge(fmt.Sprintf("adding %s to bracket", user.Username), err)
+		return domain.Registration{}, wrapChallonge(fmt.Sprintf("adding %s to bracket", name), err)
 	}
 	reg.ChallongeParticipantID = fmt.Sprintf("%d", pid)
 	reg.Status = domain.RegStatusAddedToBracket
@@ -193,6 +198,61 @@ func (s *Service) resolveBracket(ctx context.Context, ev domain.Event) (domain.E
 	}
 	s.logf("challonge: bracket %s linked to %q (%s)", url, ev.Name, ev.ID)
 	return ev, nil
+}
+
+// otwSuffix marks a player the desk verified as Arriving Late. It is a bracket
+// display name only — the account's username, the participant id and the RP
+// link are untouched — and it comes off when the desk marks them Verified.
+const otwSuffix = " (OTW)"
+
+// bracketName is the name a registration enters the bracket with: the app
+// username, plus the OTW marker while the player is still on the way.
+func bracketName(username string, mark domain.CheckinMark) string {
+	if mark.ArrivingLate() {
+		return username + otwSuffix
+	}
+	return username
+}
+
+// RenameInBracket rewrites a participant's bracket name to the account's
+// username. It is the second half of the Arriving Late marker: the name was
+// added with "(OTW)" and the suffix comes off once the desk marks the player
+// Verified (R5.3). The Challonge participant id is unchanged, so the RP link
+// survives the rename.
+//
+// A registration that never reached a bracket is a no-op: there is nothing to
+// rename, and the event sync will add it under the current mark. A Challonge
+// failure is returned wrapped as domain.ErrChallonge so the desk can report it
+// without undoing the verification that already happened.
+func (s *Service) RenameInBracket(ctx context.Context, regID string) error {
+	reg, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return err
+	}
+	if reg.ChallongeParticipantID == "" {
+		return nil
+	}
+	pid, err := strconv.ParseInt(reg.ChallongeParticipantID, 10, 64)
+	if err != nil {
+		return fmt.Errorf("registration %s has an invalid Challonge participant id %q", reg.ID, reg.ChallongeParticipantID)
+	}
+	ev, err := s.st.GetEvent(ctx, reg.EventID)
+	if err != nil {
+		return err
+	}
+	ev, err = s.resolveBracket(ctx, ev)
+	if err != nil {
+		return err
+	}
+	user, err := s.st.GetUserByID(ctx, reg.UserID)
+	if err != nil {
+		return err
+	}
+	if err := s.api.UpdateParticipant(ctx, ev.ChallongeTournamentID, pid, user.Username); err != nil {
+		return wrapChallonge(fmt.Sprintf("renaming %s in bracket", user.Username), err)
+	}
+	s.logf("challonge: renamed participant %d to %s", pid, user.Username)
+	return nil
 }
 
 // SyncFailure records one registration that could not be added to Challonge
@@ -252,10 +312,11 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 		if err != nil {
 			return stats, err // store inconsistency — abort rather than guess
 		}
+		name := bracketName(user.Username, reg.CheckinMark)
 		pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
-			AddParticipantInput{Name: user.Username})
+			AddParticipantInput{Name: name})
 		if err != nil {
-			wrapped := wrapChallonge(fmt.Sprintf("adding %s to bracket", user.Username), err)
+			wrapped := wrapChallonge(fmt.Sprintf("adding %s to bracket", name), err)
 			if firstErr == nil {
 				firstErr = wrapped
 			}

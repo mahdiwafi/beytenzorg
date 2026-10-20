@@ -302,3 +302,39 @@ func TestHTTPAPI_ListMatches_PagesUntilShort(t *testing.T) {
 		t.Fatalf("last (points-derived) match = %+v", last)
 	}
 }
+
+// UpdateParticipant: PUT /participants/{id} with the JSON:API id + new name.
+// It must target the existing participant — a rename is what keeps the RP link
+// (the participant id) intact when the "(OTW)" marker comes off.
+func TestHTTPAPI_UpdateParticipant(t *testing.T) {
+	var gotMethod, gotPath string
+	var gotBody map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"id":"303765640","type":"participant","attributes":{"name":"blader_one"}}}`))
+	}))
+	defer ts.Close()
+
+	c := newTestAPI(ts)
+	if err := c.UpdateParticipant(context.Background(), "18457341", 303765640, "blader_one"); err != nil {
+		t.Fatalf("update participant: %v", err)
+	}
+	if gotMethod != http.MethodPut {
+		t.Fatalf("method = %s, want PUT", gotMethod)
+	}
+	if want := "/communities/Beytenzorg/tournaments/18457341/participants/303765640"; gotPath != want {
+		t.Fatalf("path = %q, want %q", gotPath, want)
+	}
+	data, _ := gotBody["data"].(map[string]any)
+	if data["type"] != "participants" || data["id"] != "303765640" {
+		t.Fatalf("data = %v", data)
+	}
+	attrs, _ := data["attributes"].(map[string]any)
+	if attrs["name"] != "blader_one" {
+		t.Fatalf("attributes = %v, want the plain username", attrs)
+	}
+}
