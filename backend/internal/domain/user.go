@@ -45,12 +45,17 @@ type UserActivity struct {
 
 // Domain-level sentinel errors. The API layer maps these to HTTP status codes.
 var (
-	ErrEmailTaken     = errors.New("email already registered")
-	ErrUsernameTaken  = errors.New("username already taken")
-	ErrNotFound       = errors.New("not found")
-	ErrInvalidInput   = errors.New("invalid input")
-	ErrWrongPassword  = errors.New("email or password is wrong")
-	ErrGoogleMismatch = errors.New("google account could not be verified")
+	ErrEmailTaken    = errors.New("email already registered")
+	ErrUsernameTaken = errors.New("username already taken")
+	ErrNotFound      = errors.New("not found")
+	ErrInvalidInput  = errors.New("invalid input")
+	// Registration rules are named separately so the player is told what to
+	// fix instead of a bare "invalid input".
+	ErrInvalidEmail    = errors.New("enter a valid email address")
+	ErrInvalidUsername = errors.New("username must be 3–20 characters: letters, numbers or underscore only")
+	ErrWeakPassword    = errors.New("password must be at least 8 characters")
+	ErrWrongPassword   = errors.New("email or password is wrong")
+	ErrGoogleMismatch  = errors.New("google account could not be verified")
 
 	// R1.6 — user administration.
 	ErrLastAdmin = errors.New("cannot remove the last admin")

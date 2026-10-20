@@ -61,13 +61,13 @@ func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain
 	in.Username = strings.TrimSpace(in.Username)
 
 	if !strings.Contains(in.Email, "@") {
-		return domain.User{}, "", errors.New("invalid email")
+		return domain.User{}, "", domain.ErrInvalidEmail
 	}
 	if len(in.Password) < s.cfg.MinPasswordLen {
-		return domain.User{}, "", domain.ErrInvalidInput
+		return domain.User{}, "", domain.ErrWeakPassword
 	}
 	if !usernameRe.MatchString(in.Username) {
-		return domain.User{}, "", domain.ErrInvalidInput
+		return domain.User{}, "", domain.ErrInvalidUsername
 	}
 	if _, err := s.st.GetUserByEmail(ctx, in.Email); err == nil {
 		return domain.User{}, "", domain.ErrEmailTaken

@@ -2,10 +2,12 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 )
 
@@ -127,3 +129,25 @@ func TestAC_R1_2_GoogleLoginCreatesAndLinksAccount(t *testing.T) {
 
 // AC-R1.3 is HTTP-level (401 on missing/invalid token) and covered in the API layer tests.
 var _ = context.Background
+
+// D84 — a rejected registration names the field that broke the rule, rather
+// than folding every check into the same "invalid input".
+func TestRegisterNamesTheInvalidField(t *testing.T) {
+	svc := testService(t, store.NewMemoryStore(), fakeGoogle{})
+	cases := []struct {
+		name string
+		in   RegisterInput
+		want error
+	}{
+		{"email", RegisterInput{Email: "not-an-email", Password: "password123", Username: "player_one"}, domain.ErrInvalidEmail},
+		{"password", RegisterInput{Email: "a@example.com", Password: "short", Username: "player_one"}, domain.ErrWeakPassword},
+		{"username", RegisterInput{Email: "b@example.com", Password: "password123", Username: "player one"}, domain.ErrInvalidUsername},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := svc.Register(context.Background(), tc.in); !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}

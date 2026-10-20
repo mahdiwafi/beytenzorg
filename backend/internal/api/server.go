@@ -549,6 +549,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):
 		writeError(w, http.StatusUnprocessableEntity, "invalid input")
+	// Registration named the field, so the player can fix it (R1.1).
+	case errors.Is(err, domain.ErrInvalidEmail), errors.Is(err, domain.ErrInvalidUsername),
+		errors.Is(err, domain.ErrWeakPassword):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
 		errors.Is(err, domain.ErrInvalidImage),
 		errors.Is(err, domain.ErrBeyNotEditable), errors.Is(err, domain.ErrDeckFull),

@@ -63,8 +63,8 @@ func TestChangePassword(t *testing.T) {
 	if err := svc.ChangePassword(ctx, player.ID, "wrong", "brandnew123"); !errors.Is(err, domain.ErrWrongPassword) {
 		t.Fatalf("wrong current: err = %v, want ErrWrongPassword", err)
 	}
-	if err := svc.ChangePassword(ctx, player.ID, "password123", "short"); !errors.Is(err, domain.ErrInvalidInput) {
-		t.Fatalf("short new password: err = %v, want ErrInvalidInput", err)
+	if err := svc.ChangePassword(ctx, player.ID, "password123", "short"); !errors.Is(err, domain.ErrWeakPassword) {
+		t.Fatalf("short new password: err = %v, want ErrWeakPassword", err)
 	}
 	if err := svc.ChangePassword(ctx, player.ID, "password123", "brandnew123"); err != nil {
 		t.Fatalf("change: %v", err)

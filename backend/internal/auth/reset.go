@@ -80,10 +80,10 @@ func (s *AccountService) ChangePassword(ctx context.Context, userID, current, ne
 		return domain.ErrWrongPassword
 	}
 	if len(next) < s.cfg.MinPasswordLen {
-		return domain.ErrInvalidInput
+		return domain.ErrWeakPassword
 	}
 	if strings.TrimSpace(next) == "" {
-		return domain.ErrInvalidInput
+		return domain.ErrWeakPassword
 	}
 	hash, err := hashPassword(next)
 	if err != nil {
