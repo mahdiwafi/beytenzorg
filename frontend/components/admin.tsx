@@ -25,6 +25,7 @@ import {
   setDefaultSeason,
   setUserDisabled,
   setUserRole,
+  setUsername,
 } from "@/lib/api";
 import { EventMatchesPanel } from "@/components/events";
 import { localeTag, useT } from "@/lib/i18n";
@@ -202,6 +203,9 @@ export function UsersCard(props: { token: string }) {
   const [err, setErr] = useState("");
   // R1.7 — the temporary password, shown once for the admin to hand over.
   const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
+  // D86 — inline rename: one row at a time, so no second dialog or page.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -250,6 +254,25 @@ export function UsersCard(props: { token: string }) {
     }
   }
 
+  // D86 — rename an account. The server normalizes the name and answers with
+  // the stored spelling; the renamed player keeps the old name in their current
+  // session until they sign in again.
+  async function rename(u: AdminUser) {
+    setBusy(u.id);
+    setErr("");
+    setMsg("");
+    try {
+      const res = await setUsername(props.token, u.id, renameValue);
+      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      setMsg(res.message);
+      setRenaming(null);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : t("Could not change the username"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function reset(u: AdminUser) {
     setBusy(u.id);
     setErr("");
@@ -290,12 +313,33 @@ export function UsersCard(props: { token: string }) {
           {(users ?? []).map((u) => (
             <div key={u.id} className="user-row">
               <span className="user-who">
-                <span className="board-name">
-                  {u.username}
-                  <em className="chip chip--lime">{t(u.role === "admin" ? "admin" : "participant")}</em>
-                  {u.disabled && <em className="chip chip--err">{t("disabled")}</em>}
-                  {u.password_reset_requested && <em className="chip chip--warn">{t("wants reset")}</em>}
-                </span>
+                {renaming === u.id ? (
+                  <span className="row" style={{ gap: 8, alignItems: "center" }}>
+                    <input
+                      className="input"
+                      style={{ maxWidth: 220 }}
+                      value={renameValue}
+                      minLength={3}
+                      maxLength={20}
+                      autoFocus
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") rename(u);
+                        if (e.key === "Escape") setRenaming(null);
+                      }}
+                    />
+                    <span className="faint" style={{ fontSize: 11.5 }}>
+                      {t("3–20 · letters, numbers, spaces, . _ ' -")}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="board-name">
+                    {u.username}
+                    <em className="chip chip--lime">{t(u.role === "admin" ? "admin" : "participant")}</em>
+                    {u.disabled && <em className="chip chip--err">{t("disabled")}</em>}
+                    {u.password_reset_requested && <em className="chip chip--warn">{t("wants reset")}</em>}
+                  </span>
+                )}
                 <span className="board-record">{u.email}</span>
                 <span className="board-record">
                   {t(u.games === 1 ? "{n} game" : "{n} games", { n: u.games })} ·{" "}
@@ -303,15 +347,32 @@ export function UsersCard(props: { token: string }) {
                 </span>
               </span>
               <span className="user-actions">
-                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
-                  {busy === u.id ? t("Working…") : t("Reset password")}
-                </button>
-                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
-                  {busy === u.id ? t("Working…") : t(u.role === "admin" ? "Make participant" : "Make admin")}
-                </button>
-                <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggleDisabled(u)}>
-                  {busy === u.id ? t("Working…") : t(u.disabled ? "Enable" : "Disable")}
-                </button>
+                {renaming === u.id ? (
+                  <>
+                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => rename(u)}>
+                      {busy === u.id ? t("Working…") : t("Save name")}
+                    </button>
+                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => setRenaming(null)}>
+                      {t("Cancel")}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id}
+                      onClick={() => { setRenaming(u.id); setRenameValue(u.username); setErr(""); setMsg(""); }}>
+                      {t("Rename")}
+                    </button>
+                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
+                      {busy === u.id ? t("Working…") : t("Reset password")}
+                    </button>
+                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
+                      {busy === u.id ? t("Working…") : t(u.role === "admin" ? "Make participant" : "Make admin")}
+                    </button>
+                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggleDisabled(u)}>
+                      {busy === u.id ? t("Working…") : t(u.disabled ? "Enable" : "Disable")}
+                    </button>
+                  </>
+                )}
               </span>
             </div>
           ))}

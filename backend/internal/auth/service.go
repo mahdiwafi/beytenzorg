@@ -71,8 +71,8 @@ func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain
 	if len(in.Password) < s.cfg.MinPasswordLen {
 		return domain.User{}, "", domain.ErrWeakPassword
 	}
-	if n := utf8.RuneCountInString(in.Username); n < 3 || n > 20 || !usernameRe.MatchString(in.Username) {
-		return domain.User{}, "", domain.ErrInvalidUsername
+	if _, err := validUsername(in.Username); err != nil {
+		return domain.User{}, "", err
 	}
 	if _, err := s.st.GetUserByEmail(ctx, in.Email); err == nil {
 		return domain.User{}, "", domain.ErrEmailTaken
@@ -212,6 +212,16 @@ func normalizeEmail(email string) string {
 // store.
 func normalizeUsername(username string) string {
 	return strings.Join(strings.Fields(username), " ")
+}
+
+// validUsername normalizes a username and enforces the D85 shape. It returns
+// the normalized name, which is what callers must store.
+func validUsername(username string) (string, error) {
+	username = normalizeUsername(username)
+	if n := utf8.RuneCountInString(username); n < 3 || n > 20 || !usernameRe.MatchString(username) {
+		return "", domain.ErrInvalidUsername
+	}
+	return username, nil
 }
 
 func usernameFromEmail(email string) string {

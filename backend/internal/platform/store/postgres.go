@@ -344,8 +344,13 @@ func (p *PostgresStore) CountAdmins(ctx context.Context) (int, error) {
 
 func (p *PostgresStore) UpdateUser(ctx context.Context, u domain.User) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE users SET google_sub = $2, role = $3, password_hash = $4, password_reset_requested_at = $5, disabled_at = $6 WHERE id = $1`,
-		u.ID, u.GoogleSub, string(u.Role), u.PasswordHash, u.PasswordResetRequestedAt, u.DisabledAt)
+UPDATE users SET username = $2, google_sub = $3, role = $4, password_hash = $5, password_reset_requested_at = $6, disabled_at = $7 WHERE id = $1`,
+		u.ID, u.Username, u.GoogleSub, string(u.Role), u.PasswordHash, u.PasswordResetRequestedAt, u.DisabledAt)
+	if isUniqueViolation(err) {
+		// Email is immutable here; the only unique value this statement writes
+		// is the username (D86), including the LOWER(username) index.
+		return domain.ErrUsernameTaken
+	}
 	if err != nil {
 		return err
 	}

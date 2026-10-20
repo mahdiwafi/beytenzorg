@@ -43,26 +43,27 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})
 }
 
-// handlePatchUser applies an admin action to one account. Today that is a role
-// change (R1.6) or the disable switch (R1.8). The disable is applied last, so
-// locking an admin out and taking their role away in one request works in the
-// only order that can succeed.
+// handlePatchUser applies an admin action to one account: a role change
+// (R1.6), a username change (D86) or the disable switch (R1.8). The disable is
+// applied last, so locking an admin out and taking their role away in one
+// request works in the only order that can succeed.
 //
-// The role lives in the token, so a demoted user keeps their current session
-// until they sign in again — the response says so rather than leaving it as a
-// surprise. A disabled user keeps an already-issued token until it expires too
-// (the honest limit D60 states); what the switch stops at once is signing in
-// and registering.
+// The role and username live in the token, so a changed user keeps their
+// current session's copy until they sign in again — the response says so
+// rather than leaving it as a surprise. A disabled user keeps an already-issued
+// token until it expires too (the honest limit D60 states); what the switch
+// stops at once is signing in and registering.
 func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Role     *string `json:"role"`
+		Username *string `json:"username"`
 		Disabled *bool   `json:"disabled"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if in.Role == nil && in.Disabled == nil {
+	if in.Role == nil && in.Username == nil && in.Disabled == nil {
 		writeError(w, http.StatusBadRequest, "nothing to change")
 		return
 	}
@@ -81,6 +82,14 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		} else {
 			msg = u.Username + " is a participant now."
 		}
+	}
+	if in.Username != nil {
+		u, err = s.authSvc.SetUsername(r.Context(), id, *in.Username)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		msg = u.Username + " is the new username — they may need to sign in again."
 	}
 	if in.Disabled != nil {
 		u, err = s.authSvc.SetDisabled(r.Context(), id, *in.Disabled)

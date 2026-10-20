@@ -98,4 +98,20 @@ func TestAdminUsers_HTTP(t *testing.T) {
 	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/nope", `{"role":"admin"}`, admin); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown user: got %d, want 404", rec.Code)
 	}
+
+	// D86 — an admin can rename an account from the same endpoint.
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"username":"Wafi Bey"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename: got %d; body=%v", rec.Code, body)
+	}
+	renamed, _ := body["user"].(map[string]any)
+	if renamed["username"] != "Wafi Bey" {
+		t.Fatalf("renamed = %v, want Wafi Bey", renamed["username"])
+	}
+	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"username":"THEADMIN"}`, admin); rec.Code != http.StatusConflict {
+		t.Fatalf("rename onto a taken name: got %d, want 409", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"username":"-wafi"}`, admin); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("rename to an invalid name: got %d, want 422", rec.Code)
+	}
 }

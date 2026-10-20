@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -52,6 +53,37 @@ func (s *AccountService) SetRole(ctx context.Context, userID string, role domain
 		}
 	}
 	u.Role = role
+	if err := s.st.UpdateUser(ctx, u); err != nil {
+		return domain.User{}, err
+	}
+	return u, nil
+}
+
+// SetUsername renames an account (D86). The display case is kept, but the
+// normalized name must be free under the same case-insensitive rule as
+// registration (D85); renaming only the case of one's own name is allowed.
+// The username lives in the session token, so the renamed player keeps seeing
+// the old name until they sign in again.
+func (s *AccountService) SetUsername(ctx context.Context, userID, username string) (domain.User, error) {
+	username, err := validUsername(username)
+	if err != nil {
+		return domain.User{}, err
+	}
+	u, err := s.st.GetUserByID(ctx, userID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	other, err := s.st.GetUserByUsername(ctx, username)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return domain.User{}, err
+	}
+	if err == nil && other.ID != userID {
+		return domain.User{}, domain.ErrUsernameTaken
+	}
+	if u.Username == username {
+		return u, nil
+	}
+	u.Username = username
 	if err := s.st.UpdateUser(ctx, u); err != nil {
 		return domain.User{}, err
 	}

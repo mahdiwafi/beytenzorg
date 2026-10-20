@@ -128,3 +128,37 @@ func TestListUsersOldestFirst(t *testing.T) {
 		t.Fatalf("roles = %q,%q", users[0].Role, users[1].Role)
 	}
 }
+
+// D86 — an admin can rename an account; the name is normalized, and the
+// case-insensitive uniqueness rule applies to the new spelling.
+func TestSetUsername(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := testService(t, st, fakeGoogle{})
+	_, player := seedAdminAndPlayer(t, svc, st)
+	ctx := context.Background()
+
+	got, err := svc.SetUsername(ctx, player.ID, "  Wafi   Bey  ")
+	if err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if got.Username != "Wafi Bey" {
+		t.Fatalf("username = %q, want normalized %q", got.Username, "Wafi Bey")
+	}
+	stored, err := st.GetUserByUsername(ctx, "wafi bey")
+	if err != nil || stored.ID != player.ID {
+		t.Fatalf("lookup by folded name: %v (%q)", err, stored.Username)
+	}
+
+	// Renaming onto another account's name is refused, regardless of case.
+	if _, err := svc.SetUsername(ctx, player.ID, "THEADMIN"); !errors.Is(err, domain.ErrUsernameTaken) {
+		t.Fatalf("taken name: err = %v, want ErrUsernameTaken", err)
+	}
+	// The shape rules are the registration rules.
+	if _, err := svc.SetUsername(ctx, player.ID, "-wafi"); !errors.Is(err, domain.ErrInvalidUsername) {
+		t.Fatalf("invalid name: err = %v, want ErrInvalidUsername", err)
+	}
+	// Changing only the case of one's own name is allowed.
+	if _, err := svc.SetUsername(ctx, player.ID, "WAFI BEY"); err != nil {
+		t.Fatalf("case-only rename of own name: %v", err)
+	}
+}

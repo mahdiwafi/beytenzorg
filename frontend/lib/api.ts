@@ -475,6 +475,16 @@ export function setUserRole(token: string, userId: string, role: AdminUser["role
   });
 }
 
+// D86 — rename an account. The name is normalized and must be free under the
+// same case-insensitive rule as registration; the renamed player keeps the old
+// name in their current session until they sign in again.
+export function setUsername(token: string, userId: string, username: string) {
+  return request<{ user: AdminUser; message: string }>(`/api/admin/users/${userId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ username }),
+  });
+}
+
 // R1.8 — switch an account off (or back on). A disabled account cannot sign in
 // or register for an event; its registrations and matches are left alone, so
 // the switch is reversible. The last enabled admin cannot be disabled (409).

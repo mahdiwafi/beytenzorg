@@ -130,8 +130,17 @@ func (m *MemoryStore) GetUserByUsername(_ context.Context, username string) (dom
 func (m *MemoryStore) UpdateUser(_ context.Context, u domain.User) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.byID[u.ID]; !ok {
+	old, ok := m.byID[u.ID]
+	if !ok {
 		return domain.ErrNotFound
+	}
+	newKey := strings.ToLower(u.Username)
+	if owner, taken := m.byUn[newKey]; taken && owner != u.ID {
+		return domain.ErrUsernameTaken
+	}
+	if oldKey := strings.ToLower(old.Username); oldKey != newKey {
+		delete(m.byUn, oldKey)
+		m.byUn[newKey] = u.ID
 	}
 	m.byID[u.ID] = u
 	return nil
