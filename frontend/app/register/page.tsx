@@ -8,7 +8,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthLayout, Field } from "@/components/auth";
-import { register } from "@/lib/api";
+import { ApiError, register } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
 import { normalizeUsername, usernameProblem } from "@/lib/username";
@@ -34,6 +34,9 @@ export default function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [usernameTouched, setUsernameTouched] = useState(false);
+  // A taken name can only be known by asking the server, so it arrives on
+  // submit (409) and is shown under the username field, not the generic alert.
+  const [usernameServerError, setUsernameServerError] = useState("");
 
   // D85 — say what is wrong under the field, and only when there is something
   // to say. A 1–2 character name is a state you pass through while typing, so
@@ -68,7 +71,13 @@ export default function RegisterPage() {
       setSession(res.token, res.user);
       router.replace(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not create the account."));
+      if (err instanceof ApiError && err.status === 409 && /username/i.test(err.message)) {
+        setUsernameServerError(t("That username is already taken. Try another."));
+        setUsernameTouched(true);
+        setError("");
+      } else {
+        setError(err instanceof Error ? err.message : t("Could not create the account."));
+      }
       setBusy(false);
     }
   }
@@ -98,9 +107,9 @@ export default function RegisterPage() {
         <Field
           label={t("Username")}
           hint={
-            showUsernameIssue ? (
+            usernameServerError || showUsernameIssue ? (
               <span id="username-hint" role="alert" style={{ color: "var(--danger)", fontSize: 11.5, fontWeight: 600 }}>
-                {usernameMessage}
+                {usernameServerError || usernameMessage}
               </span>
             ) : (
               <span id="username-hint" className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>
@@ -119,11 +128,14 @@ export default function RegisterPage() {
             maxLength={20}
             pattern="[A-Za-z0-9_](?:[A-Za-z0-9 ._'-]{1,18}[A-Za-z0-9_])?"
             title={t("Start and end with a letter, number or underscore")}
-            aria-invalid={showUsernameIssue}
+            aria-invalid={showUsernameIssue || usernameServerError !== ""}
             aria-describedby="username-hint"
             required
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              setUsernameServerError("");
+            }}
             onBlur={() => {
               setUsernameTouched(true);
               // Match what the API stores: collapse the whitespace so a name

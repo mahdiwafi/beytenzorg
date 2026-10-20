@@ -163,14 +163,26 @@ async function request<T>(path: string, token: string | null, init?: RequestInit
   if (!res.ok) {
     const msg = (body as { error?: string }).error;
     if (res.status === 401 && (msg === "invalid or expired token" || msg === "missing bearer token")) {
-      throw new ApiAuthError(msg);
+      throw new ApiAuthError(res.status, msg);
     }
-    throw new Error(msg || `HTTP ${res.status}`);
+    throw new ApiError(res.status, msg || `HTTP ${res.status}`);
   }
   return body as T;
 }
 
-export class ApiAuthError extends Error {}
+// The status is kept on the error so a form can react to the kind of refusal
+// (422 field rules, 409 taken name) without parsing prose. The message stays
+// the server's, which is already written for a person.
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export class ApiAuthError extends ApiError {}
 
 // --- auth ---
 export function register(email: string, password: string, username: string) {

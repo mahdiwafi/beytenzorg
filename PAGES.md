@@ -174,9 +174,10 @@ queue.
   login and register.
 - The username field states its rule under the input and checks the **shape** as
   you type (3–20, allowed characters, start/end) — the message appears under the
-  field and disappears when fixed, never as a submit-only rejection. A name that
-  is already taken still comes back from the server as a named `409`, worded as a
-  field error rather than a generic failure.
+  field and disappears when fixed, never as a submit-only rejection. **Taken**
+  can only be answered by the server, so it is checked once on submit and its
+  `409` appears under the same field (clearing when the name changes); there is
+  no live availability endpoint to poll while typing.
 - `/forgot`: request a reset. The copy must be **identical whether or not the email
   exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
   differently.
