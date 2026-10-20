@@ -104,9 +104,15 @@ export function useQueryParam(name: string): string {
 
 // `next` arrives in the URL, so it is attacker-shaped by default: only a path on
 // this site may be a redirect target. `//evil.example` is a valid absolute URL
-// to a browser, which is exactly the trick this blocks.
+// to a browser, which is exactly the trick this blocks — and so is `/\evil.example`,
+// because the URL parser treats a backslash as a slash for http(s), turning that
+// into the same protocol-relative URL. Control characters are refused too, since
+// browsers strip them and can then read a path as an authority.
 export function safeNext(value: string | null | undefined, fallback = "/me"): string {
   if (!value) return fallback;
-  if (!value.startsWith("/") || value.startsWith("//")) return fallback;
+  if (!value.startsWith("/")) return fallback;
+  if (value[1] === "/" || value[1] === "\\") return fallback;
+  if (value.includes("\\")) return fallback;
+  if (/[\u0000-\u001f]/.test(value)) return fallback;
   return value;
 }

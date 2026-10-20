@@ -23,6 +23,11 @@ const MAX_BODY_BYTES = 6 << 20;
 type Ctx = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, path: string[]) {
+  // The catch-all can hand us `..` as a segment, and URL parsing would then
+  // resolve it away — turning /api/../healthz into a call outside the /api tree.
+  if (path.some((p) => p === ".." || p === "." || p.includes("\\"))) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) {
     return NextResponse.json({ error: "request body too large" }, { status: 413 });
