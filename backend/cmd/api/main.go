@@ -3,6 +3,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -23,7 +26,7 @@ import (
 
 func main() {
 	port := envOr("PORT", "8080")
-	secret := envOr("TOKEN_SECRET", "dev-secret-change-me-in-production")
+	secret := tokenSecret()
 
 	ctx := context.Background()
 
@@ -71,10 +74,49 @@ func main() {
 	srv := api.NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingSync, profileSvc)
 
 	addr := ":" + port
+	// Timeouts, because the default server has none: without them a client can
+	// hold a connection open indefinitely (Slowloris) and an exhausted socket
+	// table takes the whole API down. Write is the longest because a sync call
+	// waits on Challonge; the Next proxy gives up at 60s.
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 	log.Printf("beytenzorg api listening on %s", addr)
-	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
+	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// tokenSecret is the HS256 key for session tokens.
+//
+// A missing key must never silently become the old built-in default: anyone who
+// reads the source could then mint an admin token. With a database behind it,
+// the process refuses to start; in-memory dev mode (DATABASE_URL unset) gets a
+// random per-boot key so `go run` still works and a restart just signs everyone
+// out. Keys shorter than 32 bytes are rejected for the same reason.
+func tokenSecret() string {
+	secret := os.Getenv("TOKEN_SECRET")
+	if secret == "" {
+		if os.Getenv("DATABASE_URL") != "" {
+			log.Fatal("TOKEN_SECRET is required when DATABASE_URL is set")
+		}
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			log.Fatalf("generate dev token secret: %v", err)
+		}
+		log.Printf("TOKEN_SECRET not set — using a random per-boot key (in-memory dev mode)")
+		return hex.EncodeToString(b)
+	}
+	if len(secret) < 32 {
+		log.Fatal("TOKEN_SECRET must be at least 32 characters")
+	}
+	return secret
 }
 
 func envOr(key, fallback string) string {

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -71,5 +72,21 @@ func TestChangePassword(t *testing.T) {
 	}
 	if _, _, err := svc.LoginWithPassword(ctx, "player@example.com", "brandnew123"); err != nil {
 		t.Fatalf("login with new password: %v", err)
+	}
+}
+
+// Security — bcrypt only reads the first 72 bytes of a password and errors past
+// that. A too-long password is the caller's bad input (422), never a 500.
+func TestPasswordLengthLimit(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := testService(t, st, fakeGoogle{})
+	ctx := context.Background()
+	long := strings.Repeat("a", maxPasswordBytes+1)
+
+	_, _, err := svc.Register(ctx, RegisterInput{
+		Email: "long@example.com", Password: long, Username: "longpass",
+	})
+	if !errors.Is(err, domain.ErrWeakPassword) {
+		t.Fatalf("long password at registration: err = %v, want ErrWeakPassword", err)
 	}
 }

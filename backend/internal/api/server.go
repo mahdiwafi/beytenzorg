@@ -63,7 +63,7 @@ func (s *Server) Handler() http.Handler {
 	// is not something a bot can hammer the same way.
 	mux.HandleFunc("POST /api/auth/register", s.limited("register", s.handleRegister))
 	mux.HandleFunc("POST /api/auth/login", s.limited("login", s.handleLogin))
-	mux.HandleFunc("POST /api/auth/google", s.handleGoogleLogin)
+	mux.HandleFunc("POST /api/auth/google", s.limited("google", s.handleGoogleLogin))
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
 	// R1.7 password recovery (no email service: ask → admin issues → change).
 	mux.HandleFunc("POST /api/auth/password-reset/request", s.limited("reset", s.handlePasswordResetRequest))
@@ -144,7 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/me/avatar", s.requireAuth(s.handleUploadAvatar))
 	mux.HandleFunc("GET /api/users/{id}/avatar", s.requireAuth(s.handleAvatar))
 
-	return withCORS(logRequests(mux))
+	return withSecurityHeaders(logRequests(mux))
 }
 
 // --- R1 handlers ---
@@ -602,11 +602,19 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	}
 }
 
-func withCORS(next http.Handler) http.Handler {
+// withSecurityHeaders adds the response headers the browser needs to treat the
+// API's answers as data, never as a document. There is deliberately no CORS
+// allow-list: the browser reaches this API same-origin through the Next proxy,
+// so a cross-origin caller has no legitimate reason to read it — and a wildcard
+// ACAO would let any website read authenticated responses it could trick a
+// visitor into requesting. Server-to-server calls are unaffected by CORS.
+func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		// Uploaded deck photos and avatars are served from this API; nosniff
+		// stops a browser from reinterpreting their bytes as HTML or script.
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

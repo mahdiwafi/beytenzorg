@@ -79,7 +79,7 @@ func (s *AccountService) ChangePassword(ctx context.Context, userID, current, ne
 	if u.PasswordHash == "" || !verifyPassword(u.PasswordHash, current) {
 		return domain.ErrWrongPassword
 	}
-	if len(next) < s.cfg.MinPasswordLen {
+	if len(next) < s.cfg.MinPasswordLen || len(next) > maxPasswordBytes {
 		return domain.ErrWeakPassword
 	}
 	if strings.TrimSpace(next) == "" {

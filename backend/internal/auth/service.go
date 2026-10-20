@@ -28,6 +28,11 @@ type Config struct {
 	MinPasswordLen int
 }
 
+// maxPasswordBytes is bcrypt's input limit. Anything longer is rejected as a
+// weak password instead of surfacing bcrypt's "password too long" error as a
+// 500 — the request is bad, not the server.
+const maxPasswordBytes = 72
+
 // RegisterInput is what a participant provides to create an email/password account.
 type RegisterInput struct {
 	Email    string
@@ -69,7 +74,7 @@ func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain
 	if !strings.Contains(in.Email, "@") {
 		return domain.User{}, "", domain.ErrInvalidEmail
 	}
-	if len(in.Password) < s.cfg.MinPasswordLen {
+	if len(in.Password) < s.cfg.MinPasswordLen || len(in.Password) > maxPasswordBytes {
 		return domain.User{}, "", domain.ErrWeakPassword
 	}
 	if _, err := validUsername(in.Username); err != nil {

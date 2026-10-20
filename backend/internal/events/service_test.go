@@ -409,3 +409,39 @@ func TestBackfillJoinCodes(t *testing.T) {
 		t.Fatalf("second backfill re-rolled the code: %q -> %q", fixed.JoinCode, again.JoinCode)
 	}
 }
+
+// Security — a Challonge link is rendered as an anchor on public event cards,
+// so only an absolute http(s) URL may be stored. A javascript: value would be
+// stored XSS on every browser that clicks it.
+func TestChallongeURLMustBeHTTP(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newTestSvc(t)
+	now := time.Now().UTC()
+	sn, err := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create season: %v", err)
+	}
+
+	for _, bad := range []string{"javascript:alert(1)", "data:text/html,<script>", "not a url", "//evil.example/bracket"} {
+		url := bad
+		_, err := svc.CreateEvent(ctx, EventInput{
+			SeasonID: sn.ID, Name: "Cup", Date: now.Add(24 * time.Hour), ChallongeURL: &url,
+		})
+		if !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatalf("%q accepted: err = %v", bad, err)
+		}
+	}
+
+	good := "https://challonge.com/beytenzorg"
+	ev, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: sn.ID, Name: "Cup", Date: now.Add(24 * time.Hour), ChallongeURL: &good,
+	})
+	if err != nil {
+		t.Fatalf("valid URL rejected: %v", err)
+	}
+	if ev.ChallongeURL == nil || *ev.ChallongeURL != good {
+		t.Fatalf("stored URL = %v, want %q", ev.ChallongeURL, good)
+	}
+}

@@ -14,9 +14,19 @@ export const maxDuration = 60;
 
 const backend = process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
 
+// The backend caps images at 5 MB and JSON at 1 MB. This proxy reads the whole
+// body into memory before forwarding, so it must refuse an oversized upload
+// itself — otherwise one client could exhaust the Next process's heap before
+// the backend ever sees the request.
+const MAX_BODY_BYTES = 6 << 20;
+
 type Ctx = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, path: string[]) {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "request body too large" }, { status: 413 });
+  }
   const { search } = new URL(request.url);
   const dest = `${backend}/api/${path.join("/")}${search}`;
 

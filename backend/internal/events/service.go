@@ -4,6 +4,7 @@ package events
 import (
 	"context"
 	"errors"
+	neturl "net/url"
 	"sort"
 	"strings"
 	"time"
@@ -168,6 +169,10 @@ func buildEvent(seasonID, name string, date time.Time, location, notes string,
 	if strings.TrimSpace(seasonID) == "" || strings.TrimSpace(name) == "" || date.IsZero() {
 		return domain.Event{}, domain.ErrInvalidInput
 	}
+	bracketURL, ok := safeBracketURL(url)
+	if !ok {
+		return domain.Event{}, domain.ErrInvalidInput
+	}
 	if price < 0 || deckSize < 1 {
 		return domain.Event{}, domain.ErrInvalidInput
 	}
@@ -179,8 +184,28 @@ func buildEvent(seasonID, name string, date time.Time, location, notes string,
 	return domain.Event{
 		SeasonID: seasonID, Name: name, Date: date, Location: location,
 		Notes: notes, PriceIDR: price, DeckSize: deckSize, Status: status,
-		IsRated: isRated, ChallongeURL: url,
+		IsRated: isRated, ChallongeURL: bracketURL,
 	}, nil
+}
+
+// safeBracketURL accepts only an absolute http(s) link, or none at all. The URL
+// is rendered as an anchor on public event cards, so a stored javascript: or
+// data: value would be script execution for every visitor who clicks "Bracket"
+// — a stored XSS even though only an admin can type it. An empty value clears
+// the link.
+func safeBracketURL(url *string) (*string, bool) {
+	if url == nil {
+		return nil, true
+	}
+	trimmed := strings.TrimSpace(*url)
+	if trimmed == "" {
+		return nil, true
+	}
+	u, err := neturl.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, false
+	}
+	return &trimmed, true
 }
 
 func firstNonEmpty[T comparable](a, b T) T {
