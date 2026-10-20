@@ -25,15 +25,18 @@ export default function AdminPage() {
   const [notice, setNotice] = useState("");
 
   const isAdmin = account?.role === "admin";
+  // D87 — desk staff get the event list and the registration tools, not the
+  // season/event/account administration.
+  const canDesk = account?.role === "admin" || account?.role === "staff";
 
   // A participant who opens this URL is sent to their own profile once the
   // session is known — including the moment before the role arrives.
   useEffect(() => {
-    if (ready && token && account && !isAdmin) router.replace("/me");
-  }, [ready, token, account, isAdmin, router]);
+    if (ready && token && account && !canDesk) router.replace("/me");
+  }, [ready, token, account, canDesk, router]);
 
   useEffect(() => {
-    if (!token || !isAdmin) return;
+    if (!token || !canDesk) return;
     let alive = true;
     async function load() {
       try {
@@ -51,7 +54,7 @@ export default function AdminPage() {
     return () => {
       alive = false;
     };
-  }, [token, isAdmin, t]);
+  }, [token, canDesk, t]);
 
   async function loadSeasons() {
     if (!token) return;
@@ -92,13 +95,14 @@ export default function AdminPage() {
       <main className="app">
         <div className="stack">
           {notice && <p className="alert alert--err">{notice}</p>}
-          {token && account && isAdmin ? (
+          {token && account && canDesk ? (
             <>
               <AdminPanel
                 token={token}
                 seasons={seasons}
                 events={events}
                 username={account.username}
+                isAdmin={isAdmin}
                 onSeasonsChanged={() => {
                   loadSeasons();
                   loadAdminEvents();

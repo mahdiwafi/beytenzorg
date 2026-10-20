@@ -18,6 +18,7 @@ import (
 // Role constants are re-exported for callers.
 const (
 	RoleParticipant domain.Role = domain.RoleParticipant
+	RoleStaff       domain.Role = domain.RoleStaff
 	RoleAdmin       domain.Role = domain.RoleAdmin
 )
 

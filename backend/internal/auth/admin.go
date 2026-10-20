@@ -24,16 +24,19 @@ func (s *AccountService) UserActivity(ctx context.Context) (map[string]domain.Us
 	return s.st.CountUserActivity(ctx)
 }
 
-// SetRole grants or revokes the admin role (R1.6). It is idempotent, and it
-// refuses to remove the last admin: that would lock everyone out of
-// administration, and the only way back would be direct database access.
+// SetRole grants or revokes the admin role and can make an account desk staff
+// (R1.6/D87). It is idempotent, and it refuses to remove the last admin: that
+// would lock everyone out of administration, and the only way back would be
+// direct database access.
 //
 // The last-admin check is read-then-write rather than a locking transaction, so
 // two admins demoting each other in the same instant could both pass it. At one
 // or two admins the race is not worth a serializable transaction; the fix if it
 // ever bites is a single conditional UPDATE.
 func (s *AccountService) SetRole(ctx context.Context, userID string, role domain.Role) (domain.User, error) {
-	if role != domain.RoleAdmin && role != domain.RoleParticipant {
+	switch role {
+	case domain.RoleAdmin, domain.RoleStaff, domain.RoleParticipant:
+	default:
 		return domain.User{}, domain.ErrInvalidInput
 	}
 	u, err := s.st.GetUserByID(ctx, userID)
@@ -43,7 +46,9 @@ func (s *AccountService) SetRole(ctx context.Context, userID string, role domain
 	if u.Role == role {
 		return u, nil
 	}
-	if role == domain.RoleParticipant {
+	// Demoting an admin — to participant or to desk — must leave at least one
+	// admin behind (D87).
+	if u.Role == domain.RoleAdmin && role != domain.RoleAdmin {
 		n, err := s.st.CountAdmins(ctx)
 		if err != nil {
 			return domain.User{}, err

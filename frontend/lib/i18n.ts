@@ -563,11 +563,16 @@ const ID: Record<string, string> = {
   "Accounts": "Akun",
   "Promote a participant here. They sign in again and see the admin tab. Disabling an account keeps its registrations and matches — it only stops the sign-in. If someone is locked out, issue them a temporary password.":
     "Promosikan peserta di sini. Mereka masuk lagi dan melihat tab admin. Menonaktifkan akun tetap menyimpan pendaftaran dan pertandingannya — hanya menghentikan proses masuk. Jika seseorang terkunci, terbitkan kata sandi sementara.",
+  "Admins run the league; desk staff only handle registrations, check-in and bracket entry. A changed role takes effect the next time that person signs in. Disabling an account keeps its registrations and matches — it only stops the sign-in. If someone is locked out, issue them a temporary password.":
+    "Admin menjalankan liga; staf meja hanya menangani pendaftaran, check-in, dan pemasukan ke bracket. Peran yang diubah berlaku saat orang itu masuk lagi. Menonaktifkan akun tetap menyimpan pendaftaran dan pertandingannya — hanya menghentikan proses masuk. Jika seseorang terkunci, terbitkan kata sandi sementara.",
   "Never played — no rated games and no registrations":
     "Belum pernah bermain — tidak ada game berperingkat dan tidak ada pendaftaran",
   "No accounts match this filter.": "Tidak ada akun yang cocok dengan filter ini.",
   "admin": "admin",
   "participant": "peserta",
+  "desk": "meja",
+  "Desk": "Meja",
+  "Role": "Peran",
   "disabled": "nonaktif",
   "wants reset": "minta reset",
   "{n} game": "{n} game",

@@ -11,7 +11,11 @@ type Role string
 
 const (
 	RoleParticipant Role = "participant"
-	RoleAdmin       Role = "admin"
+	// RoleStaff is the desk: registration, check-in and bracket entry only.
+	// It cannot manage seasons, events, accounts, the catalog or ratings.
+	RoleStaff Role = "staff"
+	// RoleAdmin is the superadmin: everything the app can do.
+	RoleAdmin Role = "admin"
 )
 
 // User is an account in the system.

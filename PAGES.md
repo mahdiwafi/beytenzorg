@@ -52,8 +52,8 @@ Two constraints drive almost every layout decision:
 | `/me/registrations` | My events, my deck, my desk QR card | signed-in | **[live]** |
 | `/me/registrations/<id>` | One registration: card, deck, retake note | signed-in | **[split]** |
 | `/account` | Who you are, change password | signed-in | **[live]** |
-| `/scan?code=…` | **The desk page** | admin | **[live]** |
-| `/admin` | Seasons, events, admins, the bracket→RP buttons | admin | **[live]** |
+| `/scan?code=…` | **The desk page** | desk or admin | **[live]** |
+| `/admin` | Desk view for staff; seasons, events, settings for admin | staff/admin | **[live]** |
 | `/admin/events/<id>` | Event workspace: queue, bracket, matches, join QR | admin | **[split]** |
 | `/admin/registrations/<id>` | One registration, from the queue (same screen as `/scan`) | admin | **[split]** |
 | `/admin/users` | Accounts: roles, disable, activity | admin | **[split]** |
@@ -80,7 +80,7 @@ landing page, no login wall (D63). `/leaderboard` redirects here.
     plus **Sign in / Create account**. Nothing else — every other page is behind
     login, so the nav must not advertise doors that are locked.
   - **Signed in (D78):** **Beytenzorg** brand · **Leaderboard** · **Events** ·
-    **My registrations** · **My history** · **Admin** (admins only) ·
+    **My registrations** · **My history** · **Admin** (admins and desk staff) ·
     **How to play** at the far right · then your **avatar/name = Profile** and
     **Log out**.
   - **Both the brand and Leaderboard go to the board (`/`).** **My history**
@@ -89,7 +89,7 @@ landing page, no login wall (D63). `/leaderboard` redirects here.
     name beside Log out opens `/me`.
   - **On a phone (D79):** a burger at the far right opens a card of the
     secondary destinations — profile, My registrations, My history, Account
-    settings, Admin (admins) and Log out — while the strip stays the sections.
+    settings, Admin (admins and desk staff) and Log out — while the strip stays the sections.
     The card closes on Escape, a scrim tap, or following a link.
   - **Language (D80):** an **ID / EN** pill sits at the end of the navbar,
     visible signed out and signed in. English is the default; the choice is
@@ -250,7 +250,7 @@ the admin's eye goes QR → name → buttons.
 
 ---
 
-## 9. `/scan?code=…` — The desk page (admin) **[live, being reshaped]**
+## 9. `/scan?code=…` — The desk page (desk or admin) **[live, being reshaped]**
 
 **What it is for:** the whole of tournament day. The admin's camera opens this URL;
 it must answer one question — *is this the right player, and are they paid?*
@@ -278,12 +278,17 @@ it must answer one question — *is this the right player, and are they paid?*
 
 ---
 
-## 10. `/admin` — Seasons & events
+## 10. `/admin` — Seasons & events (admin), the desk's home (staff)
 
-**What it is for:** setting up a season and a tournament day.
+**What it is for:** setting up a season and a tournament day — and, for the desk,
+the one page they need on the day.
 
+- **Two views on the same route (D87).** A **desk** account (`staff`) gets only the
+  event list, each row linking into the queue/scan tools, plus **Review
+  registrations** and **View matches**. A **superadmin** (`admin`) sees everything
+  below as well.
 - Create season (name, start, end); create event (season, name, date, location,
-  **price**, status, **format**, optional **Challonge link**).
+  **price**, status, **format**, optional **Challonge link**) — admin only.
 - **Public board** card (D77): choose which season the leaderboard shows to
   everyone — **Automatic** (the season whose dates cover today, showing that
   season's name) or a pinned season. This is the only control that changes what
@@ -293,6 +298,7 @@ it must answer one question — *is this the right player, and are they paid?*
   and link (with a copy button — the link goes into a WhatsApp group, so copying is
   the action), the Challonge link, sync status, and a way into `/admin/events/<id>`.
 - The event-create form is long — the design needs a sane phone layout for it.
+- **Manage accounts** is a link to `/admin/accounts`, shown to superadmins only.
 
 ---
 
@@ -316,15 +322,21 @@ it must answer one question — *is this the right player, and are they paid?*
 
 ---
 
-## 12. `/admin/users` — Accounts
+## 12. `/admin/users` — Accounts (superadmin only)
 
-**What it is for:** fixing abuse and handing over the keys.
+**What it is for:** fixing abuse and handing over the keys. The route is
+superadmin-only (D87); a desk account that types it is sent back to `/admin`.
 
 - The account list with **activity** per row: rated games, registrations.
 - A **never-played** filter — the one-click shortlist for a spam account.
-- **Promote / demote admin** (the last admin can never be demoted — the button has
-  to explain why it is off), **disable an account**, **issue a temporary password**
-  (shown once, with the "copy this now" moment designed).
+- **Role** per row as one select: Participant / Desk / Admin. **Desk** gets the
+  registration tools only (D87); the last admin can never be demoted — the control
+  has to explain why it is off.
+- **Rename** any account inline (D86): the same 3–20 character rules as
+  registration, case-insensitive uniqueness, and the member may need to sign in
+  again.
+- **Disable an account**, **issue a temporary password** (shown once, with the
+  "copy this now" moment designed).
 - A reset-requested flag, so the admin can see who is waiting on a password.
 
 ---

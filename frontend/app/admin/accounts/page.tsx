@@ -24,8 +24,12 @@ export default function ManageAccountsPage() {
   const router = useRouter();
   const isAdmin = account?.role === "admin";
 
+  // D87 — the account switchboard is superadmin-only; desk staff belong on
+  // /admin, where their registration tools live.
   useEffect(() => {
-    if (ready && token && account && !isAdmin) router.replace("/me");
+    if (ready && token && account && !isAdmin) {
+      router.replace(account.role === "staff" ? "/admin" : "/me");
+    }
   }, [ready, token, account, isAdmin, router]);
 
   return (

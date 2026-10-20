@@ -29,7 +29,7 @@ const AdminReview = dynamic(
 );
 
 // Turn a failed desk lookup into something the admin can act on. The backend
-// sends a bare message ("not found", "admin role required"); ApiAuthError is an
+// sends a bare message ("not found", "staff role required"); ApiAuthError is an
 // expired session, and "timeout" comes from withScanTimeout.
 // The effect stores the phrase, not the rendered sentence: `t` changes with the
 // locale, and using it inside the loader would make the effect retry itself.
@@ -41,8 +41,8 @@ function describeLookupError(err: unknown, code: string): LookupError {
   }
   const msg = err instanceof Error ? err.message : "";
   if (msg === "not found") return { phrase: "No registration matches code {code}.", vars: { code } };
-  if (msg === "admin role required") {
-    return { phrase: "Code {code} is a desk scan — it needs an admin account to open.", vars: { code } };
+  if (msg === "staff role required" || msg === "admin role required") {
+    return { phrase: "Code {code} is a desk scan — it needs a desk or admin account to open.", vars: { code } };
   }
   if (msg === "timeout") {
     return { phrase: "The desk lookup timed out — check the connection and scan again." };

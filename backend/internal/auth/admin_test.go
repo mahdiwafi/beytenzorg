@@ -162,3 +162,23 @@ func TestSetUsername(t *testing.T) {
 		t.Fatalf("case-only rename of own name: %v", err)
 	}
 }
+
+// D87 — staff is a real role, and demoting the last admin to the desk is
+// refused exactly like demoting them to participant.
+func TestD87_StaffRoleAndLastAdmin(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := testService(t, st, fakeGoogle{})
+	admin, player := seedAdminAndPlayer(t, svc, st)
+	ctx := context.Background()
+
+	got, err := svc.SetRole(ctx, player.ID, RoleStaff)
+	if err != nil {
+		t.Fatalf("make staff: %v", err)
+	}
+	if got.Role != domain.RoleStaff {
+		t.Fatalf("role = %q, want staff", got.Role)
+	}
+	if _, err := svc.SetRole(ctx, admin.ID, RoleStaff); !errors.Is(err, domain.ErrLastAdmin) {
+		t.Fatalf("last admin to staff = %v, want ErrLastAdmin", err)
+	}
+}

@@ -77,9 +77,12 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 			writeDomainError(w, err)
 			return
 		}
-		if u.Role == domain.RoleAdmin {
+		switch u.Role {
+		case domain.RoleAdmin:
 			msg = u.Username + " is an admin now — they may need to sign in again."
-		} else {
+		case domain.RoleStaff:
+			msg = u.Username + " is desk staff now — they may need to sign in again."
+		default:
 			msg = u.Username + " is a participant now."
 		}
 	}

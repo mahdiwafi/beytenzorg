@@ -39,10 +39,11 @@ const TABS = [
 ];
 
 // A visitor sees the board and nothing that would bounce them at /login; a
-// signed-in participant sees everything but Admin.
+// signed-in participant sees everything but Admin. Desk staff see the admin
+// tab too — the page itself shows only their registration tools (D87).
 function visibleTabs(ready: boolean, account: User | null) {
   if (!ready || !account) return TABS.filter((t) => !t.auth);
-  return TABS.filter((t) => !t.admin || account.role === "admin");
+  return TABS.filter((t) => !t.admin || account.role === "admin" || account.role === "staff");
 }
 
 export function Navbar() {
@@ -245,7 +246,7 @@ export function Navbar() {
               >
                 {t("Account settings")}
               </Link>
-              {account.role === "admin" && (
+              {(account.role === "admin" || account.role === "staff") && (
                 <Link href="/admin" onClick={() => setMenuOpen(false)}>
                   {t("Admin")}
                 </Link>

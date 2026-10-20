@@ -87,7 +87,9 @@ func (s *Server) Handler() http.Handler {
 	// latter overlaps /api/events/{id}/matches on "/api/events/join/matches"
 	// with neither more specific, which panics at routing time.
 	mux.HandleFunc("GET /api/join/{code}", s.handleResolveJoinCode)
-	mux.HandleFunc("GET /api/admin/events", s.requireAdmin(s.handleListAllEvents))
+	// D87 — the desk can see the event list (to open a queue) but does not
+	// administer events; the lifecycle buttons stay admin-only.
+	mux.HandleFunc("GET /api/admin/events", s.requireStaff(s.handleListAllEvents))
 	// R9.7/D77 — the season the public board and default reads show.
 	mux.HandleFunc("GET /api/admin/settings", s.requireAdmin(s.handleAdminSettings))
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAdmin(s.handleSetAdminSettings))
@@ -108,18 +110,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/catalog", s.handleListCatalog)
 	mux.HandleFunc("POST /api/admin/parts", s.requireAdmin(s.handleCreatePart))
 
-	// R5 admin confirmation queue + actions
-	mux.HandleFunc("GET /api/admin/events/{id}/registrations", s.requireAdmin(s.handleEventQueue))
-	mux.HandleFunc("GET /api/admin/registrations/{id}", s.requireAdmin(s.handleAdminRegistration))
+	// R5 admin confirmation queue + actions. D87 — these are the desk's job:
+	// staff and admins alike can work the queue, scan a QR, verify, request a
+	// retake, record a deck and push a player into the bracket.
+	mux.HandleFunc("GET /api/admin/events/{id}/registrations", s.requireStaff(s.handleEventQueue))
+	mux.HandleFunc("GET /api/admin/registrations/{id}", s.requireStaff(s.handleAdminRegistration))
 	// R5.5 scan: the proof code from the participant's QR resolves to their registration.
-	mux.HandleFunc("GET /api/admin/proofs/{code}", s.requireAdmin(s.handleRegistrationByProof))
-	mux.HandleFunc("POST /api/admin/registrations/{id}/confirm", s.requireAdmin(s.handleConfirm))
-	mux.HandleFunc("POST /api/admin/registrations/{id}/retake", s.requireAdmin(s.handleRetake))
-	mux.HandleFunc("POST /api/admin/registrations/{id}/beys", s.requireAdmin(s.handleAdminBey))
-	mux.HandleFunc("POST /api/admin/registrations/{id}/deck-photo", s.requireAdmin(s.handleAdminDeckPhoto))
+	mux.HandleFunc("GET /api/admin/proofs/{code}", s.requireStaff(s.handleRegistrationByProof))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/confirm", s.requireStaff(s.handleConfirm))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/retake", s.requireStaff(s.handleRetake))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/beys", s.requireStaff(s.handleAdminBey))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/deck-photo", s.requireStaff(s.handleAdminDeckPhoto))
 
 	// R6 Challonge add & auto-create
-	mux.HandleFunc("POST /api/admin/registrations/{id}/add-to-bracket", s.requireAdmin(s.handleAddToBracket))
+	mux.HandleFunc("POST /api/admin/registrations/{id}/add-to-bracket", s.requireStaff(s.handleAddToBracket))
 	// R6 event-card action: create the bracket if missing + add all confirmed.
 	mux.HandleFunc("POST /api/admin/events/{id}/sync-to-bracket", s.requireAdmin(s.handleSyncToBracket))
 	// R6.6 view-all-matches: every match on the event's bracket (both stages).
@@ -465,6 +469,20 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // requireAdmin restricts a handler to admins (AC-R2.2).
+// requireStaff restricts a handler to the desk: staff and admins. It is the
+// registration-side half of the admin surface (D87) — queue, scan, verify,
+// deck and bracket entry — not season/event/user administration.
+func (s *Server) requireStaff(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		role := domain.Role(currentUser(r).Role)
+		if role != domain.RoleAdmin && role != domain.RoleStaff {
+			writeError(w, http.StatusForbidden, "staff role required")
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if domain.Role(currentUser(r).Role) != domain.RoleAdmin {

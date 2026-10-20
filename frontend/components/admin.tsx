@@ -48,6 +48,8 @@ export function AdminPanel(props: {
   seasons: Season[];
   events: EventView[];
   username: string;
+  // D87 — staff (desk) get the review tools only; admins get the full page.
+  isAdmin: boolean;
   onSeasonsChanged: () => void;
   onStatus: (id: string, status: string) => void;
   onAdminEvents: () => void;
@@ -97,14 +99,18 @@ export function AdminPanel(props: {
           third grid column it was too narrow for a name, its counts and three
           buttons, on a desktop as much as on a phone. */}
       <div className="section-head" style={{ marginTop: 0 }}>
-        <h2 className="h2">{t("Admin")}</h2>
-        <Link className="btn btn--ghost btn--sm" href="/admin/accounts">{t("Manage accounts")}</Link>
+        <h2 className="h2">{t(props.isAdmin ? "Admin" : "Desk")}</h2>
+        {props.isAdmin && (
+          <Link className="btn btn--ghost btn--sm" href="/admin/accounts">{t("Manage accounts")}</Link>
+        )}
       </div>
-      <div className="card-grid">
-        <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
-        <DefaultSeasonForm token={props.token} seasons={props.seasons} />
-        <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
-      </div>
+      {props.isAdmin && (
+        <div className="card-grid">
+          <SeasonForm token={props.token} seasons={props.seasons} onChanged={props.onSeasonsChanged} />
+          <DefaultSeasonForm token={props.token} seasons={props.seasons} />
+          <EventForm token={props.token} seasons={props.seasons} onCreated={props.onSeasonsChanged} />
+        </div>
+      )}
 
       <div className="section-head">
         <h2 className="h2">{t("All events")}</h2>
@@ -127,13 +133,14 @@ export function AdminPanel(props: {
               </a>
             )}
             <div className="row" style={{ alignItems: "center" }}>
-              {["draft", "open", "closed", "completed"].map((st) => (
-                <button key={st} className="btn btn--ghost btn--sm"
-                  disabled={ev.status === st}
-                  onClick={() => props.onStatus(ev.id, st)}>
-                  {t(statusLabel(st))}
-                </button>
-              ))}
+              {props.isAdmin &&
+                ["draft", "open", "closed", "completed"].map((st) => (
+                  <button key={st} className="btn btn--ghost btn--sm"
+                    disabled={ev.status === st}
+                    onClick={() => props.onStatus(ev.id, st)}>
+                    {t(statusLabel(st))}
+                  </button>
+                ))}
               <button className="btn btn--ghost btn--sm"
                 onClick={() => props.onReview(ev.id)}>
                 {t("Review registrations")}
@@ -144,19 +151,23 @@ export function AdminPanel(props: {
                   {t(viewingMatchesId === ev.id ? "Hide matches" : "View matches")}
                 </button>
               )}
-              <button className="btn btn--soft btn--sm"
-                title={t("Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge — an event with no link is refused until one is set.")}
-                disabled={syncing === ev.id}
-                onClick={() => syncBracket(ev.id)}>
-                {syncing === ev.id ? t("Syncing…") : t("Sync players to bracket")}
-              </button>
-              {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
-                <button className="btn btn--soft btn--sm"
-                  title={t("Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again.")}
-                  disabled={syncing === ev.id}
-                  onClick={() => syncRatings(ev.id)}>
-                  {syncing === ev.id ? t("Syncing…") : t("Sync results → RP")}
-                </button>
+              {props.isAdmin && (
+                <>
+                  <button className="btn btn--soft btn--sm"
+                    title={t("Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge — an event with no link is refused until one is set.")}
+                    disabled={syncing === ev.id}
+                    onClick={() => syncBracket(ev.id)}>
+                    {syncing === ev.id ? t("Syncing…") : t("Sync players to bracket")}
+                  </button>
+                  {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
+                    <button className="btn btn--soft btn--sm"
+                      title={t("Reads the bracket's finished matches and applies any new ones to the season's Rank Points. Safe to press again.")}
+                      disabled={syncing === ev.id}
+                      onClick={() => syncRatings(ev.id)}>
+                      {syncing === ev.id ? t("Syncing…") : t("Sync results → RP")}
+                    </button>
+                  )}
+                </>
               )}
             </div>
             {syncMsg?.id === ev.id && (
@@ -185,6 +196,14 @@ export function AdminPanel(props: {
 // have to know about the QR renderer.
 export function AdminReviewModal(props: { token: string; eventId: string; onClose: () => void }) {
   return <AdminReview token={props.token} eventId={props.eventId} onClose={props.onClose} />;
+}
+
+// roleLabel is the chip's spelling, kept in the same lowercase voice as the
+// existing "admin"/"participant" chips (D87 adds "desk").
+function roleLabel(role: AdminUser["role"]): string {
+  if (role === "admin") return "admin";
+  if (role === "staff") return "desk";
+  return "participant";
 }
 
 // R1.6/R1.8 — the switchboard: an existing admin grants the admin role in-app,
@@ -221,13 +240,15 @@ export function UsersCard(props: { token: string }) {
 
   const fresh = users !== null && loadedFilter === neverPlayed;
 
-  async function toggle(u: AdminUser) {
+  // D87 — one control for all three roles. The role rides in the token, so the
+  // change takes effect on the member's next sign-in.
+  async function setRole(u: AdminUser, role: AdminUser["role"]) {
+    if (role === u.role) return;
     setBusy(u.id);
     setErr("");
     setMsg("");
-    const next = u.role === "admin" ? "participant" : "admin";
     try {
-      const res = await setUserRole(props.token, u.id, next);
+      const res = await setUserRole(props.token, u.id, role);
       setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
       setMsg(res.message);
     } catch (ex) {
@@ -294,7 +315,7 @@ export function UsersCard(props: { token: string }) {
     <section className="card">
       <h3 className="card-title">{t("Accounts")}</h3>
       <p className="muted">
-        {t("Promote a participant here. They sign in again and see the admin tab. Disabling an account keeps its registrations and matches — it only stops the sign-in. If someone is locked out, issue them a temporary password.")}
+        {t("Admins run the league; desk staff only handle registrations, check-in and bracket entry. A changed role takes effect the next time that person signs in. Disabling an account keeps its registrations and matches — it only stops the sign-in. If someone is locked out, issue them a temporary password.")}
       </p>
       <label className="row user-filter">
         <input
@@ -335,7 +356,7 @@ export function UsersCard(props: { token: string }) {
                 ) : (
                   <span className="board-name">
                     {u.username}
-                    <em className="chip chip--lime">{t(u.role === "admin" ? "admin" : "participant")}</em>
+                    <em className="chip chip--lime">{t(roleLabel(u.role))}</em>
                     {u.disabled && <em className="chip chip--err">{t("disabled")}</em>}
                     {u.password_reset_requested && <em className="chip chip--warn">{t("wants reset")}</em>}
                   </span>
@@ -365,9 +386,18 @@ export function UsersCard(props: { token: string }) {
                     <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => reset(u)}>
                       {busy === u.id ? t("Working…") : t("Reset password")}
                     </button>
-                    <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggle(u)}>
-                      {busy === u.id ? t("Working…") : t(u.role === "admin" ? "Make participant" : "Make admin")}
-                    </button>
+                    <select
+                      className="input"
+                      style={{ width: "auto" }}
+                      value={u.role}
+                      disabled={busy === u.id}
+                      aria-label={t("Role")}
+                      onChange={(e) => setRole(u, e.target.value as AdminUser["role"])}
+                    >
+                      <option value="participant">{t("Participant")}</option>
+                      <option value="staff">{t("Desk")}</option>
+                      <option value="admin">{t("Admin")}</option>
+                    </select>
                     <button className="btn btn--ghost btn--sm" disabled={busy === u.id} onClick={() => toggleDisabled(u)}>
                       {busy === u.id ? t("Working…") : t(u.disabled ? "Enable" : "Disable")}
                     </button>

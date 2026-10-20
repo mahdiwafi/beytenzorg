@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 func loginToken(t *testing.T, h http.Handler, email string) string {
@@ -113,5 +114,53 @@ func TestAdminUsers_HTTP(t *testing.T) {
 	}
 	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"username":"-wafi"}`, admin); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("rename to an invalid name: got %d, want 422", rec.Code)
+	}
+}
+
+// D87 — the desk role works the registration half of the admin surface and is
+// refused the superadmin half.
+func TestD87_StaffCanWorkRegistrationsButNotAdminister(t *testing.T) {
+	h := newTestServer(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	registerToken(t, h, "player@example.com", "blader_one")
+
+	_, body := doJSON(t, h, http.MethodGet, "/api/admin/users", "", admin)
+	users, _ := body["users"].([]any)
+	playerID, _ := users[1].(map[string]any)["id"].(string)
+	if playerID == "" {
+		t.Fatal("player id missing")
+	}
+	rec, body := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"staff"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("make staff: got %d; body=%v", rec.Code, body)
+	}
+	if got := body["user"].(map[string]any)["role"]; got != "staff" {
+		t.Fatalf("role = %v, want staff", got)
+	}
+
+	staff := loginToken(t, h, "player@example.com")
+	seasonID := createSeason(t, h, admin)
+	eventID := createEventFor(t, h, admin, seasonID)
+
+	// Allowed: the desk's entry point and the event queue.
+	if rec, body := doJSON(t, h, http.MethodGet, "/api/admin/events", "", staff); rec.Code != http.StatusOK {
+		t.Fatalf("staff list events: got %d; body=%v", rec.Code, body)
+	}
+	if rec, body := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations", "", staff); rec.Code != http.StatusOK {
+		t.Fatalf("staff event queue: got %d; body=%v", rec.Code, body)
+	}
+
+	// Refused: seasons, events, accounts and roles stay superadmin-only.
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/seasons", seasonBody(time.Now()), staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff create season: got %d, want 403", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "draft", ""), staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff create event: got %d, want 403", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/users", "", staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff list accounts: got %d, want 403", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"admin"}`, staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff change role: got %d, want 403", rec.Code)
 	}
 }

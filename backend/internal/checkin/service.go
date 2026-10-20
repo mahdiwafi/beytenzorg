@@ -283,7 +283,7 @@ func (s *Service) DeckPhoto(ctx context.Context, userID string, role domain.Role
 	if err != nil {
 		return nil, "", err
 	}
-	if reg.UserID != userID && role != domain.RoleAdmin {
+	if reg.UserID != userID && role != domain.RoleAdmin && role != domain.RoleStaff {
 		return nil, "", domain.ErrNotFound
 	}
 	return s.st.RegistrationPhoto(ctx, reg.ID)

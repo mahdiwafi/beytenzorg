@@ -4,7 +4,8 @@ export type User = {
   id: string;
   email: string;
   username: string;
-  role: "participant" | "admin";
+  // D87 — "staff" is the desk: registration, check-in and bracket entry.
+  role: "participant" | "staff" | "admin";
 };
 
 export type Season = {
@@ -420,7 +421,8 @@ export type AdminUser = {
   id: string;
   email: string;
   username: string;
-  role: "participant" | "admin";
+  // D87 — "staff" is the desk: registration, check-in and bracket entry.
+  role: "participant" | "staff" | "admin";
   created_at: string;
   // R1.7 — the account asked for a password reset.
   password_reset_requested: boolean;
