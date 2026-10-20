@@ -24,12 +24,12 @@
 **Leaderboard-first, and public — the board *is* the site root.** `/` serves the board,
 and it is the only page a stranger can see in full; `/leaderboard` redirects to it.
 Everything else needs an account (D54/D63). On the day of a tournament the app
-replaces the paper desk: **join QR → register → show your desk QR → admin scans it →
+replaces the paper desk: **join QR → register → show your desk QR → the desk scans it →
 one of two buttons → the player is in the Challonge bracket.**
 
 Two constraints drive almost every layout decision:
 
-1. **The desk (phones, daylight, one hand).** The admin is standing up, holding a
+1. **The desk (phones, daylight, one hand).** A desk staff member is standing up, holding a
    phone, with a queue in front of them. Anything the desk needs must be reachable
    with a thumb and readable in sunlight, and the *player in front of them must be
    identifiable on the card they scan* (D62).
@@ -56,7 +56,7 @@ Two constraints drive almost every layout decision:
 | `/admin` | Desk view for staff; seasons, events, settings for admin | staff/admin | **[live]** |
 | `/admin/events/<id>` | Event workspace: queue, bracket, matches, join QR | admin | **[split]** |
 | `/admin/registrations/<id>` | One registration, from the queue (same screen as `/scan`) | admin | **[split]** |
-| `/admin/users` | Accounts: roles, disable, activity | admin | **[split]** |
+| `/admin/accounts` | Accounts: roles, rename, disable, activity | superadmin | **[split]** |
 | `/admin/parts` | Parts catalog | admin | **[split]** |
 | *anything else* | Not found | public | **[new]** |
 
@@ -246,7 +246,7 @@ of the desk page.
   it** (D62).
 - The QR card is present **from registration**, before any deck exists (D58).
 - Optional deck: **declare/edit your deck** (only `deck_size` rows, all at once),
-  upload the deck photo, and see the admin's **retake request note** when there is
+  upload the deck photo, and see the desk's **retake request note** when there is
   one.
 - Registration states to design: `registered` → `submitted` → `confirmed` →
   `added_to_bracket`, plus `cancelled` and "retake requested".
@@ -255,13 +255,13 @@ of the desk page.
 the QR at full size.
 
 **The desk QR encodes `<origin>/scan?code=<PROOF CODE>`.** The username is the point:
-the admin's eye goes QR → name → buttons.
+the desk's eye goes QR → name → buttons.
 
 ---
 
 ## 9. `/scan?code=…` — The desk page (desk or admin) **[live, being reshaped]**
 
-**What it is for:** the whole of tournament day. The admin's camera opens this URL;
+**What it is for:** the whole of tournament day. The desk's camera opens this URL;
 it must answer one question — *is this the right player, and are they paid?*
 
 - Opens on **that registration and nothing else**: no tab bar, no season/event admin
@@ -281,7 +281,7 @@ it must answer one question — *is this the right player, and are they paid?*
 - Secondary, deck-only actions: **request retake** (note), **record/correct a bey's
   parts**, **capture the deck photo**.
 - Signed out → sign in, then straight back to this code. Unknown code → "No
-  registration matches code X" with the code shown so the admin can retype it.
+  registration matches code X" with the code shown so the desk can retype it.
 - **Design for the shame states:** wrong code scanned, duplicate scan, Challonge
   down (the player is still verified — never a red "failed"), bad signal.
 
@@ -331,7 +331,7 @@ the one page they need on the day.
 
 ---
 
-## 12. `/admin/users` — Accounts (superadmin only)
+## 12. `/admin/accounts` — Accounts (superadmin only)
 
 **What it is for:** fixing abuse and handing over the keys. The route is
 superadmin-only (D87); a desk account that types it is sent back to `/admin`.

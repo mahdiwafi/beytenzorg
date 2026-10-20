@@ -54,7 +54,7 @@ export default function LoginPage() {
           {t("season.")}
         </>
       }
-      asideSub={t("Register, get your deck checked in, and climb the Rank Points table — every rated match counts.")}
+      asideSub={t("Register, check in at the desk, and climb the Rank Points table — every rated match counts.")}
       foot={
         <>
           {t("New here?")}{" "}

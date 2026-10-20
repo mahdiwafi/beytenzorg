@@ -200,8 +200,8 @@ const ID: Record<string, string> = {
     "Masuk untuk mengelola dek, pendaftaran, dan pertandinganmu.",
   "Own the": "Kuasai",
   "season.": "musimnya.",
-  "Register, get your deck checked in, and climb the Rank Points table — every rated match counts.":
-    "Daftar, cek dek di meja, dan naiki tabel Poin Peringkat — setiap pertandingan berperingkat dihitung.",
+  "Register, check in at the desk, and climb the Rank Points table — every rated match counts.":
+    "Daftar, check-in di meja, dan naiki tabel Poin Peringkat — setiap pertandingan berperingkat dihitung.",
   "New here?": "Baru di sini?",
   "Create an account": "Buat akun",
   "Email": "Email",
@@ -259,8 +259,8 @@ const ID: Record<string, string> = {
   "Forgot your password?": "Lupa kata sandi?",
   "Enter your email and an admin will issue you a one-time temporary password. There is no reset email — you sign in with the temporary password, then set your own.":
     "Masukkan emailmu dan admin akan memberimu kata sandi sementara sekali pakai. Tidak ada email reset — masuk dengan kata sandi sementara itu, lalu buat kata sandimu sendiri.",
-  "Request received. An admin will hand you a temporary password at the next event — or from the desk. Sign in with it, then set your own under Account.":
-    "Permintaan diterima. Admin akan memberimu kata sandi sementara di event berikutnya — atau dari meja. Masuk dengan kata sandi itu, lalu buat kata sandimu sendiri di Pengaturan akun.",
+  "Request received. An admin will hand you a temporary password at the next event. Sign in with it, then set your own under Account.":
+    "Permintaan diterima. Admin akan memberimu kata sandi sementara di event berikutnya. Masuk dengan kata sandi itu, lalu buat kata sandimu sendiri di Pengaturan akun.",
   "← Back to sign in": "← Kembali ke halaman masuk",
   "Sending…": "Mengirim…",
   "Send reset request": "Kirim permintaan reset",
@@ -355,8 +355,8 @@ const ID: Record<string, string> = {
   "All": "Semua",
   "Wins": "Menang",
   "Losses": "Kalah",
-  "No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches put you on the board.":
-    "Belum ada pertandingan berperingkat. Poin Peringkat muncul setelah bracket turnamen disinkronkan — 5 pertandingan berperingkat menempatkanmu di papan.",
+  "No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches reveal your RP in Everyone; 15 put you on the official board.":
+    "Belum ada pertandingan berperingkat. Poin Peringkat muncul setelah bracket turnamen disinkronkan — 5 pertandingan berperingkat menampilkan RP-mu di Everyone; 15 menempatkanmu di papan resmi.",
   "No rated matches yet this season.":
     "Belum ada pertandingan berperingkat musim ini.",
   "No matches fit that search. Try another opponent or event.":
@@ -368,7 +368,7 @@ const ID: Record<string, string> = {
   "Unnamed event": "Event tanpa nama",
   "recorded {date}": "dicatat {date}",
   "When the bracket recorded this match": "Saat bracket mencatat pertandingan ini",
-  "Rounds won – rounds lost": "Ronde menang – ronde kalah",
+  "Points won – points lost": "Poin menang – poin kalah",
   "All {n} matches →": "Semua {n} pertandingan →",
 
   // ---- join ----
@@ -407,12 +407,12 @@ const ID: Record<string, string> = {
   "Could not open the scanned code.": "Gagal membuka kode yang dipindai.",
   "Opening the scanned registration…": "Membuka pendaftaran yang dipindai…",
   "Desk scan": "Pindai meja",
-  "This page opens a participant's registration from the QR they show at the desk. Scan the QR with your camera, or type the code on the admin page.":
-    "Halaman ini membuka pendaftaran peserta dari QR yang mereka tunjukkan di meja. Pindai QR dengan kamera, atau ketik kodenya di halaman admin.",
+  "This page opens a participant's registration from the QR they show at the desk. Scan the QR with your camera — or open the /scan?code=… link it points to.":
+    "Halaman ini membuka pendaftaran peserta dari QR yang mereka tunjukkan di meja. Pindai QR dengan kamera — atau buka tautan /scan?code=… yang ditunjuknya.",
   "Open Beytenzorg": "Buka Beytenzorg",
   "Scanned {code}": "Terpindai {code}",
-  "Sign in as an admin and this registration opens straight away.":
-    "Masuk sebagai admin dan pendaftaran ini langsung terbuka.",
+  "Sign in with a desk or admin account and this registration opens straight away.":
+    "Masuk dengan akun meja atau admin dan pendaftaran ini langsung terbuka.",
   "Sign in to open it": "Masuk untuk membukanya",
   "Opening scanned registration {code}…": "Membuka pendaftaran terpindai {code}…",
   "← Back to the app": "← Kembali ke aplikasi",
@@ -427,8 +427,8 @@ const ID: Record<string, string> = {
   "Share this as an image — the name is printed with the code.":
     "Bagikan sebagai gambar — namanya tercetak bersama kodenya.",
   "Your desk QR": "QR meja-mu",
-  "Show this at the desk — the admin scans it and your registration comes up for checking, with no queue searching.":
-    "Tunjukkan ini di meja — admin memindainya dan pendaftaranmu langsung muncul untuk diperiksa, tanpa mencari di antrean.",
+  "Show this at the desk — the desk scans it and your registration comes up for checking, with no queue searching.":
+    "Tunjukkan ini di meja — meja memindainya dan pendaftaranmu langsung muncul untuk diperiksa, tanpa mencari di antrean.",
   "This registration was cancelled.": "Pendaftaran ini dibatalkan.",
   "Hide deck details": "Sembunyikan detail dek",
   "Deck details (optional)": "Detail dek (opsional)",
@@ -658,15 +658,15 @@ const ID: Record<string, string> = {
   "New player guide": "Panduan pemain baru",
   "Everything from your first account to your first Rank Points, in the order it happens on a tournament day.":
     "Semuanya, dari akun pertamamu sampai Poin Peringkat pertamamu, sesuai urutan hari turnamen.",
-  "Sign up with an email and password, or with Google. Pick a username — it is the name the bracket and the leaderboard will show for you.":
-    "Daftar dengan email dan kata sandi, atau dengan Google. Pilih nama pengguna — itulah nama yang tampil untukmu di bagan dan papan peringkat.",
+  "Sign up with an email and password. Pick a username — it is the name the bracket and the leaderboard will show for you.":
+    "Daftar dengan email dan kata sandi. Pilih nama pengguna — itulah nama yang tampil untukmu di bagan dan papan peringkat.",
   "Join an event": "Ikuti event",
-  "Open Events, or tap the join link or QR the organizer shares. Registration is free. Your deck details are optional and can be filled in later.":
-    "Buka Event, atau ketuk tautan gabung atau QR yang dibagikan penyelenggara. Pendaftaran gratis. Detail dek opsional dan bisa diisi nanti.",
+  "Open Events, or tap the join link or QR the organizer shares. Registering here is free; the event's entry fee, if any, is paid at the desk. Your deck details are optional and can be filled in later.":
+    "Buka Event, atau ketuk tautan gabung atau QR yang dibagikan penyelenggara. Pendaftaran di sini gratis; biaya masuk event, jika ada, dibayar di meja. Detail dek opsional dan bisa diisi nanti.",
   "Browse events": "Jelajahi event",
   "Check in at the desk": "Check-in di meja",
-  "At the venue, open Registrations and show your desk QR. The admin scans it to verify you — or to mark you arriving late — and pushes you into the bracket. Your QR works without a deck.":
-    "Di lokasi, buka Pendaftaran dan tunjukkan QR meja-mu. Admin memindainya untuk memverifikasimu — atau menandaimu datang terlambat — lalu memasukkkanmu ke bagan. QR-mu tetap berfungsi tanpa dek.",
+  "At the venue, open Registrations and show your desk QR. The desk scans it to verify you — or to mark you arriving late — and adds you to the event's Challonge bracket when it is linked. Your QR works without a deck.":
+    "Di lokasi, buka Pendaftaran dan tunjukkan QR meja-mu. Meja memindainya untuk memverifikasimu — atau menandaimu datang terlambat — lalu memasukkanmu ke bagan Challonge event saat bagan sudah tertaut. QR-mu tetap berfungsi tanpa dek.",
   "Open my registrations": "Buka pendaftaranku",
   "Play your matches": "Mainkan pertandinganmu",
   "The event starts with a round-robin group stage, then a top cut for the qualifiers. Each game is first to 4 points. Results are recorded in the event's Challonge bracket as you play — the app syncs the finished bracket, so there is nothing to submit here.":
@@ -713,8 +713,8 @@ const ID: Record<string, string> = {
   "A scoreless result is treated as a no-show — someone left early or never came — so it is left out of Rank Points. A played match against someone who later left still counts.":
     "Hasil tanpa skor dianggap tidak hadir — seseorang pulang lebih awal atau tidak pernah datang — jadi tidak dimasukkan ke Poin Peringkat. Pertandingan yang dimainkan melawan orang yang kemudian pergi tetap dihitung.",
   "Do I have to fill in my deck?": "Apakah aku harus mengisi dek?",
-  "No. The deck list and photo are optional. Your registration and desk QR work without them, and you can add a deck whenever you want.":
-    "Tidak. Daftar dek dan foto bersifat opsional. Pendaftaran dan QR meja-mu tetap berfungsi tanpanya, dan kamu bisa menambahkan dek kapan saja.",
+  "No. The deck list and photo are optional. Your registration and desk QR work without them, and you can add or change a deck until the desk verifies you at the event.":
+    "Tidak. Daftar dek dan foto bersifat opsional. Pendaftaran dan QR meja-mu tetap berfungsi tanpanya, dan kamu bisa menambah atau mengubah dek sampai meja memverifikasimu di event.",
   "How does the score affect my RP?": "Bagaimana skor memengaruhi RP-ku?",
   "A win is worth more when your opponent is rated above you, and a decisive 4–0 moves a little more than a close 4–3. Both players’ ratings move by the same amount in opposite directions.":
     "Kemenangan bernilai lebih saat rating lawan di atasmu, dan 4–0 yang meyakinkan bergerak sedikit lebih banyak daripada 4–3 yang ketat. Rating kedua pemain bergerak dengan jumlah sama ke arah berlawanan.",
@@ -722,8 +722,8 @@ const ID: Record<string, string> = {
   "Backwards. A sync grades the last game played first and works back to the first, by the time the bracket recorded each result — so an early game is measured against the rating your opponent finished the event with.":
     "Mundur. Sinkronisasi menilai game terakhir lebih dulu lalu mundur ke yang pertama, menurut waktu bagan mencatat tiap hasil — jadi game awal diukur dengan rating lawan saat menyelesaikan event.",
   "How do I get into the bracket?": "Bagaimana aku masuk ke bagan?",
-  "Register on the Events page, then check in at the desk on tournament day. The admin builds the bracket from the players who checked in.":
-    "Daftar di halaman Event, lalu check-in di meja pada hari turnamen. Admin membangun bagan dari pemain yang sudah check-in.",
+  "Register on the Events page, then check in at the desk on tournament day. Verifying you at the desk adds you to the event's Challonge bracket — or, if no bracket is linked yet, the event's sync adds you once one is.":
+    "Daftar di halaman Event, lalu check-in di meja pada hari turnamen. Verifikasi di meja memasukkanmu ke bagan Challonge event — atau, jika bagan belum tertaut, sinkronisasi event memasukkanmu setelah bagan ditautkan.",
   "I forgot my password.": "Aku lupa kata sandiku.",
   "Use Forgot password on the sign-in page. An admin will issue you a one-time temporary password, which you can replace from Account after signing in.":
     "Gunakan Lupa kata sandi di halaman masuk. Admin akan memberimu kata sandi sementara sekali pakai, yang bisa kamu ganti dari Akun setelah masuk.",

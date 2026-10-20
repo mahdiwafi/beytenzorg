@@ -99,7 +99,7 @@ export default function ScanPage() {
         <section className="auth-card rise">
           <h1 className="h2">{t("Desk scan")}</h1>
           <p className="muted">
-            {t("This page opens a participant's registration from the QR they show at the desk. Scan the QR with your camera, or type the code on the admin page.")}
+            {t("This page opens a participant's registration from the QR they show at the desk. Scan the QR with your camera — or open the /scan?code=… link it points to.")}
           </p>
           <Link className="btn btn--primary btn--block" href="/">
             {t("Open Beytenzorg")}
@@ -116,7 +116,7 @@ export default function ScanPage() {
       <main className="auth-wrap">
         <section className="auth-card rise">
           <h1 className="h2">{t("Scanned {code}", { code })}</h1>
-          <p className="muted">{t("Sign in as an admin and this registration opens straight away.")}</p>
+          <p className="muted">{t("Sign in with a desk or admin account and this registration opens straight away.")}</p>
           <Link
             className="btn btn--primary btn--block"
             href={`/login?next=${encodeURIComponent(`/scan?code=${code}`)}`}

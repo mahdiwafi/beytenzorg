@@ -381,7 +381,7 @@ export function ParticipantBeyCard({
                 <QRCodeSVG value={`${origin}/scan?code=${reg.proof_code}`} size={128} level="M" />
               </div>
               <p className="muted">
-                {t("Show this at the desk — the admin scans it and your registration comes up for checking, with no queue searching.")}
+                {t("Show this at the desk — the desk scans it and your registration comes up for checking, with no queue searching.")}
               </p>
             </div>
           )}
@@ -456,7 +456,7 @@ export function ParticipantBeyCard({
         </div>
       )}
 
-      {canEdit && hasDeckPhoto && (
+      {hasDeckPhoto && (
         <div>
           <PhotoImg src={deckPhotoUrl} token={token} alt={t("Your deck ({format})", { format: gFormat(deck) })} />
         </div>

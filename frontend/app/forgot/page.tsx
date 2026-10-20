@@ -40,7 +40,7 @@ export default function ForgotPage() {
       {sent ? (
         <>
           <p className="alert alert--ok">
-            {t("Request received. An admin will hand you a temporary password at the next event — or from the desk. Sign in with it, then set your own under Account.")}
+            {t("Request received. An admin will hand you a temporary password at the next event. Sign in with it, then set your own under Account.")}
           </p>
           <Link className="btn btn--ghost btn--block" href="/login">
             {t("← Back to sign in")}

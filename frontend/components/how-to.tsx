@@ -17,19 +17,19 @@ const STEPS: Step[] = [
   {
     n: "01",
     title: "Create your account",
-    body: "Sign up with an email and password, or with Google. Pick a username — it is the name the bracket and the leaderboard will show for you.",
+    body: "Sign up with an email and password. Pick a username — it is the name the bracket and the leaderboard will show for you.",
     link: { href: "/register", label: "Create an account" },
   },
   {
     n: "02",
     title: "Join an event",
-    body: "Open Events, or tap the join link or QR the organizer shares. Registration is free. Your deck details are optional and can be filled in later.",
+    body: "Open Events, or tap the join link or QR the organizer shares. Registering here is free; the event's entry fee, if any, is paid at the desk. Your deck details are optional and can be filled in later.",
     link: { href: "/events", label: "Browse events" },
   },
   {
     n: "03",
     title: "Check in at the desk",
-    body: "At the venue, open Registrations and show your desk QR. The admin scans it to verify you — or to mark you arriving late — and pushes you into the bracket. Your QR works without a deck.",
+    body: "At the venue, open Registrations and show your desk QR. The desk scans it to verify you — or to mark you arriving late — and adds you to the event's Challonge bracket when it is linked. Your QR works without a deck.",
     link: { href: "/me/registrations", label: "Open my registrations" },
   },
   {
@@ -65,7 +65,7 @@ const FAQ = [
   },
   {
     q: "Do I have to fill in my deck?",
-    a: "No. The deck list and photo are optional. Your registration and desk QR work without them, and you can add a deck whenever you want.",
+    a: "No. The deck list and photo are optional. Your registration and desk QR work without them, and you can add or change a deck until the desk verifies you at the event.",
   },
   {
     q: "How does the score affect my RP?",
@@ -77,7 +77,7 @@ const FAQ = [
   },
   {
     q: "How do I get into the bracket?",
-    a: "Register on the Events page, then check in at the desk on tournament day. The admin builds the bracket from the players who checked in.",
+    a: "Register on the Events page, then check in at the desk on tournament day. Verifying you at the desk adds you to the event's Challonge bracket — or, if no bracket is linked yet, the event's sync adds you once one is.",
   },
   {
     q: "I forgot my password.",

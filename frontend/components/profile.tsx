@@ -437,7 +437,7 @@ function History({
       {matches.length === 0 ? (
         <div className="empty" style={{ marginTop: 14 }}>
           {own
-            ? t("No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches put you on the board.")
+            ? t("No rated matches yet. Rank Points appear once a tournament’s bracket is synced — 5 rated matches reveal your RP in Everyone; 15 put you on the official board.")
             : t("No rated matches yet this season.")}
         </div>
       ) : rows.length === 0 ? (
@@ -457,7 +457,7 @@ function History({
                   <span className="pre">vs</span>
                   <span className="match__name">{m.opponent}</span>
                   {(m.points_for > 0 || m.points_against > 0) && (
-                    <span className="match__score" title={t("Rounds won – rounds lost")}>
+                    <span className="match__score" title={t("Points won – points lost")}>
                       {m.points_for}–{m.points_against}
                     </span>
                   )}

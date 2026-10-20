@@ -28,6 +28,9 @@ export default function EventsPage() {
   const [mine, setMine] = useState<RegistrationView[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  // A registration message is good news; a failed load or registration is not.
+  // They shared one string before, so errors rendered in the success colour.
+  const [noticeOK, setNoticeOK] = useState(true);
 
   useEffect(() => {
     if (!token) return;
@@ -44,7 +47,10 @@ export default function EventsPage() {
         // A rejected token is not a message to read: drop it and let the guard
         // send the visitor to /login with this page as the way back.
         if (err instanceof ApiAuthError) signOut();
-        else setNotice(err instanceof Error ? err.message : t("Could not load the events."));
+        else {
+          setNoticeOK(false);
+          setNotice(err instanceof Error ? err.message : t("Could not load the events."));
+        }
       }
     }
     load();
@@ -60,7 +66,10 @@ export default function EventsPage() {
       setEvents(pub.events);
     } catch (err) {
       if (err instanceof ApiAuthError) signOut();
-      else setNotice(err instanceof Error ? err.message : t("Could not load the events."));
+      else {
+        setNoticeOK(false);
+        setNotice(err instanceof Error ? err.message : t("Could not load the events."));
+      }
     }
   }
 
@@ -70,11 +79,13 @@ export default function EventsPage() {
     setNotice("");
     try {
       const res = await registerForEvent(token, eventId);
+      setNoticeOK(true);
       setNotice(res.message);
       await refresh();
       const regs = await myRegistrations(token);
       setMine(regs.registrations);
     } catch (err) {
+      setNoticeOK(false);
       setNotice(err instanceof Error ? err.message : t("Registration failed"));
     } finally {
       setBusy(false);
@@ -86,7 +97,7 @@ export default function EventsPage() {
       <Navbar />
       <main className="app">
         <div className="stack">
-          {notice && <p className="alert alert--ok">{notice}</p>}
+          {notice && <p className={noticeOK ? "alert alert--ok" : "alert alert--err"}>{notice}</p>}
           {token && account ? (
             <EventsPanel
               events={events}

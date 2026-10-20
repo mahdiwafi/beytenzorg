@@ -51,7 +51,9 @@ export default function AccountPage() {
                 <h3 className="card-title">{t("Signed in as")}</h3>
                 <p className="muted">
                   {account.username} · {account.email} ·{" "}
-                  <em className="chip chip--lime">{account.role}</em>
+                  <em className="chip chip--lime">
+                    {t(account.role === "admin" ? "Admin" : account.role === "staff" ? "Desk" : "Participant")}
+                  </em>
                 </p>
                 <div className="row">
                   <Link className="link" href="/me">

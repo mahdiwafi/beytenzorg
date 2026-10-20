@@ -190,7 +190,7 @@ export function Navbar() {
         ) : (
           <div className="nav-users">
             <Link className="linkbtn" href="/login">
-              {t("Log in")}
+              {t("Sign in")}
             </Link>
             <Link className="btn btn--primary btn--sm" href="/register">
               {t("Create account")}

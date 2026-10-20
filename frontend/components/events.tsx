@@ -37,7 +37,7 @@ export function EventsPanel(props: {
         <div className="card-grid">
           {props.events.map((ev, idx) => {
             const open = ev.status === "open";
-            const mineHere = props.mine.find((r) => r.event.id === ev.id);
+            const mineHere = props.mine.find((r) => r.event.id === ev.id && r.status !== "cancelled");
             const isViewing = ev.id === viewingId;
             return (
               <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
