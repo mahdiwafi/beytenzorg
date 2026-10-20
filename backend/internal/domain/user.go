@@ -52,7 +52,7 @@ var (
 	// Registration rules are named separately so the player is told what to
 	// fix instead of a bare "invalid input".
 	ErrInvalidEmail    = errors.New("enter a valid email address")
-	ErrInvalidUsername = errors.New("username must be 3–20 characters: letters, numbers or underscore only")
+	ErrInvalidUsername = errors.New("username must be 3–20 characters: letters, numbers, spaces, dots, dashes, apostrophes or underscores, starting and ending with a letter, number or underscore")
 	ErrWeakPassword    = errors.New("password must be at least 8 characters")
 	ErrWrongPassword   = errors.New("email or password is wrong")
 	ErrGoogleMismatch  = errors.New("google account could not be verified")

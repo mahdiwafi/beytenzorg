@@ -230,9 +230,9 @@ const ID: Record<string, string> = {
   "Already registered?": "Sudah terdaftar?",
   "Sign in instead": "Masuk saja",
   "Username": "Nama pengguna",
-  "3–20 letters, numbers or _ · shows on the leaderboard":
-    "3–20 huruf, angka, atau _ · tampil di papan peringkat",
-  "Letters, numbers or underscore only": "Hanya huruf, angka, atau garis bawah",
+  "3–20 · letters, numbers, spaces, . _ ' - · shows on the leaderboard":
+    "3–20 · huruf, angka, spasi, . _ ' - · tampil di papan peringkat",
+  "Start and end with a letter, number or underscore": "Awali dan akhiri dengan huruf, angka, atau garis bawah",
   "Confirm password": "Konfirmasi kata sandi",
   "I agree to the club rules, and to my match results and username appearing on the public leaderboard.":
     "Saya setuju dengan aturan klub, dan hasil pertandingan serta nama pengguna saya tampil di papan peringkat publik.",

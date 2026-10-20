@@ -125,6 +125,19 @@ func TestRegisterValidationStatusCodes(t *testing.T) {
 		t.Fatalf("duplicate username: got %d, want 409", rec.Code)
 	}
 
+	// D85 — case does not make a new name.
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/auth/register",
+		`{"email":"case@example.com","password":"password123","username":"Same_Name"}`, "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("case-only duplicate username: got %d, want 409", rec.Code)
+	}
+
+	// D85 — spaces and punctuation are accepted inside the name.
+	if rec, body := doJSON(t, h, http.MethodPost, "/api/auth/register",
+		`{"email":"spaced@example.com","password":"password123","username":"Wafi Bey"}`, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("spaced username: got %d (%v), want 201", rec.Code, body)
+	}
+
 	rec, _ = doJSON(t, h, http.MethodPost, "/api/auth/register",
 		`{"email":"c@example.com","password":"short","username":"valid_user"}`, "")
 	if rec.Code != http.StatusUnprocessableEntity {

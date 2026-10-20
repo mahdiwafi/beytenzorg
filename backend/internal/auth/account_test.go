@@ -127,6 +127,61 @@ func TestAC_R1_2_GoogleLoginCreatesAndLinksAccount(t *testing.T) {
 	}
 }
 
+// D85 — spaces, dots, dashes and apostrophes are allowed inside a username,
+// and whitespace is collapsed before it is stored.
+func TestD85_UsernameAllowsSpacesAndPunctuation(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{"Wafi Bey", "Wafi Bey"},
+		{"  wafi   bey  ", "wafi bey"},
+		{"wafi-bey", "wafi-bey"},
+		{"wafi.bey", "wafi.bey"},
+		{"wafi'bey", "wafi'bey"},
+		{"_wafi_", "_wafi_"},
+	}
+	for i, tc := range cases {
+		svc := testService(t, store.NewMemoryStore(), fakeGoogle{})
+		u, _, err := svc.Register(context.Background(), RegisterInput{
+			Email: "player@example.com", Password: "password123", Username: tc.input,
+		})
+		if err != nil {
+			t.Fatalf("case %d (%q): %v", i, tc.input, err)
+		}
+		if u.Username != tc.want {
+			t.Fatalf("case %d: stored %q, want %q", i, u.Username, tc.want)
+		}
+	}
+}
+
+// D85 — punctuation cannot lead or trail a username, and the old 3–20 limit
+// still applies.
+func TestD85_UsernameStillRejectsBadEdgesAndLengths(t *testing.T) {
+	for _, username := range []string{"-wafi", "wafi-", ".wafi", "wafi.", "wafi!", "ab", "abcdefghijklmnopqrstu"} {
+		svc := testService(t, store.NewMemoryStore(), fakeGoogle{})
+		_, _, err := svc.Register(context.Background(), RegisterInput{
+			Email: "player@example.com", Password: "password123", Username: username,
+		})
+		if !errors.Is(err, domain.ErrInvalidUsername) {
+			t.Fatalf("%q: err = %v, want ErrInvalidUsername", username, err)
+		}
+	}
+}
+
+// D85 — "wafi" and "Wafi" are the same name.
+func TestD85_UsernameUniquenessIgnoresCase(t *testing.T) {
+	svc := testService(t, store.NewMemoryStore(), fakeGoogle{})
+	if _, _, err := svc.Register(context.Background(), RegisterInput{
+		Email: "first@example.com", Password: "password123", Username: "wafi",
+	}); err != nil {
+		t.Fatalf("first register: %v", err)
+	}
+	_, _, err := svc.Register(context.Background(), RegisterInput{
+		Email: "second@example.com", Password: "password123", Username: "Wafi",
+	})
+	if !errors.Is(err, domain.ErrUsernameTaken) {
+		t.Fatalf("second register: err = %v, want ErrUsernameTaken", err)
+	}
+}
+
 // AC-R1.3 is HTTP-level (401 on missing/invalid token) and covered in the API layer tests.
 var _ = context.Background
 
@@ -141,7 +196,7 @@ func TestRegisterNamesTheInvalidField(t *testing.T) {
 	}{
 		{"email", RegisterInput{Email: "not-an-email", Password: "password123", Username: "player_one"}, domain.ErrInvalidEmail},
 		{"password", RegisterInput{Email: "a@example.com", Password: "short", Username: "player_one"}, domain.ErrWeakPassword},
-		{"username", RegisterInput{Email: "b@example.com", Password: "password123", Username: "player one"}, domain.ErrInvalidUsername},
+		{"username", RegisterInput{Email: "b@example.com", Password: "password123", Username: "player!"}, domain.ErrInvalidUsername},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

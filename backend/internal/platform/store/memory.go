@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
@@ -79,7 +80,10 @@ func (m *MemoryStore) CreateUser(_ context.Context, u domain.User) error {
 	if _, ok := m.byEm[u.Email]; ok {
 		return domain.ErrEmailTaken
 	}
-	if _, ok := m.byUn[u.Username]; ok {
+	// D85 — usernames are unique regardless of case: "wafi" and "Wafi" are the
+	// same player name.
+	key := strings.ToLower(u.Username)
+	if _, ok := m.byUn[key]; ok {
 		return domain.ErrUsernameTaken
 	}
 	id := u.ID
@@ -89,7 +93,7 @@ func (m *MemoryStore) CreateUser(_ context.Context, u domain.User) error {
 	u.ID = id
 	m.byID[id] = u
 	m.byEm[u.Email] = id
-	m.byUn[u.Username] = id
+	m.byUn[key] = id
 	return nil
 }
 
@@ -116,7 +120,7 @@ func (m *MemoryStore) GetUserByID(_ context.Context, id string) (domain.User, er
 func (m *MemoryStore) GetUserByUsername(_ context.Context, username string) (domain.User, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	id, ok := m.byUn[username]
+	id, ok := m.byUn[strings.ToLower(username)]
 	if !ok {
 		return domain.User{}, domain.ErrNotFound
 	}

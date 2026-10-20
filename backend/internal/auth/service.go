@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
@@ -52,13 +53,17 @@ func NewAccountService(st store.Store, tokens TokenIssuer, google googleVerifier
 	return &AccountService{st: st, tokens: tokens, google: google, cfg: cfg}
 }
 
-var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,20}$`)
+// D85 — a username is a public display name: letters, numbers, spaces, dots,
+// dashes, apostrophes and underscores. Whitespace is collapsed before this
+// check, and the first/last character must be a letter, number or underscore,
+// so a name can never wear accidental whitespace or end in punctuation.
+var usernameRe = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9 _.'-]{1,18}[A-Za-z0-9_])?$`)
 
 // Register creates an account from email+password+username (AC-R1.1).
 // The first account in an empty system is promoted to admin (AC-R1.5).
 func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain.User, string, error) {
 	in.Email = normalizeEmail(in.Email)
-	in.Username = strings.TrimSpace(in.Username)
+	in.Username = normalizeUsername(in.Username)
 
 	if !strings.Contains(in.Email, "@") {
 		return domain.User{}, "", domain.ErrInvalidEmail
@@ -66,7 +71,7 @@ func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain
 	if len(in.Password) < s.cfg.MinPasswordLen {
 		return domain.User{}, "", domain.ErrWeakPassword
 	}
-	if !usernameRe.MatchString(in.Username) {
+	if n := utf8.RuneCountInString(in.Username); n < 3 || n > 20 || !usernameRe.MatchString(in.Username) {
 		return domain.User{}, "", domain.ErrInvalidUsername
 	}
 	if _, err := s.st.GetUserByEmail(ctx, in.Email); err == nil {
@@ -199,6 +204,14 @@ func (s *AccountService) uniqueUsername(ctx context.Context, base string) (strin
 
 func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// normalizeUsername trims the name and collapses any run of whitespace to one
+// plain space, so "  Wafi   Bey " and "Wafi Bey" are the same display name
+// (D85). Case is preserved for display; uniqueness is case-insensitive in the
+// store.
+func normalizeUsername(username string) string {
+	return strings.Join(strings.Fields(username), " ")
 }
 
 func usernameFromEmail(email string) string {

@@ -79,7 +79,7 @@ export default function RegisterPage() {
       }
     >
       <form className="stack" onSubmit={submit}>
-        <Field label={t("Username")} hint={<span className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>{t("3–20 letters, numbers or _ · shows on the leaderboard")}</span>}>
+        <Field label={t("Username")} hint={<span className="faint" style={{ fontSize: 11.5, fontWeight: 600 }}>{t("3–20 · letters, numbers, spaces, . _ ' - · shows on the leaderboard")}</span>}>
           <input
             className="input"
             autoComplete="username"
@@ -88,8 +88,8 @@ export default function RegisterPage() {
             spellCheck={false}
             minLength={3}
             maxLength={20}
-            pattern="[A-Za-z0-9_]{3,20}"
-            title={t("Letters, numbers or underscore only")}
+            pattern="[A-Za-z0-9_](?:[A-Za-z0-9 ._'-]{1,18}[A-Za-z0-9_])?"
+            title={t("Start and end with a letter, number or underscore")}
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}

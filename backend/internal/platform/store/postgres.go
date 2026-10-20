@@ -51,6 +51,11 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    role          TEXT NOT NULL,
 		    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 		);`,
+		// R1.2/D85 — a username is unique regardless of case. The UNIQUE
+		// constraint above still catches exact duplicates; this functional
+		// index closes the case-only gap ("wafi" vs "Wafi") at the database,
+		// so simultaneous registrations cannot both win.
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_lower ON users (LOWER(username));`,
 		// R1.7 — the account asked for a password reset (no email: the admin
 		// list is where it surfaces).
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_requested_at TIMESTAMPTZ;`,
@@ -256,7 +261,8 @@ func (p *PostgresStore) GetUserByID(ctx context.Context, id string) (domain.User
 }
 
 func (p *PostgresStore) GetUserByUsername(ctx context.Context, username string) (domain.User, error) {
-	return p.get(ctx, "username = $1", username)
+	// D85 — "wafi" and "Wafi" are the same player name.
+	return p.get(ctx, "LOWER(username) = LOWER($1)", username)
 }
 
 // ListUsers returns every account, oldest first (the bootstrap admin leads).
