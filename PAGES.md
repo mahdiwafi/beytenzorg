@@ -125,6 +125,9 @@ one screen without an account, and a player looks for their own name.
   (no award), sized over that view's own pool.
 - The header states the difference in one line ("N provisional players marked —
   placements are a preview") so nobody mistakes the Everyone placement for an award.
+- The subtitle carries **How are ratings counted?**, linking to the guide's RP
+  section (`/how-to#ratings`) — the same explanation is reachable from the match
+  history heading.
 - **A signed-in visitor also gets a season picker** beside the view toggle (D76).
   A signed-out visitor never sees it and always reads the **default** board; the
   API refuses a named season without a token, so the dropdown is not the only
@@ -225,7 +228,8 @@ queue.
   calibrated, W/L/D, games played, **win %**.
 - **Match history**, newest first: **opponent** (a guest's bracket name counts),
   **±RP** that match moved them, **event**, **date**. A guest opponent has no ±RP for
-  their side.
+  their side. The heading links to **How are ratings counted?**
+  (`/how-to#ratings`) so the ±RP number is explainable in one tap.
 - `/me` additionally: upload/replace avatar, and the links out (all matches, my
   registrations, **account settings** — the D78 home for `/account`).
 - Same component for yourself and for others; only the actions differ.

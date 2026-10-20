@@ -125,7 +125,7 @@ export function HowTo() {
         ))}
       </ol>
 
-      <section className="guide-section">
+      <section id="ratings" className="guide-section" style={{ scrollMarginTop: 90 }}>
         <div className="section-head">
           <h2 className="h2">{t("How Rank Points are scored")}</h2>
         </div>

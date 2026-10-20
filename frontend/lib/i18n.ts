@@ -126,6 +126,7 @@ const ID: Record<string, string> = {
   "Season": "Musim",
   "Rank Points": "Poin Peringkat",
   "resets each season": "direset setiap musim",
+  "How are ratings counted?": "Bagaimana rating dihitung?",
   "Leaderboard view": "Tampilan papan peringkat",
   "Everyone": "Semua",
   "Ranked only": "Hanya berperingkat",

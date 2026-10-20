@@ -93,6 +93,10 @@ export function PlayerProfile({
                 {card.username}
               </Link>{" "}
               · {t(matches.length === 1 ? "{n} rated match" : "{n} rated matches", { n: matches.length })}
+              {" · "}
+              <Link className="link" href="/how-to#ratings">
+                {t("How are ratings counted?")}
+              </Link>
             </p>
           </div>
         </header>

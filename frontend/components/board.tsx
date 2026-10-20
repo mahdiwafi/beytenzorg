@@ -131,7 +131,10 @@ export function Board({ board: defaultBoard }: { board: Leaderboard | null }) {
           </p>
           <h1>{t("Leaderboard")}</h1>
           <p className="board-sub">
-            <b>{t("Rank Points")}</b> · {t("resets each season")}
+            <b>{t("Rank Points")}</b> · {t("resets each season")} ·{" "}
+            <Link className="link" href="/how-to#ratings">
+              {t("How are ratings counted?")}
+            </Link>
           </p>
           <div className="board-controls">
             <div className="board-modes" role="group" aria-label={t("Leaderboard view")}>
