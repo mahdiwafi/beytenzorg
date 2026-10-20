@@ -669,8 +669,8 @@ const ID: Record<string, string> = {
     "Di lokasi, buka Pendaftaran dan tunjukkan QR meja-mu. Admin memindainya untuk memverifikasimu — atau menandaimu datang terlambat — lalu memasukkkanmu ke bagan. QR-mu tetap berfungsi tanpa dek.",
   "Open my registrations": "Buka pendaftaranku",
   "Play your matches": "Mainkan pertandinganmu",
-  "The event starts with a round-robin group stage, then a top cut for the qualifiers. Each game is first to 4 rounds. Tell the admin the final score — the bracket keeps it.":
-    "Event dimulai dengan babak grup round-robin, lalu top cut untuk yang lolos. Setiap game dimenangkan oleh yang pertama meraih 4 ronde. Beri tahu admin skor akhirnya — bagan yang menyimpannya.",
+  "The event starts with a round-robin group stage, then a top cut for the qualifiers. Each game is first to 4 points. Results are recorded in the event's Challonge bracket as you play — the app syncs the finished bracket, so there is nothing to submit here.":
+    "Event dimulai dengan babak grup round-robin, lalu top cut untuk yang lolos. Setiap game dimenangkan oleh yang pertama meraih 4 poin. Hasil dicatat di bagan Challonge event saat kalian bermain — aplikasi menyinkronkan bagan yang sudah selesai, jadi tidak ada yang perlu dikirim di sini.",
   "Get your Rank Points": "Dapatkan Poin Peringkatmu",
   "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your RP appears after 5 rated matches, tagged Provisional. The board's Everyone view places you alongside the whole field, clearly marked; Ranked only is the official board, and you join it at 15.":
     "Saat bagan selesai dan admin menyinkronkannya, setiap pertandingan yang dimainkan menjadi Poin Peringkat. RP-mu muncul setelah 5 pertandingan berperingkat, bertanda Sementara. Tampilan Semua di papan menempatkanmu bersama seluruh peserta, dengan tanda jelas; Hanya berperingkat adalah papan resmi, dan kamu masuk di 15.",

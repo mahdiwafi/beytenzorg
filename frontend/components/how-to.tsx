@@ -35,7 +35,7 @@ const STEPS: Step[] = [
   {
     n: "04",
     title: "Play your matches",
-    body: "The event starts with a round-robin group stage, then a top cut for the qualifiers. Each game is first to 4 rounds. Tell the admin the final score — the bracket keeps it.",
+    body: "The event starts with a round-robin group stage, then a top cut for the qualifiers. Each game is first to 4 points. Results are recorded in the event's Challonge bracket as you play — the app syncs the finished bracket, so there is nothing to submit here.",
   },
   {
     n: "05",
