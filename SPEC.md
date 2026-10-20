@@ -25,8 +25,10 @@ A **leaderboard-first** web app for the Beytenzorg Beyblade X community.
    to register, walk to the desk, show your **desk QR**. The admin scans it and
    presses one of two buttons — **Verified** or **Arriving Late** — which records
    payment + verification and puts the player in the Challonge bracket, so the
-   bracket fills as the desk clears people (D55). Declaring a deck (parts + one
-   photo) is **optional**; the desk check uses it when it is there (D58).
+   bracket fills as the desk clears people (D55). A player still on the way is
+   added as `<username> (OTW)` so the bracket itself shows who is late; the
+   marker comes off when the desk marks them Verified (D88). Declaring a deck
+   (parts + one photo) is **optional**; the desk check uses it when it is there (D58).
 4. When the event's Challonge bracket is **finished**, the admin syncs it: every
    match is replayed **from the final to the first**, the season's RP is
    recomputed, and only then does the public board move (D57/D59). An unfinished
@@ -57,7 +59,7 @@ considered and dropped (D38).
 - **Season** — a competitive window of **~3 months**. RP and calibration reset at its start.
 - **Tournament (event)** — one tournament day inside a season. Yields **≥8 rated matches per participant** — enough to reveal their RP in a single tournament, and two such events clear the **15-match** calibration gate (R8.4/D69/D72).
 - **Deck** — the bey(s) a participant brings; each **bey = 1 Blade + 1 Ratchet + 1 Bit** (parts from the catalog). **Optional** since D58: offered, never required.
-- **Verify mark** — what the desk recorded about a registration: **Verified** (the player was at the table) or **Arriving Late** (verified, but not there yet). Both are verified; both enter the bracket (D55).
+- **Verify mark** — what the desk recorded about a registration: **Verified** (the player was at the table) or **Arriving Late** (verified, but not there yet). Both are verified; both enter the bracket (D55). The bracket name carries ` (OTW)` while the mark is Arriving Late and loses it on Verified (D88).
 - **Format (G)** — the event rule for how many beys each player registers (`1G`/`3G`/`4G`/`5G`), stored as the event's `deck_size`.
 - **Calibration** — at **5 rated matches** the player's RP becomes visible, tagged **Provisional**; at **15** they are calibrated, the tag clears, and they join the official ranked bands (D69/D72). The board has **two views** (D74): **Everyone** ranks calibrated and provisional players together with the provisional rows marked, so a player can see their placement; **Ranked only** is the real result, calibrated players alone. Players under five games have no visible RP and stay unranked under **Calibrating** in the Everyone view. There is **no separate leaderboard window**: bands render from the first calibrated player (D24).
 - **Band** — the percentile group a calibrated player sits in: **Top 20%**, **Top 60%**, then **Participant** (the remainder, with no award).
@@ -94,9 +96,13 @@ considered and dropped (D38).
 
    Either button records *paid + verified* **and adds the player to the event's
    Challonge bracket**, which is how the bracket fills as the desk clears people.
+   **Arriving Late** adds the participant as `<username> (OTW)` so the bracket
+   shows who has not arrived (D88).
 7. **Re-scanning later upgrades the mark**: an **Arriving Late** player who turns up
-   is verified again from the same QR, and the mark becomes **Verified** (R5.3). The
-   queue can be filtered to exactly the players still marked Arriving Late (R5.6).
+   is verified again from the same QR, and the mark becomes **Verified** (R5.3); the
+   same bracket participant is renamed to `<username>`, so the `(OTW)` marker comes
+   off (D88). The queue can be filtered to exactly the players still marked Arriving
+   Late (R5.6).
 8. **When the bracket is finished**, the admin runs the **RP sync** (R10): the
    matches are folded final-first, the season is rebuilt, and the public board moves.
 
@@ -269,27 +275,28 @@ Tests are written against these IDs (R = requirement, AC = acceptance criterion)
 
 ### R5 Admin verification at the desk (paid + verify + bracket)
 - R5.1 The desk page shows the registration with its declared parts and its single deck photo **when it has them** — both are optional (D58) — and shows nothing where they are absent.
-- R5.2 The desk action is a **pair of buttons** (D55): **Verified** (the player is at the table; payment settled and any deck checked) and **Arriving Late** (verified without being there — checked over chat, or on the way). Either one records *paid + verified* **and adds the player to the event's Challonge bracket** (R6.1), so the bracket fills as the desk verifies people.
-- R5.3 The mark is **changeable in the upgrade direction**: as long as the player has not been marked Verified, re-scanning their QR shows the registration with the buttons again, and pressing **Verified** upgrades an Arriving Late player. Re-pressing the mark they already have changes nothing.
+- R5.2 The desk action is a **pair of buttons** (D55): **Verified** (the player is at the table; payment settled and any deck checked) and **Arriving Late** (verified without being there — checked over chat, or on the way). Either one records *paid + verified* **and adds the player to the event's Challonge bracket** (R6.1), so the bracket fills as the desk verifies people. **Arriving Late** adds the participant under `<username> (OTW)`; **Verified** adds the plain `<username>` (D88). The marker is bracket display only — the app account, session token, username, leaderboard row and participant id are unchanged.
+- R5.3 The mark is **changeable in the upgrade direction**: as long as the player has not been marked Verified, re-scanning their QR shows the registration with the buttons again, and pressing **Verified** upgrades an Arriving Late player. Upgrading renames that same Challonge participant from `<username> (OTW)` to `<username>` — same participant id, so RP sync is unaffected — and the response says the marker is off. Re-pressing the mark they already have changes nothing. A failed rename does not undo the verification: the desk message says the bracket name still says `(OTW)` and pressing Verified again retries (D88).
 - R5.4 Admin actions that remain, and that matter only when a deck was declared: **request retake** (note + back to `submitted`), **record/correct a bey's parts**, and **capture the deck photo** themselves.
 - R5.5 The admin resolves a participant's **proof code** — scanned from their QR or typed — straight to that registration, instead of matching a username by eye in the queue (D39). This is how the desk check starts: the code is on the participant's card from registration (D58), and a scan opens the **desk page** (`/scan?code=…`) with the registration and nothing above it (D48). The player's **username is the heading of the resolved registration**, rendered with the code (D62), so a mis-scanned or mistyped code is obvious *before* either button is pressed.
 - R5.6 The event queue carries each registration's **verify mark**, **flags** the players still marked Arriving Late, and can be **filtered** to exactly those (`?mark=arriving_late`) — the short list of people to chase — while the unfiltered queue orders them first.
 - R5.7 On verification, forward the record to the configured WhatsApp adapter when a deck photo exists (mock in dev/test; deferred in production — D31).
-- **AC-R5.1** Given a `registered` or `submitted` registration, when the admin presses **Verified** or **Arriving Late**, then the status becomes `confirmed`, the mark is stored, `confirmed_at` is set, and the player is added to the bracket (`added_to_bracket`, Challonge participant id stored) — one action at the desk, not two.
+- **AC-R5.1** Given a `registered` or `submitted` registration, when the admin presses **Verified** or **Arriving Late**, then the status becomes `confirmed`, the mark is stored, `confirmed_at` is set, and the player is added to the bracket (`added_to_bracket`, Challonge participant id stored) — one action at the desk, not two. The Challonge participant is named `<username>` for Verified and `<username> (OTW)` for Arriving Late; the app username itself is unchanged in both cases.
 - **AC-R5.2** Given a registration with **no deck at all** — no beys, no photo — when the admin presses either button, then it verifies exactly as a full deck does (superseding the old full-deck gate, D58); given the event has no bracket linked yet, then the registration is still `confirmed` and the response says the add will happen on the next sync.
 - **AC-R5.3** Given admin "request retake" on a registration that has a deck photo, then the status reverts to `submitted` with the admin's note attached; a registration with no photo cannot be sent for a retake (`422`).
 - **AC-R5.4** Given a successful verification with a deck photo present, when the WhatsApp adapter is enabled, then a send is recorded (photo, username, event, parts); failures log and do not block the verification.
 - **AC-R5.5** Given a non-admin, when they call verify/retake/capture, then API returns `403`.
-- **AC-R5.6** Given a registration already marked Arriving Late and already in the bracket, when the admin presses **Verified** from a re-scan, then the mark becomes Verified, the status stays `added_to_bracket`, and **no second Challonge participant is created**; given the queue filtered by `mark=arriving_late`, then only not-yet-upgraded late players are listed.
+- **AC-R5.6** Given a registration already marked Arriving Late and already in the bracket, when the admin presses **Verified** from a re-scan, then the mark becomes Verified, the status stays `added_to_bracket`, **no second Challonge participant is created**, and the existing participant — the same id — is renamed from `<username> (OTW)` to `<username>`; given the queue filtered by `mark=arriving_late`, then only not-yet-upgraded late players are listed.
+- **AC-R5.8** Given an Arriving Late player whose bracket rename fails on upgrade, then the verification and mark still succeed and the response says the bracket name still says `(OTW)`; pressing Verified again retries the same idempotent rename. Given a registration with no Challonge participant id, then the upgrade is a no-op (there is nothing to rename).
 - **AC-R5.7** Given a proof code, when an admin resolves it (case and surrounding spaces forgiven), then the same registration detail the review queue serves is returned — the **player's username** and the mark included — an unknown code returns `404`, and a non-admin `403`.
 
 ### R6 Challonge add & bracket
-- R6.1 The desk verification **pushes the participant into the event's Challonge bracket** — **by their app username**, the only name the app knows — and stores the returned Challonge participant id → `added_to_bracket`. **No Challonge username is collected anywhere** (D56).
+- R6.1 The desk verification **pushes the participant into the event's Challonge bracket** — **by their app username**, the only name the app knows, with ` (OTW)` appended while their mark is Arriving Late (D88) — and stores the returned Challonge participant id → `added_to_bracket`. The stored id, never the name, is what links the account to its bracket participant (D34), so a later rename cannot break RP sync. **No Challonge username is collected anywhere** (D56).
 - R6.2 The bracket is one the **admin created in the club's community** on Challonge and **linked to the event by URL** (R2.5). The app never creates, renames or deletes a tournament; an event with no link simply has no bracket yet (the desk still verifies — R5.2).
 - R6.3 Challonge errors surface clearly; state stays retryable. A failure to add never un-verifies the player.
 - R6.5 From an **event card**, the admin can run one idempotent action that **adds every verified participant** (`confirmed`) to the linked bracket — never unverified ones, and never twice (`added_to_bracket` ones are skipped). Response summarises the run: bracket link, added / already-added / not-verified counts, and any per-registration failures (which stay retryable).
 - R6.6 From an **event card**, any **signed-in** user can **view all matches** played on the event's bracket — every round of the group stage and the double-elimination top cut — fully paginated from Challonge (so none are silently dropped), resolved with the players' names, scores, winner and **draw** flag, and grouped by stage. A bracket that is linked but still has **no participants** has no matches to read: it returns an empty view (200) and the panel says no matches have been played yet, rather than surfacing a Challonge error (D82). Match history is login-only (D40); the *results* are public, the endpoint is not.
-- **AC-R6.1** Given a `confirmed` registration for an event with a community bracket link, when the admin verifies it (R5.2) or adds it, then a Challonge participant **named with the app username** is created through the community-scoped route, the id is stored, and the status becomes `added_to_bracket`.
+- **AC-R6.1** Given a `confirmed` registration for an event with a community bracket link, when the admin verifies it (R5.2) or adds it, then a Challonge participant **named with the app username** is created through the community-scoped route — `<username> (OTW)` when the mark is Arriving Late, plain `<username>` otherwise — the id is stored, and the status becomes `added_to_bracket`.
 - **AC-R6.2** Given a `confirmed` registration for an event with **no** bracket link, when the admin presses a desk button, then the player is verified and stays `confirmed` (no tournament is created anywhere), and the event-card sync adds them once a bracket is linked.
 - **AC-R6.3** Given Challonge unreachable/erroring, when the admin adds or verifies, then API returns a clear error and the registration remains `confirmed` (retryable) with its verify mark intact.
 - **AC-R6.5** Given an event card for an event whose bracket is linked and which has `confirmed` participants, when admin runs the sync action, then every un-bracketed `confirmed` participant is added once and the response reports added / already-added / not-verified counts.
