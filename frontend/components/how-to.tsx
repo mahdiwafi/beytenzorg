@@ -23,7 +23,7 @@ const STEPS: Step[] = [
   {
     n: "02",
     title: "Join an event",
-    body: "Open Events, or tap the join link or QR the organizer shares. Registering here is free; the event's entry fee, if any, is paid at the desk. Your deck details are optional and can be filled in later.",
+    body: "Open Events, or tap the join link or QR the organizer shares. The event's entry fee, if any, is paid at the desk — by QR or cash — when you check in. Your deck details are optional and can be filled in later.",
     link: { href: "/events", label: "Browse events" },
   },
   {

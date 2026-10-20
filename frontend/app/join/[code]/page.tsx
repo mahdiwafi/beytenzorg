@@ -156,6 +156,7 @@ export default function JoinPage() {
               {ev.is_rated ? ` · ${t("rated")}` : ` · ${t("friendly")}`}
             </p>
             <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : t("Free")}</p>
+            {ev.price_idr > 0 && <p className="muted">{t("Paid at the desk — QR or cash.")}</p>}
             {ev.notes && <p className="muted">{ev.notes}</p>}
 
             {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}

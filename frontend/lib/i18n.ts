@@ -287,6 +287,7 @@ const ID: Record<string, string> = {
   "rated": "berperingkat",
   "friendly": "persahabatan",
   "Free": "Gratis",
+  "Paid at the desk — QR or cash.": "Dibayar di meja — QR atau tunai.",
   "Bracket ↗": "Bracket ↗",
   "{n} group matches": "{n} pertandingan grup",
   "{n} final matches": "{n} pertandingan final",
@@ -661,8 +662,8 @@ const ID: Record<string, string> = {
   "Sign up with an email and password. Pick a username — it is the name the bracket and the leaderboard will show for you.":
     "Daftar dengan email dan kata sandi. Pilih nama pengguna — itulah nama yang tampil untukmu di bagan dan papan peringkat.",
   "Join an event": "Ikuti event",
-  "Open Events, or tap the join link or QR the organizer shares. Registering here is free; the event's entry fee, if any, is paid at the desk. Your deck details are optional and can be filled in later.":
-    "Buka Event, atau ketuk tautan gabung atau QR yang dibagikan penyelenggara. Pendaftaran di sini gratis; biaya masuk event, jika ada, dibayar di meja. Detail dek opsional dan bisa diisi nanti.",
+  "Open Events, or tap the join link or QR the organizer shares. The event's entry fee, if any, is paid at the desk — by QR or cash — when you check in. Your deck details are optional and can be filled in later.":
+    "Buka Event, atau ketuk tautan gabung atau QR yang dibagikan penyelenggara. Biaya masuk event, jika ada, dibayar di meja — lewat QR atau tunai — saat check-in. Detail dek opsional dan bisa diisi nanti.",
   "Browse events": "Jelajahi event",
   "Check in at the desk": "Check-in di meja",
   "At the venue, open Registrations and show your desk QR. The desk scans it to verify you — or to mark you arriving late — and adds you to the event's Challonge bracket when it is linked. Your QR works without a deck.":

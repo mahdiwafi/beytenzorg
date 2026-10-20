@@ -53,6 +53,7 @@ export function EventsPanel(props: {
                   {ev.is_rated ? ` · ${t("rated")}` : ` · ${t("friendly")}`}
                 </p>
                 <p className="price">{ev.price_idr > 0 ? fmtPrice(ev.price_idr) : t("Free")}</p>
+                {ev.price_idr > 0 && <p className="muted">{t("Paid at the desk — QR or cash.")}</p>}
                 {ev.challonge_url && (
                   <div className="row">
                     <a className="link" href={ev.challonge_url} target="_blank" rel="noreferrer">{t("Bracket ↗")}</a>
