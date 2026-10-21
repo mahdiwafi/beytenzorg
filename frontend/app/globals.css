@@ -1051,6 +1051,23 @@ input[type="datetime-local"].input {
   background: var(--lime-soft);
   box-shadow: var(--glow);
 }
+/* The identity column takes the leftover width, but a long run with no spaces
+   (a username like "trytouchthesky") must break inside it rather than paint
+   over the status pill. The pill and photo count keep their full size. */
+.queue-who {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.queue-item > .status,
+.queue-item > .chip,
+.queue-item > .queue-meta {
+  flex: 0 0 auto;
+}
+.queue-meta {
+  white-space: nowrap;
+}
 
 .part-grid {
   display: flex;

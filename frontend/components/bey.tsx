@@ -1046,7 +1046,7 @@ export function AdminReview({
               onClick={() => open(r.id)}
               className={`queue-item${selectedId === r.id ? " is-active" : ""}`}
             >
-              <div style={{ textAlign: "left", flex: 1, minWidth: 0 }}>
+              <div className="queue-who">
                 <div style={{ fontWeight: 700 }}>{r.username}</div>
                 {/* D91 — email is superadmin-only; a desk session receives
                     no email field, so this line simply does not render. */}
@@ -1055,7 +1055,7 @@ export function AdminReview({
               {/* Who has not turned up yet, at a glance (D55). */}
               {r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
               <StatusPill status={r.status} />
-              <span className="muted" style={{ whiteSpace: "nowrap" }}>
+              <span className="queue-meta muted">
                 {r.has_photo ? `📷 ${r.bey_count}/${deck}` : t("no photo · {count}/{deck}", { count: r.bey_count, deck })}
               </span>
             </button>
