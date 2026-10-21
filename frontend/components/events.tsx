@@ -41,7 +41,7 @@ export function EventsPanel(props: {
             const isViewing = ev.id === viewingId;
             return (
               <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
-                <div className="between">
+                <div className="card-head">
                   <h3 className="card-title">{ev.name}</h3>
                   <span className="status" style={dot(statusColor(ev.status))}>{t(statusLabel(ev.status))}</span>
                 </div>

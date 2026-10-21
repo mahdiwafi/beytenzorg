@@ -146,7 +146,7 @@ export default function JoinPage() {
       <main className="app">
         <div className="stack">
           <article className="panel panel--cream rise">
-            <div className="between">
+            <div className="card-head">
               <h1 className="h2" style={{ margin: 0 }}>{ev.name}</h1>
               <span className="status" style={dot(statusColor(ev.status))}>{t(statusLabel(ev.status))}</span>
             </div>

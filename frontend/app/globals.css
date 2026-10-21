@@ -311,6 +311,24 @@ select {
   flex-wrap: wrap;
 }
 
+/* A card title and its status pill stay on one row. `.between` wraps by
+   default, which sent a long event name's pill onto its own left-aligned line
+   (the title and the pill together were wider than the card). Here the title
+   wraps inside its own column and the pill keeps the top-right corner. */
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.card-head > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.card-head > .status {
+  flex: 0 0 auto;
+}
+
 .section-head {
   display: flex;
   align-items: flex-end;
