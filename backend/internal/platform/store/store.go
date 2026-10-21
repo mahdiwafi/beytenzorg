@@ -45,6 +45,11 @@ type Store interface {
 	GetEventByJoinCode(ctx context.Context, code string) (domain.Event, error)
 	UpdateEvent(ctx context.Context, e domain.Event) error  // ErrJoinCodeTaken when the code is another event's
 	ListEvents(ctx context.Context) ([]domain.Event, error) // SeasonName populated
+	// EventHasMatches reports whether any synced result is stamped with this
+	// event. It gates moving an event to another season (R2.8): once results
+	// exist, the season is fixed, because match rows carry the season they
+	// were folded into.
+	EventHasMatches(ctx context.Context, eventID string) (bool, error)
 
 	// Registrations (R3)
 	CreateRegistration(ctx context.Context, r domain.Registration) (domain.Registration, error)

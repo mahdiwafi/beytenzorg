@@ -515,10 +515,22 @@ export function listAllEvents(token: string) {
   return request<{ events: EventView[] }>("/api/admin/events", token);
 }
 
+// R2.8 — the admin's edit. `challonge_url: ""` clears the link (the app never
+// creates a tournament, so an event may sit without one until the admin builds
+// it in the club's community and pastes the URL). `season_id` moves the event
+// to another leaderboard until its results have been synced.
 export function updateEvent(
   token: string,
   id: string,
-  patch: { status?: EventStatus; name?: string; price_idr?: number; date?: string; deck_size?: number },
+  patch: {
+    status?: EventStatus;
+    name?: string;
+    price_idr?: number;
+    date?: string;
+    deck_size?: number;
+    season_id?: string;
+    challonge_url?: string;
+  },
 ) {
   return request<EventView>(`/api/events/${id}`, token, {
     method: "PATCH",

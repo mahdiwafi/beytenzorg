@@ -56,14 +56,21 @@ func (s *Service) ListSeasons(ctx context.Context) ([]domain.Season, error) {
 //     (D36 — everything managed here is rated); DeckSize defaults to 1 (a "1G"
 //     event) when 0 or negative.
 //   - On update: empty scalars mean "keep existing"; IsRated nil means keep;
-//     DeckSize 0 or negative means keep the existing format.
+//     DeckSize 0 or negative means keep the existing format. SeasonID may move
+//     the event to another season (the leaderboard it counts toward) until
+//     results have been synced; ChallongeURL nil means keep and an empty
+//     string clears the link (R2.8).
 type EventInput struct {
-	SeasonID     string
-	Name         string
-	Date         time.Time
-	Location     string
-	Notes        string
-	PriceIDR     int64
+	SeasonID string
+	Name     string
+	Date     time.Time
+	Location string
+	Notes    string
+	PriceIDR int64
+	// PriceIDRSet lets an update store 0 as a real price (a free event). The
+	// zero value keeps the existing price, which is what an omitted JSON field
+	// means; create ignores it.
+	PriceIDRSet  bool
 	DeckSize     int
 	Status       domain.EventStatus
 	IsRated      *bool
@@ -119,6 +126,26 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 	if err != nil {
 		return domain.Event{}, err
 	}
+	// R2.8 — the event's season is the leaderboard it feeds and can be
+	// corrected after creation. It is fixed once results have been synced:
+	// match rows already carry the season they were folded into, so moving the
+	// event would split its results across two boards.
+	seasonID := existing.SeasonID
+	if in.SeasonID != "" && in.SeasonID != existing.SeasonID {
+		season, err := s.st.GetSeason(ctx, in.SeasonID)
+		if err != nil {
+			return domain.Event{}, err
+		}
+		hasResults, err := s.st.EventHasMatches(ctx, eventID)
+		if err != nil {
+			return domain.Event{}, err
+		}
+		if hasResults {
+			return domain.Event{}, domain.ErrEventHasResults
+		}
+		existing.SeasonName = season.Name
+		seasonID = season.ID
+	}
 	name := firstNonEmpty(in.Name, existing.Name)
 	location := firstNonEmpty(in.Location, existing.Location)
 	notes := firstNonEmpty(in.Notes, existing.Notes)
@@ -127,7 +154,7 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 		date = existing.Date
 	}
 	price := in.PriceIDR
-	if price == 0 {
+	if price == 0 && !in.PriceIDRSet {
 		price = existing.PriceIDR
 	}
 	deck := in.DeckSize
@@ -146,20 +173,26 @@ func (s *Service) UpdateEvent(ctx context.Context, eventID string, in EventInput
 	if url == nil {
 		url = existing.ChallongeURL
 	}
-	ev, err := buildEvent(existing.SeasonID, name, date, location, notes, price, deck, status, isRated, url)
+	ev, err := buildEvent(seasonID, name, date, location, notes, price, deck, status, isRated, url)
 	if err != nil {
 		return domain.Event{}, err
 	}
 	ev.ID = existing.ID
+	// Carry the joined season name so the response can render immediately.
+	ev.SeasonName = existing.SeasonName
+	ev.CreatedAt = existing.CreatedAt
 	// The join code is minted once and never re-rolled: a link already shared in
 	// a group chat has to keep opening the same event (R2.4).
 	ev.JoinCode = existing.JoinCode
-	// Keep the bracket id unless the Challonge link itself changed; a new link
-	// is (re)resolved or auto-created on the next add-to-bracket (R6).
-	if in.ChallongeURL != nil {
-		ev.ChallongeTournamentID = ""
-	} else {
+	// Keep the resolved bracket id when the link is unchanged — an edit that
+	// only fixes a name must not require another Challonge lookup, and must not
+	// forget the bracket while Challonge is down. A new or cleared link drops
+	// the id, and the next add/sync resolves it (R6). The app never creates a
+	// tournament (D56/D92).
+	if sameBracketURL(existing.ChallongeURL, ev.ChallongeURL) {
 		ev.ChallongeTournamentID = existing.ChallongeTournamentID
+	} else {
+		ev.ChallongeTournamentID = ""
 	}
 	return ev, s.st.UpdateEvent(ctx, ev)
 }
@@ -193,6 +226,19 @@ func buildEvent(seasonID, name string, date time.Time, location, notes string,
 // data: value would be script execution for every visitor who clicks "Bracket"
 // — a stored XSS even though only an admin can type it. An empty value clears
 // the link.
+// sameBracketURL compares two normalized links, treating two nils (or two
+// empty strings) as unchanged.
+func sameBracketURL(a, b *string) bool {
+	av, bv := "", ""
+	if a != nil {
+		av = *a
+	}
+	if b != nil {
+		bv = *b
+	}
+	return av == bv
+}
+
 func safeBracketURL(url *string) (*string, bool) {
 	if url == nil {
 		return nil, true

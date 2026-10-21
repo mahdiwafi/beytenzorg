@@ -292,23 +292,29 @@ func (s *Server) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		SeasonID     string    `json:"season_id"` // R2.8 — move the event's leaderboard
 		Name         string    `json:"name"`
 		Date         time.Time `json:"date"`
 		Location     string    `json:"location"`
 		Notes        string    `json:"notes"`
-		PriceIDR     int64     `json:"price_idr"`
+		PriceIDR     *int64    `json:"price_idr"` // present → store it, including 0 (free)
 		DeckSize     int       `json:"deck_size"`
 		Status       string    `json:"status"`
 		IsRated      *bool     `json:"is_rated"`
-		ChallongeURL *string   `json:"challonge_url"`
+		ChallongeURL *string   `json:"challonge_url"` // "" clears the link
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	var price int64
+	if in.PriceIDR != nil {
+		price = *in.PriceIDR
+	}
 	ev, err := s.eventsSvc.UpdateEvent(r.Context(), r.PathValue("id"), events.EventInput{
-		Name: in.Name, Date: in.Date, Location: in.Location, Notes: in.Notes,
-		PriceIDR: in.PriceIDR, DeckSize: in.DeckSize,
+		SeasonID: in.SeasonID,
+		Name:     in.Name, Date: in.Date, Location: in.Location, Notes: in.Notes,
+		PriceIDR: price, PriceIDRSet: in.PriceIDR != nil, DeckSize: in.DeckSize,
 		Status:  domain.EventStatus(in.Status),
 		IsRated: in.IsRated, ChallongeURL: in.ChallongeURL,
 	})
@@ -588,7 +594,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
 	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
-		errors.Is(err, domain.ErrNoBracket):
+		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())

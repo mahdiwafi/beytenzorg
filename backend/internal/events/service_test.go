@@ -207,6 +207,129 @@ func TestDeckSize_DefaultIs1G_And3GStored(t *testing.T) {
 
 // D17: a negative deck size is rejected; updating without deck_size keeps the
 // existing format.
+// R2.8 — an admin edits the event's name, date, price, Challonge link and the
+// season (leaderboard) it counts toward. A nil link keeps the current one; an
+// empty string clears it so the admin can go back to "no bracket yet".
+func TestR2_8_UpdateEvent_AllEditableFields(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestSvc(t)
+	now := time.Now().UTC()
+	first, _ := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	second, _ := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-2", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	link := "https://challonge.com/blaze"
+	ev, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: first.ID, Name: "Blaze Cup", Date: now.Add(24 * time.Hour),
+		PriceIDR: 50000, Status: domain.EventStatusDraft, ChallongeURL: &link,
+	})
+	if err != nil {
+		t.Fatalf("create event: %v", err)
+	}
+	// Pretend the link has already been resolved against Challonge. An edit
+	// that leaves the link alone must keep that id.
+	stored, err := st.GetEvent(ctx, ev.ID)
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	stored.ChallongeTournamentID = "77"
+	if err := st.UpdateEvent(ctx, stored); err != nil {
+		t.Fatalf("store resolved id: %v", err)
+	}
+	renamedOnly, err := svc.UpdateEvent(ctx, ev.ID, EventInput{Name: "Blaze Cup Renamed"})
+	if err != nil {
+		t.Fatalf("rename only: %v", err)
+	}
+	if renamedOnly.ChallongeTournamentID != "77" {
+		t.Fatalf("resolved id after rename = %q, want 77 kept", renamedOnly.ChallongeTournamentID)
+	}
+
+	newDate := now.Add(72 * time.Hour)
+	newLink := "https://challonge.com/blaze-edited"
+	edited, err := svc.UpdateEvent(ctx, ev.ID, EventInput{
+		SeasonID: second.ID, Name: "Blaze Cup Edited", Date: newDate,
+		PriceIDR: 75000, ChallongeURL: &newLink,
+	})
+	if err != nil {
+		t.Fatalf("update event: %v", err)
+	}
+	if edited.Name != "Blaze Cup Edited" || !edited.Date.Equal(newDate) ||
+		edited.PriceIDR != 75000 || edited.SeasonID != second.ID ||
+		edited.SeasonName != second.Name || edited.ChallongeURL == nil ||
+		*edited.ChallongeURL != newLink {
+		t.Fatalf("edited event = %+v", edited)
+	}
+	// Moving the bracket link must clear the resolved Challonge id: the new URL
+	// is resolved on the next add/sync, never pointed at the old tournament.
+	if edited.ChallongeTournamentID != "" {
+		t.Fatalf("challonge id = %q, want cleared", edited.ChallongeTournamentID)
+	}
+
+	// Nil keeps the link; empty clears it (create/edit flow R6.2).
+	kept, err := svc.UpdateEvent(ctx, ev.ID, EventInput{Name: "Kept"})
+	if err != nil {
+		t.Fatalf("update keeping link: %v", err)
+	}
+	if kept.ChallongeURL == nil || *kept.ChallongeURL != newLink {
+		t.Fatalf("link after nil update = %v, want %s", kept.ChallongeURL, newLink)
+	}
+	cleared, err := svc.UpdateEvent(ctx, ev.ID, EventInput{ChallongeURL: strPtr("")})
+	if err != nil {
+		t.Fatalf("clear link: %v", err)
+	}
+	if cleared.ChallongeURL != nil {
+		t.Fatalf("link after clear = %v, want nil", *cleared.ChallongeURL)
+	}
+
+	// An unknown target season is a normal not-found, not a silent keep.
+	if _, err := svc.UpdateEvent(ctx, ev.ID, EventInput{SeasonID: "missing"}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("missing season error = %v, want ErrNotFound", err)
+	}
+}
+
+// R2.8 — once the bracket's results are synced, the event's season is fixed:
+// the match rows already carry the season they were folded into.
+func TestR2_8_UpdateEvent_SeasonLockedAfterResults(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestSvc(t)
+	now := time.Now().UTC()
+	first, _ := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-1", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	second, _ := svc.CreateSeason(ctx, SeasonInput{
+		Name: "2026-2", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(200 * 24 * time.Hour),
+	})
+	ev, err := svc.CreateEvent(ctx, EventInput{
+		SeasonID: first.ID, Name: "Blaze Cup", Date: now.Add(24 * time.Hour),
+		Status: domain.EventStatusOpen,
+	})
+	if err != nil {
+		t.Fatalf("create event: %v", err)
+	}
+	if err := st.RecordMatch(ctx, domain.MatchResult{
+		SeasonID: first.ID, EventID: ev.ID, Source: "challonge", ExternalID: "m1",
+		A: domain.MatchSide{Name: "a"}, B: domain.MatchSide{Name: "b"}, ScoreA: 1,
+	}); err != nil {
+		t.Fatalf("record match: %v", err)
+	}
+
+	if _, err := svc.UpdateEvent(ctx, ev.ID, EventInput{SeasonID: second.ID}); !errors.Is(err, domain.ErrEventHasResults) {
+		t.Fatalf("season move after results = %v, want ErrEventHasResults", err)
+	}
+	// Other edits still work on a synced event.
+	renamed, err := svc.UpdateEvent(ctx, ev.ID, EventInput{Name: "Still editable"})
+	if err != nil {
+		t.Fatalf("rename synced event: %v", err)
+	}
+	if renamed.SeasonID != first.ID {
+		t.Fatalf("season = %s, want unchanged %s", renamed.SeasonID, first.ID)
+	}
+}
+
+func strPtr(s string) *string { return &s }
+
 func TestDeckSize_InvalidRejected_UpdateKeepsFormat(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestSvc(t)

@@ -151,15 +151,18 @@ ORDER BY e.date`)
 
 func (p *PostgresStore) UpdateEvent(ctx context.Context, e domain.Event) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE events SET name = $2, date = $3, location = $4, notes = $5,
-       price_idr = $6, deck_size = $7, status = $8, is_rated = $9, join_code = $10,
-       challonge_url = $11, challonge_tournament_id = $12
+UPDATE events SET season_id = $2, name = $3, date = $4, location = $5, notes = $6,
+       price_idr = $7, deck_size = $8, status = $9, is_rated = $10, join_code = $11,
+       challonge_url = $12, challonge_tournament_id = $13
 WHERE id = $1`,
-		e.ID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
+		e.ID, e.SeasonID, e.Name, e.Date, e.Location, e.Notes, e.PriceIDR, e.DeckSize,
 		string(e.Status), e.IsRated, e.JoinCode, e.ChallongeURL, e.ChallongeTournamentID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return p.whichEventConflict(ctx, e)
+		}
+		if isFKViolation(err) {
+			return domain.ErrNotFound // the target season does not exist
 		}
 		return err
 	}
@@ -167,6 +170,14 @@ WHERE id = $1`,
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// EventHasMatches reports whether any synced result is stamped with this event.
+func (p *PostgresStore) EventHasMatches(ctx context.Context, eventID string) (bool, error) {
+	var exists bool
+	err := p.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM matches WHERE event_id = $1)`, eventID).Scan(&exists)
+	return exists, err
 }
 
 func scanEvent(row pgx.Row) (domain.Event, error) {

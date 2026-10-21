@@ -1193,7 +1193,7 @@ export function AdminReview({
                     </a>
                   </p>
                 ) : (
-                  <p className="muted">{t("Build it in the club's Challonge community and set its URL on this event — the event-card sync then adds everyone verified.")}</p>
+                  <p className="muted">{t("Build it in the club's Challonge community, then add its URL with Edit event on /admin — the event-card sync then adds everyone verified.")}</p>
                 )}
               </div>
             )}

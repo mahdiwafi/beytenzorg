@@ -47,8 +47,9 @@ type Event struct {
 	// so a link already in a group chat keeps working.
 	JoinCode     string
 	ChallongeURL *string // two-stage Challonge bracket
-	// ChallongeTournamentID is the bracket's Challonge id. Empty until it is
-	// linked or auto-created on the first add-to-bracket (R6).
+	// ChallongeTournamentID is the bracket's Challonge id. Empty until the
+	// admin's link is resolved on the first add-to-bracket or sync (R6); the
+	// app never creates a tournament (D56).
 	ChallongeTournamentID string
 	CreatedAt             time.Time
 }
@@ -60,4 +61,9 @@ var (
 	// ErrJoinCodeTaken means a freshly minted join code (R2.4) collided with an
 	// existing event's, so the caller mints another one.
 	ErrJoinCodeTaken = errors.New("generated join code collided")
+	// ErrEventHasResults means an admin tried to move an event to another
+	// season after its bracket results were already synced. The match rows are
+	// stamped with the season they were folded into, so moving the event would
+	// point new results at one board while the old ones stayed on another.
+	ErrEventHasResults = errors.New("event already has synced results; its season cannot change")
 )

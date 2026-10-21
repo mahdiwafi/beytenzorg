@@ -334,14 +334,26 @@ func (m *MemoryStore) UpdateEvent(_ context.Context, e domain.Event) error {
 	if m.joinCodeTaken(e.JoinCode, e.ID) {
 		return domain.ErrJoinCodeTaken
 	}
-	// Season cannot move between seasons; keep the original season join.
-	if s, ok := m.seasonsByID[old.SeasonID]; ok {
+	// An admin may move an event to another season (R2.8); the service refuses
+	// that once results exist. Keep the join field in step with the target.
+	if s, ok := m.seasonsByID[e.SeasonID]; ok {
 		e.SeasonName = s.Name
 	}
-	e.SeasonID = old.SeasonID
 	e.CreatedAt = old.CreatedAt
 	m.eventsByID[e.ID] = e
 	return nil
+}
+
+// EventHasMatches reports whether any synced result points at this event.
+func (m *MemoryStore) EventHasMatches(_ context.Context, eventID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, match := range m.matchesByID {
+		if match.EventID == eventID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *MemoryStore) ListEvents(_ context.Context) ([]domain.Event, error) {

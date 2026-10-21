@@ -153,6 +153,60 @@ func TestAC_R2_2_NonAdminForbidden(t *testing.T) {
 	}
 }
 
+// R2.8 (HTTP): an admin edits name, date, price, Challonge link and the season
+// the event counts toward. The flow is link-later: create with no link, then
+// set it by editing, and the bracket sync/desk add uses it from then on.
+func TestR2_8_AdminEditsEventFieldsHTTP(t *testing.T) {
+	h, st := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	first := createSeason(t, h, admin)
+	start := ts(time.Now().Add(-time.Hour))
+	end := ts(time.Now().Add(200 * 24 * time.Hour))
+	rec, secondBody := doJSON(t, h, http.MethodPost, "/api/seasons",
+		`{"name":"2026-2","starts_at":"`+start+`","ends_at":"`+end+`"}`, admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create second season: got %d; body=%v", rec.Code, secondBody)
+	}
+	second, _ := secondBody["id"].(string)
+
+	// No Challonge link at creation is valid (R6.2/D56).
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events", eventBody(first, "draft", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event without link: got %d; body=%v", rec.Code, body)
+	}
+	evID, _ := body["id"].(string)
+	if body["challonge_url"] != nil {
+		t.Fatalf("new event link = %v, want nil", body["challonge_url"])
+	}
+
+	const link = "https://challonge.com/blaze-edited"
+	date := ts(time.Now().Add(72 * time.Hour))
+	patch := `{"season_id":"` + second + `","name":"Blaze Cup Edited","date":"` + date +
+		`","price_idr":75000,"challonge_url":"` + link + `"}`
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/events/"+evID, patch, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit event: got %d; body=%v", rec.Code, body)
+	}
+	if body["name"] != "Blaze Cup Edited" || body["price_idr"] != float64(75000) ||
+		body["season_id"] != second || body["season_name"] != "2026-2" ||
+		body["challonge_url"] != link {
+		t.Fatalf("edited event body = %v", body)
+	}
+
+	// Results freeze the season a synced event counts toward.
+	if err := st.RecordMatch(context.Background(), domain.MatchResult{
+		SeasonID: second, EventID: evID, Source: "challonge", ExternalID: "m1",
+		A: domain.MatchSide{Name: "a"}, B: domain.MatchSide{Name: "b"}, ScoreA: 1,
+	}); err != nil {
+		t.Fatalf("record match: %v", err)
+	}
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/events/"+evID,
+		`{"season_id":"`+first+`"}`, admin)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("move synced event: got %d, want 409; body=%v", rec.Code, body)
+	}
+}
+
 // AC-R2.4 (HTTP): the join code resolves with no token at all — the QR carries
 // the code and nothing else, so the person who scans it has no account — and it
 // forgives case and surrounding spaces. An unknown code is a plain 404, and the

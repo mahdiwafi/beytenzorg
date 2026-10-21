@@ -211,6 +211,43 @@ func TestAC_R6_2_NoLinkIs409HTTP(t *testing.T) {
 	}
 }
 
+// R2.8/D92 (HTTP): the link may arrive after the event has already run at the
+// desk. Verification works without one; adding the URL through the same edit
+// endpoint the admin form uses is what unlocks add-to-bracket.
+func TestR2_8_EditAddsLinkThenBracketAddHTTP(t *testing.T) {
+	const link = "https://challonge.com/blaze-later"
+	fake := &fakeR6API{
+		resolveTour: bracket.Tournament{ID: "88", URL: link},
+		addID:       701,
+	}
+	h, st, _ := newR6App(t, fake)
+	admin, _, evID, regID := seedR6Flow(t, h, st, "")
+
+	// No link: the add is refused (AC-R6.2), and the event still exists.
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("add before link: got %d, want 409; body=%v", rec.Code, body)
+	}
+
+	// The admin edits in the bracket URL.
+	rec, body = doJSON(t, h, http.MethodPatch, "/api/events/"+evID, `{"challonge_url":"`+link+`"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit link: got %d; body=%v", rec.Code, body)
+	}
+	if body["challonge_url"] != link {
+		t.Fatalf("event link = %v, want %s", body["challonge_url"], link)
+	}
+
+	// Now the same action succeeds.
+	rec, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/add-to-bracket", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add after link: got %d; body=%v", rec.Code, body)
+	}
+	if len(fake.addIn) != 1 || fake.addIn[0].Name != "blader_one" {
+		t.Fatalf("participant input = %+v", fake.addIn)
+	}
+}
+
 // AC-R6.3 (HTTP): a Challonge failure during a desk press returns a clear 502
 // that says the player *is* verified, the registration stays confirmed with its
 // mark intact (retryable), and pressing it again once Challonge is back adds

@@ -310,7 +310,15 @@ the one page they need on the day.
   The API enforces the same split: a staff token gets `403` from event updates and
   both syncs, so the hidden buttons are not the protection (D91).
 - Create season (name, start, end); create event (season, name, date, location,
-  **price**, status, **format**, optional **Challonge link**) — admin only.
+  **price**, status, **format**, optional **Challonge link**) — admin only. The
+  link may be left empty and added later (R2.8/D92): the app never creates a
+  tournament. An event with no link still takes registrations and desk
+  verifications; its card says so, and **Sync players to bracket** is disabled
+  until a URL is set.
+- **Edit event** on each admin card (R2.8): name, date, price, Challonge link and
+  **Leaderboard (season)**. An empty link clears it; the season can move only
+  while the event has no synced results (otherwise `409`), because the results
+  already belong to the old board.
 - **Public board** card (D77): choose which season the leaderboard shows to
   everyone — **Automatic** (the season whose dates cover today, showing that
   season's name) or a pinned season. This is the only control that changes what

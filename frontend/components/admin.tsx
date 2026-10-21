@@ -26,6 +26,7 @@ import {
   setUserDisabled,
   setUserRole,
   setUsername,
+  updateEvent,
 } from "@/lib/api";
 import { EventMatchesPanel } from "@/components/events";
 import { localeTag, useT } from "@/lib/i18n";
@@ -60,6 +61,7 @@ export function AdminPanel(props: {
   const [syncMsg, setSyncMsg] = useState<{ id: string; text: string; ok: boolean; bracketUrl?: string } | null>(null);
   const [ratingMsg, setRatingMsg] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [viewingMatchesId, setViewingMatchesId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   // R10: fold the bracket's finished matches into the season's Rank Points.
   // Idempotent, so the button doubles as the "did everything land?" repair.
@@ -132,7 +134,18 @@ export function AdminPanel(props: {
                 {t("Challonge bracket ↗")}
               </a>
             )}
+            {props.isAdmin && !ev.challonge_url && (
+              <p className="muted">
+                {t("No Challonge bracket linked yet — edit this event to add the URL. Registration and desk verification work now; players enter the bracket once the link exists.")}
+              </p>
+            )}
             <div className="row" style={{ alignItems: "center" }}>
+              {props.isAdmin && (
+                <button className="btn btn--ghost btn--sm"
+                  onClick={() => setEditingId(editingId === ev.id ? null : ev.id)}>
+                  {t(editingId === ev.id ? "Close edit" : "Edit event")}
+                </button>
+              )}
               {props.isAdmin &&
                 ["draft", "open", "closed", "completed"].map((st) => (
                   <button key={st} className="btn btn--ghost btn--sm"
@@ -154,8 +167,10 @@ export function AdminPanel(props: {
               {props.isAdmin && (
                 <>
                   <button className="btn btn--soft btn--sm"
-                    title={t("Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge — an event with no link is refused until one is set.")}
-                    disabled={syncing === ev.id}
+                    title={ev.challonge_url
+                      ? t("Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge.")
+                      : t("Add a Challonge link to this event first — the app never creates a tournament.")}
+                    disabled={syncing === ev.id || !ev.challonge_url}
                     onClick={() => syncBracket(ev.id)}>
                     {syncing === ev.id ? t("Syncing…") : t("Sync players to bracket")}
                   </button>
@@ -179,6 +194,15 @@ export function AdminPanel(props: {
             {/* R2.4 — the link the admin shares into the group chat, and the QR
                 printed on whatever gets handed out. */}
             <JoinShare ev={ev} />
+            {props.isAdmin && editingId === ev.id && (
+              <EventEditForm
+                token={props.token}
+                ev={ev}
+                seasons={props.seasons}
+                onSaved={() => { setEditingId(null); props.onAdminEvents(); }}
+                onCancel={() => setEditingId(null)}
+              />
+            )}
           </article>
         ))}
       </div>
@@ -601,8 +625,95 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
       </div>
       <p className="muted">{t("Format = how many beys each player must register (each bey = Blade + Ratchet + Bit). Events made here are always rated.")}</p>
       <input className="input" placeholder={t("Challonge link (optional)")} value={link} onChange={(e) => setLink(e.target.value)} />
+      <p className="muted">{t("No link yet? Leave it empty — create the event now, then add the URL after you build the bracket in the club's community.")}</p>
       {err && <p className="alert alert--err">{err}</p>}
       <button className="btn btn--primary" type="submit">{t("Create event")}</button>
     </form>
   );
+}
+
+// R2.8 — edit the fields an admin corrects after creation: name, date, price,
+// the Challonge link (the app never creates a tournament, so this may arrive
+// later), and the season whose leaderboard the event counts toward. The season
+// is locked by the API once results have been synced.
+function EventEditForm(props: {
+  token: string;
+  ev: EventView;
+  seasons: Season[];
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useT();
+  const [name, setName] = useState(props.ev.name);
+  const [date, setDate] = useState(toLocalDateTime(props.ev.date));
+  const [price, setPrice] = useState(String(props.ev.price_idr));
+  const [link, setLink] = useState(props.ev.challonge_url || "");
+  const [seasonId, setSeasonId] = useState(props.ev.season_id);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    const amount = Number(price);
+    if (!name.trim() || !date) { setErr(t("Name and date are required")); return; }
+    if (!Number.isFinite(amount) || amount < 0) { setErr(t("Price must be 0 or more")); return; }
+    setSaving(true);
+    try {
+      await updateEvent(props.token, props.ev.id, {
+        season_id: seasonId,
+        name: name.trim(),
+        date: new Date(date).toISOString(),
+        price_idr: Math.round(amount),
+        // "" clears the link; the service keeps it when the field is omitted.
+        challonge_url: link.trim(),
+      });
+      props.onSaved();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : t("Failed to save event"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="card" style={{ marginTop: 12 }} onSubmit={submit}>
+      <h4 className="card-title">{t("Edit event")}</h4>
+      <input className="input" placeholder={t("Event name")} value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="field">{t("Date & time")}
+        <input className="input" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
+      </label>
+      <div className="row">
+        <label className="field">{t("Price (IDR)")}
+          <input className="input" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+        </label>
+        <label className="field">{t("Leaderboard (season)")}
+          <select className="input" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}>
+            {props.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="muted">{t("The season is locked once this event's results have been synced to a leaderboard.")}</p>
+      <input className="input" placeholder={t("Challonge link (optional)")} value={link} onChange={(e) => setLink(e.target.value)} />
+      <p className="muted">{t("Leave the link empty until the bracket exists in the club's community. Players can register and be verified now; Sync players to bracket stays disabled until a link is set.")}</p>
+      {err && <p className="alert alert--err">{err}</p>}
+      <div className="row">
+        <button className="btn btn--primary" type="submit" disabled={saving}>
+          {saving ? t("Saving…") : t("Save event")}
+        </button>
+        <button className="btn btn--ghost" type="button" onClick={props.onCancel} disabled={saving}>
+          {t("Cancel")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// toLocalDateTime turns the API's ISO instant into the value a
+// datetime-local input expects, in the admin's own timezone.
+function toLocalDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

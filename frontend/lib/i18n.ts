@@ -652,6 +652,27 @@ const ID: Record<string, string> = {
   "Format must be 1G or more (1G = 1 bey, 3G = 3 beys…)":
     "Format harus 1G atau lebih (1G = 1 bey, 3G = 3 bey…)",
   "Failed to create event": "Gagal membuat event",
+  "No link yet? Leave it empty — create the event now, then add the URL after you build the bracket in the club's community.":
+    "Belum ada tautan? Biarkan kosong — buat event sekarang, lalu tambahkan URL setelah kamu membuat bagan di komunitas klub.",
+  "Edit event": "Edit event",
+  "Close edit": "Tutup edit",
+  "No Challonge bracket linked yet — edit this event to add the URL. Registration and desk verification work now; players enter the bracket once the link exists.":
+    "Belum ada bagan Challonge yang tertaut — edit event ini untuk menambahkan URL. Pendaftaran dan verifikasi meja tetap berjalan; pemain masuk bagan setelah tautannya ada.",
+  "Add a Challonge link to this event first — the app never creates a tournament.":
+    "Tambahkan tautan Challonge ke event ini dulu — aplikasi tidak pernah membuat turnamen.",
+  "Adds every verified player to the event's linked Challonge bracket. The bracket itself is built in the club's community on Challonge.":
+    "Menambahkan setiap pemain terverifikasi ke bagan Challonge event. Bagannya sendiri dibuat di komunitas klub di Challonge.",
+  "Name and date are required": "Nama dan tanggal wajib diisi",
+  "Price must be 0 or more": "Harga harus 0 atau lebih",
+  "Failed to save event": "Gagal menyimpan event",
+  "Leaderboard (season)": "Papan peringkat (musim)",
+  "The season is locked once this event's results have been synced to a leaderboard.":
+    "Musim terkunci setelah hasil event ini disinkronkan ke papan peringkat.",
+  "Leave the link empty until the bracket exists in the club's community. Players can register and be verified now; Sync players to bracket stays disabled until a link is set.":
+    "Biarkan tautan kosong sampai bagan ada di komunitas klub. Pemain tetap bisa mendaftar dan diverifikasi; Sinkronkan pemain ke bagan nonaktif sampai tautan diisi.",
+  "Save event": "Simpan event",
+  "Build it in the club's Challonge community, then add its URL with Edit event on /admin — the event-card sync then adds everyone verified.":
+    "Buat bagannya di komunitas Challonge klub, lalu tambahkan URL-nya lewat Edit event di /admin — sinkronisasi kartu event kemudian menambahkan semua orang yang sudah diverifikasi.",
   "Could not load the admin data.": "Gagal memuat data admin.",
   "Could not load the seasons.": "Gagal memuat musim.",
   "Update failed": "Pembaruan gagal",
