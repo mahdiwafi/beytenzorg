@@ -506,6 +506,13 @@ func currentUser(r *http.Request) auth.Claims {
 	return c
 }
 
+// isAdminRequest reports whether the verified session carries the superadmin
+// role. It is for shaping a response (D91 — email is admin-only), never for
+// access control; the route middleware does that.
+func isAdminRequest(r *http.Request) bool {
+	return domain.Role(currentUser(r).Role) == domain.RoleAdmin
+}
+
 func bearerToken(r *http.Request) string {
 	h := r.Header.Get("Authorization")
 	if strings.HasPrefix(h, "Bearer ") {

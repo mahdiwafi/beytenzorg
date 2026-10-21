@@ -121,7 +121,8 @@ export type AdminRegRow = {
   id: string;
   user_id: string;
   username: string;
-  email: string;
+  // D91 — omitted for desk staff; only an admin session receives it.
+  email?: string;
   status: RegistrationView["status"];
   admin_note: string;
   created_at: string;
@@ -139,7 +140,8 @@ export type AdminRegDetail = {
   event_id: string;
   user_id: string;
   username: string;
-  email: string;
+  // D91 — omitted for desk staff; only an admin session receives it.
+  email?: string;
   status: RegistrationView["status"];
   admin_note: string;
   created_at: string;

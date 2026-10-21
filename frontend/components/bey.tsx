@@ -1048,7 +1048,9 @@ export function AdminReview({
             >
               <div style={{ textAlign: "left", flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700 }}>{r.username}</div>
-                <div className="muted">{r.email}</div>
+                {/* D91 — email is superadmin-only; a desk session receives
+                    no email field, so this line simply does not render. */}
+                {r.email && <div className="muted">{r.email}</div>}
               </div>
               {/* Who has not turned up yet, at a glance (D55). */}
               {r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
@@ -1065,7 +1067,7 @@ export function AdminReview({
             <div className="between">
               <div>
                 <h3 className="h3" style={{ margin: 0 }}>{detail.username}</h3>
-                <p className="muted">{detail.email}</p>
+                {detail.email && <p className="muted">{detail.email}</p>}
               </div>
               <StatusPill status={detail.status} />
             </div>

@@ -161,11 +161,16 @@ func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		m := map[string]any{
 			"id": it.Registration.ID, "user_id": it.Registration.UserID,
-			"username": it.Username, "email": it.UserEmail,
-			"status": it.Registration.Status, "admin_note": it.Registration.AdminNote,
+			"username": it.Username,
+			"status":   it.Registration.Status, "admin_note": it.Registration.AdminNote,
 			"created_at": it.Registration.CreatedAt, "bey_count": it.BeyCount,
 			"has_photo": it.HasPhoto, "mark": it.Registration.CheckinMark,
 			"arriving_late": it.Registration.CheckinMark.ArrivingLate(),
+		}
+		// D91 — the desk works a player, not an account. Email is account data
+		// and stays on the superadmin switchboard; a staff token never sees it.
+		if isAdminRequest(r) {
+			m["email"] = it.UserEmail
 		}
 		if it.Registration.ConfirmedAt != nil {
 			m["confirmed_at"] = it.Registration.ConfirmedAt
@@ -183,7 +188,7 @@ func (s *Server) handleAdminRegistration(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d)})
+	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d, isAdminRequest(r))})
 }
 
 // R5.5 — resolve the proof code from the QR the admin scanned (or typed) into
@@ -194,7 +199,7 @@ func (s *Server) handleRegistrationByProof(w http.ResponseWriter, r *http.Reques
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d)})
+	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d, isAdminRequest(r))})
 }
 
 // handleConfirm is the desk action (R5.2, D55): one press records paid +
@@ -247,7 +252,7 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"registration": adminRegistrationView(d),
+		"registration": adminRegistrationView(d, isAdminRequest(r)),
 		"mark":         reg.CheckinMark,
 		// The detail is read after the bracket add, so its registration is the
 		// one that knows the player is now in the bracket — the row Confirm
@@ -324,7 +329,7 @@ func (s *Server) handleRetake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"registration": adminRegistrationView(d),
+		"registration": adminRegistrationView(d, isAdminRequest(r)),
 		"message":      "retake requested",
 	})
 }
@@ -480,13 +485,12 @@ func participantBeyView(b domain.Bey) map[string]any {
 	}
 }
 
-func adminRegistrationView(d checkin.AdminDetailView) map[string]any {
+func adminRegistrationView(d checkin.AdminDetailView, includeEmail bool) map[string]any {
 	m := map[string]any{
 		"id":             d.Registration.ID,
 		"event_id":       d.Registration.EventID,
 		"user_id":        d.Registration.UserID,
 		"username":       d.Username,
-		"email":          d.UserEmail,
 		"status":         d.Registration.Status,
 		"mark":           d.Registration.CheckinMark,
 		"arriving_late":  d.Registration.CheckinMark.ArrivingLate(),
@@ -496,6 +500,10 @@ func adminRegistrationView(d checkin.AdminDetailView) map[string]any {
 		"beys":           beyMetaViews(d.Beys),
 		"has_deck_photo": d.HasDeckPhoto,
 		"deck_photo_url": deckPhotoURL(d.Registration.ID),
+	}
+	// D91 — see handleEventQueue: email is superadmin-only.
+	if includeEmail {
+		m["email"] = d.UserEmail
 	}
 	// The admin manages the proof code; it is only ever exposed over HTTPS to
 	// authorized sessions and still hidden from the participant until confirmed.

@@ -279,6 +279,9 @@ it must answer one question — *is this the right player, and are they paid?*
   `<username> (OTW)`, and pressing **Verified** later renames that same bracket
   participant back to `<username>` (D88). The app username never changes, so the
   account, RP link and board are untouched.
+- **No account email for the desk** (D91): the queue and the detail show username,
+  proof code and deck — never the email address. Email belongs to the superadmin
+  switchboard at `/admin/accounts`.
 - Deck absent → the page says so plainly and the buttons stay exactly as prominent
   (an empty deck must not look like an error, D58).
 - Already **Arriving Late** → re-scanning shows the buttons again so the mark can be
@@ -302,8 +305,10 @@ the one page they need on the day.
 
 - **Two views on the same route (D87).** A **desk** account (`staff`) gets only the
   event list, each row linking into the queue/scan tools, plus **Review
-  registrations** and **View matches**. A **superadmin** (`admin`) sees everything
-  below as well.
+  registrations** and **View matches** — no status control, no sync buttons, no
+  account switchboard. A **superadmin** (`admin`) sees everything below as well.
+  The API enforces the same split: a staff token gets `403` from event updates and
+  both syncs, so the hidden buttons are not the protection (D91).
 - Create season (name, start, end); create event (season, name, date, location,
   **price**, status, **format**, optional **Challonge link**) — admin only.
 - **Public board** card (D77): choose which season the leaderboard shows to

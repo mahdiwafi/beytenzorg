@@ -122,7 +122,7 @@ func TestAdminUsers_HTTP(t *testing.T) {
 func TestD87_StaffCanWorkRegistrationsButNotAdminister(t *testing.T) {
 	h := newTestServer(t)
 	admin := registerToken(t, h, "admin@example.com", "theadmin")
-	registerToken(t, h, "player@example.com", "blader_one")
+	player := registerToken(t, h, "player@example.com", "blader_one")
 
 	_, body := doJSON(t, h, http.MethodGet, "/api/admin/users", "", admin)
 	users, _ := body["users"].([]any)
@@ -140,14 +140,62 @@ func TestD87_StaffCanWorkRegistrationsButNotAdminister(t *testing.T) {
 
 	staff := loginToken(t, h, "player@example.com")
 	seasonID := createSeason(t, h, admin)
-	eventID := createEventFor(t, h, admin, seasonID)
+	rec, evBody := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create open event: got %d; body=%v", rec.Code, evBody)
+	}
+	eventID, _ := evBody["id"].(string)
+	if eventID == "" {
+		t.Fatal("event id missing")
+	}
+	if rec, body := doJSON(t, h, http.MethodPost, "/api/events/"+eventID+"/register", "", player); rec.Code != http.StatusCreated {
+		t.Fatalf("player register: got %d; body=%v", rec.Code, body)
+	}
 
 	// Allowed: the desk's entry point and the event queue.
 	if rec, body := doJSON(t, h, http.MethodGet, "/api/admin/events", "", staff); rec.Code != http.StatusOK {
 		t.Fatalf("staff list events: got %d; body=%v", rec.Code, body)
 	}
-	if rec, body := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations", "", staff); rec.Code != http.StatusOK {
+	rec, body = doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations", "", staff)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("staff event queue: got %d; body=%v", rec.Code, body)
+	}
+	staffRows, _ := body["registrations"].([]any)
+	if len(staffRows) != 1 {
+		t.Fatalf("staff queue rows = %d, want 1", len(staffRows))
+	}
+	staffRow, _ := staffRows[0].(map[string]any)
+	regID, _ := staffRow["id"].(string)
+	// D91 — the desk works the player, never the account email.
+	if _, ok := staffRow["email"]; ok {
+		t.Fatalf("staff queue leaked email: %v", staffRow)
+	}
+	if rec, body := doJSON(t, h, http.MethodGet, "/api/admin/registrations/"+regID, "", staff); rec.Code != http.StatusOK {
+		t.Fatalf("staff registration detail: got %d; body=%v", rec.Code, body)
+	} else if reg, _ := body["registration"].(map[string]any); reg != nil {
+		if _, ok := reg["email"]; ok {
+			t.Fatalf("staff registration detail leaked email: %v", reg)
+		}
+	}
+
+	// The same two views still carry the email for the superadmin, so it is
+	// hidden from the desk rather than removed from the app.
+	rec, body = doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin event queue: got %d; body=%v", rec.Code, body)
+	}
+	adminRows, _ := body["registrations"].([]any)
+	if len(adminRows) != 1 {
+		t.Fatalf("admin queue rows = %d, want 1", len(adminRows))
+	}
+	adminRow, _ := adminRows[0].(map[string]any)
+	if got := adminRow["email"]; got != "player@example.com" {
+		t.Fatalf("admin queue email = %v, want player@example.com", got)
+	}
+	if rec, body := doJSON(t, h, http.MethodGet, "/api/admin/registrations/"+regID, "", admin); rec.Code != http.StatusOK {
+		t.Fatalf("admin registration detail: got %d; body=%v", rec.Code, body)
+	} else if reg, _ := body["registration"].(map[string]any); reg["email"] != "player@example.com" {
+		t.Fatalf("admin registration detail email = %v", reg["email"])
 	}
 
 	// Refused: seasons, events, accounts and roles stay superadmin-only.
@@ -162,5 +210,16 @@ func TestD87_StaffCanWorkRegistrationsButNotAdminister(t *testing.T) {
 	}
 	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"admin"}`, staff); rec.Code != http.StatusForbidden {
 		t.Fatalf("staff change role: got %d, want 403", rec.Code)
+	}
+	// D91 — the event lifecycle and both bracket→board syncs stay superadmin-only,
+	// even though the desk can see the event and work its queue.
+	if rec, _ := doJSON(t, h, http.MethodPatch, "/api/events/"+eventID, `{"status":"closed"}`, staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff change event status: got %d, want 403", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/admin/events/"+eventID+"/sync-ratings", "", staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff sync ratings: got %d, want 403", rec.Code)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/admin/events/"+eventID+"/sync-to-bracket", "", staff); rec.Code != http.StatusForbidden {
+		t.Fatalf("staff sync to bracket: got %d, want 403", rec.Code)
 	}
 }
