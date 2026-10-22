@@ -402,7 +402,7 @@ func TestEventMatches_ListAllHTTP(t *testing.T) {
 				Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(1)},
 			{ID: "2", Round: 1, Identifier: "B", State: "complete", Scores: "3 - 2",
 				Player1ID: i64p(3), Player2ID: i64p(4), WinnerID: i64p(3)},
-			{ID: "3", Round: 1, Identifier: "A", State: "complete", Scores: "5 - 4",
+			{ID: "3", Round: 1, Identifier: "A", State: "complete", Scores: "3 - 5",
 				Player1ID: i64p(1), Player2ID: i64p(3), WinnerID: i64p(3)},
 		},
 	}

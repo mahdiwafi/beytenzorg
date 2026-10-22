@@ -51,7 +51,9 @@ const (
 	// MarginCap is the largest point difference the coefficient distinguishes:
 	// 4–0, 5–1, 6–2 and 6–0 are all "decisive" because Beyblade X games are
 	// first to 4, and beyond a four-point gap the extra rounds say nothing
-	// about the match. A 4–3 is the closest a completed game can be.
+	// about the match. The closest a completed game can be is 4–3; the loser
+	// never reaches 4 (the game ends the moment the winner does), so 5–4 is not
+	// a real score, while a multi-point finish can take the winner to 5 or 6.
 	MarginCap = 4
 )
 
