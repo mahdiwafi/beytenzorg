@@ -146,7 +146,7 @@ export function HowTo() {
             <div>
               <h3>{t("By the score difference")}</h3>
               <p>
-                {t("It is the difference between the two scores that matters, not the score itself. Matches are first to 4, so the loser never scores more than 3; an extreme finish can take the winner to 5 or 6 — so 6–3, 5–2 and 4–1 are all a three-point win.")}
+                {t("It is the difference between the two scores that matters, not the score itself. Matches are first to 4, so the loser never scores more than 3; a multi-point finish can take the winner to 5 or 6 — so 6–3, 5–2 and 4–1 are all a three-point win.")}
               </p>
               <ul className="guide-margins">
                 <li>
@@ -173,7 +173,7 @@ export function HowTo() {
                 <li>
                   <span>
                     {t("4+ points")}
-                    <small>4–0 · 5–1 · 6–2 · 6–0</small>
+                    <small>4–0 · 5–0 · 5–1 · 6–0 · 6–1 · 6–2</small>
                   </span>
                   <b>×1</b>
                 </li>

@@ -709,8 +709,8 @@ const ID: Record<string, string> = {
   "A player 200 points above you is roughly a 76% favourite. Beating them earns more than beating someone below you; losing to them costs less.":
     "Pemain 200 poin di atasmu kira-kira difavoritkan 76%. Mengalahkan mereka memberi lebih banyak daripada mengalahkan orang di bawahmu; kalah dari mereka lebih murah.",
   "By the score difference": "Berdasarkan selisih skor",
-  "It is the difference between the two scores that matters, not the score itself. Matches are first to 4, so the loser never scores more than 3; an extreme finish can take the winner to 5 or 6 — so 6–3, 5–2 and 4–1 are all a three-point win.":
-    "Yang penting adalah selisih kedua skor, bukan skornya sendiri. Pertandingan dimenangkan oleh yang pertama meraih 4, jadi yang kalah tidak pernah mencetak lebih dari 3; akhir ekstrem bisa membawa pemenang ke 5 atau 6 — jadi 6–3, 5–2, dan 4–1 semuanya kemenangan tiga poin.",
+  "It is the difference between the two scores that matters, not the score itself. Matches are first to 4, so the loser never scores more than 3; a multi-point finish can take the winner to 5 or 6 — so 6–3, 5–2 and 4–1 are all a three-point win.":
+    "Yang penting adalah selisih kedua skor, bukan skornya sendiri. Pertandingan dimenangkan oleh yang pertama meraih 4, jadi yang kalah tidak pernah mencetak lebih dari 3; finis dengan tambahan beberapa poin bisa membawa pemenang ke 5 atau 6 — jadi 6–3, 5–2, dan 4–1 semuanya kemenangan tiga poin.",
   "1 point": "1 poin",
   "2 points": "2 poin",
   "3 points": "3 poin",
