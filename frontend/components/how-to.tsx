@@ -40,7 +40,7 @@ const STEPS: Step[] = [
   {
     n: "05",
     title: "Get your Rank Points",
-    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points. Your RP appears after 5 rated matches, tagged Provisional. The board's Everyone view places you alongside the whole field, clearly marked; Ranked only is the official board, and you join it at 15.",
+    body: "When the bracket is finished and an admin syncs it, every played match becomes Rank Points, except a scoreless no-show. Your RP appears after 5 rated matches, tagged Provisional. The board's Everyone view places you alongside the whole field, clearly marked; Ranked only is the official board, and you join it at 15.",
   },
   {
     n: "06",
@@ -57,7 +57,7 @@ const FAQ = [
   },
   {
     q: "Why does my card say Provisional?",
-    a: "Between 5 and 15 rated matches your RP is shown, but you are not officially ranked yet. A short run is still too noisy to compare with a full season, so the board marks you Provisional in its Everyone view — you can still see where you place against the field. Ranked only is the official board: at 15 rated matches the tag clears and you appear there too.",
+    a: "After 5 rated matches your RP is shown, but you are not officially ranked yet. A short run is still too noisy to compare with a full season, so the board marks you Provisional in its Everyone view — you can still see where you place against the field. Ranked only is the official board: at 15 rated matches the tag clears and you appear there too.",
   },
   {
     q: "Why is a 0–0 match missing?",
