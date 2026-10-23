@@ -309,6 +309,11 @@ the one page they need on the day.
   account switchboard. A **superadmin** (`admin`) sees everything below as well.
   The API enforces the same split: a staff token gets `403` from event updates and
   both syncs, so the hidden buttons are not the protection (D91).
+- **Completed events are not desk work (D93).** The desk's list ends at the events
+  it can still run: the API omits completed events for a staff token. An admin
+  still receives them, but they stay out of the working grid until **Show
+  completed (N)** is pressed; the same button hides them again. History, match
+  data and registrations are not deleted.
 - Create season (name, start, end); create event (season, name, date, location,
   **price**, status, **format**, optional **Challonge link**) — admin only. The
   link may be left empty and added later (R2.8/D92): the app never creates a

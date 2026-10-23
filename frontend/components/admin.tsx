@@ -62,6 +62,14 @@ export function AdminPanel(props: {
   const [ratingMsg, setRatingMsg] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [viewingMatchesId, setViewingMatchesId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // D93 — completed events are history, so they stay out of the working list
+  // until an admin asks for them. Staff never receive them from the API.
+  const [showCompleted, setShowCompleted] = useState(false);
+  const workingEvents = props.events.filter((ev) => ev.status !== "completed");
+  const completedEvents = props.events.filter((ev) => ev.status === "completed");
+  const visibleEvents = props.isAdmin && showCompleted
+    ? [...workingEvents, ...completedEvents]
+    : workingEvents;
 
   // R10: fold the bracket's finished matches into the season's Rank Points.
   // Idempotent, so the button doubles as the "did everything land?" repair.
@@ -116,10 +124,23 @@ export function AdminPanel(props: {
 
       <div className="section-head">
         <h2 className="h2">{t("All events")}</h2>
-        <button className="btn btn--ghost btn--sm" onClick={props.onAdminEvents}>{t("Load all events")}</button>
+        <div className="row" style={{ alignItems: "center" }}>
+          {props.isAdmin && completedEvents.length > 0 && (
+            <button
+              className="btn btn--ghost btn--sm"
+              aria-expanded={showCompleted}
+              onClick={() => setShowCompleted((shown) => !shown)}
+            >
+              {t(showCompleted ? "Hide completed ({n})" : "Show completed ({n})", {
+                n: completedEvents.length,
+              })}
+            </button>
+          )}
+          <button className="btn btn--ghost btn--sm" onClick={props.onAdminEvents}>{t("Load all events")}</button>
+        </div>
       </div>
       <div className="card-grid">
-        {props.events.map((ev, idx) => (
+        {visibleEvents.map((ev, idx) => (
           <article key={ev.id} className="card card--hover rise" style={stagger(idx)}>
             <div className="card-head">
               <h3 className="card-title">{ev.name}</h3>

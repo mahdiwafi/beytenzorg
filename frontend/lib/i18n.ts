@@ -559,6 +559,8 @@ const ID: Record<string, string> = {
   "Manage accounts": "Kelola akun",
   "All events": "Semua event",
   "Load all events": "Muat semua event",
+  "Show completed ({n})": "Tampilkan event selesai ({n})",
+  "Hide completed ({n})": "Sembunyikan event selesai ({n})",
   "Rating sync failed": "Sinkronisasi rating gagal",
   "Challonge sync failed": "Sinkronisasi Challonge gagal",
   "Syncing…": "Menyinkronkan…",

@@ -363,6 +363,12 @@ func (s *Server) handleListAllEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(all))
 	for _, ev := range all {
+		// D93 — completed events are history, not desk work. The admin still
+		// receives them so the console can reveal them behind a button; staff
+		// never see them in this list.
+		if ev.Status == domain.EventStatusCompleted && !isAdminRequest(r) {
+			continue
+		}
 		out = append(out, eventView(ev))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": out})

@@ -223,3 +223,75 @@ func TestD87_StaffCanWorkRegistrationsButNotAdminister(t *testing.T) {
 		t.Fatalf("staff sync to bracket: got %d, want 403", rec.Code)
 	}
 }
+
+// D93 — completed events are history on the desk. Staff never receive them in
+// the admin event list; the admin still does, so the console can reveal them
+// behind its Show completed control.
+func TestD93_StaffEventListOmitsCompletedEvents(t *testing.T) {
+	h := newTestServer(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	registerToken(t, h, "player@example.com", "blader_one")
+
+	_, body := doJSON(t, h, http.MethodGet, "/api/admin/users", "", admin)
+	users, _ := body["users"].([]any)
+	playerID := ""
+	for _, raw := range users {
+		u, _ := raw.(map[string]any)
+		if u["username"] == "blader_one" {
+			playerID, _ = u["id"].(string)
+		}
+	}
+	if playerID == "" {
+		t.Fatal("player id missing")
+	}
+	if rec, body := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+playerID, `{"role":"staff"}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("make staff: got %d; body=%v", rec.Code, body)
+	}
+	staff := loginToken(t, h, "player@example.com")
+	seasonID := createSeason(t, h, admin)
+
+	rec, openBody := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create open event: got %d; body=%v", rec.Code, openBody)
+	}
+	openID, _ := openBody["id"].(string)
+	rec, doneBody := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "completed", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create completed event: got %d; body=%v", rec.Code, doneBody)
+	}
+	completedID, _ := doneBody["id"].(string)
+
+	eventIDs := func(body map[string]any) map[string]bool {
+		ids := map[string]bool{}
+		events, _ := body["events"].([]any)
+		for _, raw := range events {
+			if ev, ok := raw.(map[string]any); ok {
+				if id, _ := ev["id"].(string); id != "" {
+					ids[id] = true
+				}
+			}
+		}
+		return ids
+	}
+
+	rec, body = doJSON(t, h, http.MethodGet, "/api/admin/events", "", staff)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("staff list events: got %d; body=%v", rec.Code, body)
+	}
+	staffIDs := eventIDs(body)
+	if !staffIDs[openID] {
+		t.Fatalf("staff list is missing the open event: %v", staffIDs)
+	}
+	if staffIDs[completedID] {
+		t.Fatalf("staff list leaked the completed event: %v", staffIDs)
+	}
+
+	rec, body = doJSON(t, h, http.MethodGet, "/api/admin/events", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin list events: got %d; body=%v", rec.Code, body)
+	}
+	adminIDs := eventIDs(body)
+	if !adminIDs[openID] || !adminIDs[completedID] {
+		t.Fatalf("admin list = %v, want both open and completed", adminIDs)
+	}
+}
