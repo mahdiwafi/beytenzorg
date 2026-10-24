@@ -275,8 +275,10 @@ export function UsersCard(props: { token: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  // R1.7 — the temporary password, shown once for the admin to hand over.
-  const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
+  // R1.7 — the temporary password, shown once for the admin to hand over. It
+  // stays attached to the row that produced it (D95): on a long account list
+  // a banner at the bottom of the card is off-screen exactly when it matters.
+  const [temp, setTemp] = useState<{ id: string; username: string; password: string } | null>(null);
   // D86 — inline rename: one row at a time, so no second dialog or page.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -357,8 +359,9 @@ export function UsersCard(props: { token: string }) {
     try {
       const res = await adminResetPassword(props.token, u.id);
       setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
-      setMsg(res.message);
-      setTemp({ username: res.user.username, password: res.password });
+      // The inline temp box already says what the server message says; a
+      // second copy at the bottom of the card would only be another scroll.
+      setTemp({ id: u.id, username: res.user.username, password: res.password });
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : t("Could not reset the password"));
     } finally {
@@ -459,17 +462,17 @@ export function UsersCard(props: { token: string }) {
                   </>
                 )}
               </span>
+              {temp?.id === u.id && (
+                <p className="temp-pw" role="status">
+                  {t("Temporary password for")} <strong>{temp.username}</strong>:{" "}
+                  <code>{temp.password}</code>
+                  <br />
+                  <span className="muted">{t("Shown once — pass it on; they change it after signing in.")}</span>
+                </p>
+              )}
             </div>
           ))}
         </div>
-      )}
-      {temp && (
-        <p className="temp-pw">
-          {t("Temporary password for")} <strong>{temp.username}</strong>:{" "}
-          <code>{temp.password}</code>
-          <br />
-          <span className="muted">{t("Shown once — pass it on; they change it after signing in.")}</span>
-        </p>
       )}
       {msg && <p className="alert alert--ok">{msg}</p>}
       {fresh && err && <p className="alert alert--err">{err}</p>}

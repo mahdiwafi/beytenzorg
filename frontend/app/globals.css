@@ -767,6 +767,10 @@ input[type="datetime-local"].input {
   padding: 12px;
   font-size: 13px;
   line-height: 1.7;
+  /* D95 — rendered inside the account row that was reset, so the whole row
+     (a flex-wrap container) gives it its own full-width line. */
+  flex: 1 0 100%;
+  margin: 0;
 }
 .temp-pw code {
   font-family: var(--font-geist-mono), monospace;

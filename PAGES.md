@@ -381,7 +381,9 @@ superadmin-only (D87); a desk account that types it is sent back to `/admin`.
   registration, case-insensitive uniqueness, and the member may need to sign in
   again.
 - **Disable an account**, **issue a temporary password** (shown once, with the
-  "copy this now" moment designed).
+  "copy this now" moment designed). The temp password renders **inside that
+  account's row**, full width, never at the bottom of the list — on a long list
+  the admin should not have to scroll to find the one thing they just generated.
 - A reset-requested flag, so the admin can see who is waiting on a password.
 
 ---
