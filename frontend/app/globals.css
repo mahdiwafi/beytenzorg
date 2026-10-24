@@ -2069,6 +2069,29 @@ input[type="datetime-local"].input {
   margin: 0 auto;
 }
 
+/* the password-reset note on the sign-in screen (R1.7): resets are handled by
+   an admin, so the procedure is spelled out where someone looks for it */
+.auth-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-brand);
+  border-radius: var(--r-sm);
+  background: var(--lime-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.auth-note strong {
+  color: var(--brand-bright);
+  font-size: 13px;
+}
+.auth-note .link {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
 /* the top-3 teaser that ties the auth screen to the board — real standings */
 .mini {
   background: var(--glass);

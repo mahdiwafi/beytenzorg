@@ -34,7 +34,7 @@ export default function ForgotPage() {
     <AuthLayout
       solo
       title={t("Forgot your password?")}
-      sub={t("Enter your email and an admin will issue you a one-time temporary password. There is no reset email — you sign in with the temporary password, then set your own.")}
+      sub={t("Enter the email on your account and an admin will check the request. There is no reset email — the admin knows your username and hands you a one-time temporary password. Sign in with it, then set your own under Account.")}
       asideTitle=""
     >
       {sent ? (

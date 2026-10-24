@@ -257,8 +257,11 @@ const ID: Record<string, string> = {
 
   // ---- forgot ----
   "Forgot your password?": "Lupa kata sandi?",
-  "Enter your email and an admin will issue you a one-time temporary password. There is no reset email — you sign in with the temporary password, then set your own.":
-    "Masukkan emailmu dan admin akan memberimu kata sandi sementara sekali pakai. Tidak ada email reset — masuk dengan kata sandi sementara itu, lalu buat kata sandimu sendiri.",
+  "Ask the admin for a reset — you only need the email on your account. The admin knows your username, can check the request, and will hand you a one-time temporary password. Sign in with it, then set your own under Account.":
+    "Minta reset ke admin — kamu hanya perlu memberikan email yang terdaftar di akunmu. Admin tahu nama penggunamu, bisa mengecek permintaan itu, lalu memberimu kata sandi sementara sekali pakai. Masuk dengan kata sandi itu, lalu buat kata sandimu sendiri di Pengaturan akun.",
+  "Request a password reset →": "Minta reset kata sandi →",
+  "Enter the email on your account and an admin will check the request. There is no reset email — the admin knows your username and hands you a one-time temporary password. Sign in with it, then set your own under Account.":
+    "Masukkan email yang terdaftar di akunmu dan admin akan mengecek permintaannya. Tidak ada email reset — admin tahu nama penggunamu dan akan memberimu kata sandi sementara sekali pakai. Masuk dengan kata sandi itu, lalu buat kata sandimu sendiri di Pengaturan akun.",
   "Request received. An admin will hand you a temporary password at the next event. Sign in with it, then set your own under Account.":
     "Permintaan diterima. Admin akan memberimu kata sandi sementara di event berikutnya. Masuk dengan kata sandi itu, lalu buat kata sandimu sendiri di Pengaturan akun.",
   "← Back to sign in": "← Kembali ke halaman masuk",

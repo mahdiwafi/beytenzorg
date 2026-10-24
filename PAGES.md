@@ -183,6 +183,10 @@ queue.
   can only be answered by the server, so it is checked once on submit and its
   `409` appears under the same field (clearing when the name changes); there is
   no live availability endpoint to poll while typing.
+- `/login` carries the reset link with the procedure next to it (R1.7): ask the
+  admin, give only the **email on the account**, the admin knows the **username**
+  and checks the request, then hands over a one-time temporary password. Nobody
+  needs to remember or supply a username to ask.
 - `/forgot`: request a reset. The copy must be **identical whether or not the email
   exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
   differently.

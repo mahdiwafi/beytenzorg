@@ -101,10 +101,18 @@ export default function LoginPage() {
           </span>
         </Field>
 
-        <div className="between">
-          <span />
+        {/*
+          R1.7 — there is no reset email, so the procedure lives next to the
+          link somebody reaches for: tell the admin, give the email, the admin
+          knows the username and checks the request.
+        */}
+        <div className="auth-note">
+          <strong>{t("Forgot your password?")}</strong>
+          <span>
+            {t("Ask the admin for a reset — you only need the email on your account. The admin knows your username, can check the request, and will hand you a one-time temporary password. Sign in with it, then set your own under Account.")}
+          </span>
           <Link className="link" href="/forgot">
-            {t("Forgot password?")}
+            {t("Request a password reset →")}
           </Link>
         </div>
 
