@@ -1061,6 +1061,10 @@ input[type="datetime-local"].input {
 .queue-item {
   display: flex;
   align-items: center;
+  /* D102 — the queue row grew an Unpaid chip, and the review column is narrow.
+     Let the fixed-width items (chips, status, photo count) wrap to a second
+     line instead of squeezing the name column below a readable width. */
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
   padding: 11px;
@@ -1086,7 +1090,10 @@ input[type="datetime-local"].input {
    (a username like "trytouchthesky") must break inside it rather than paint
    over the status pill. The pill and photo count keep their full size. */
 .queue-who {
-  flex: 1 1 auto;
+  /* Keep a readable width before the row wraps; without a basis the flex item
+     was allowed to shrink to `min-width: 0` and the username broke one letter
+     per line once the chips took the row. */
+  flex: 1 1 160px;
   min-width: 0;
   text-align: left;
   overflow-wrap: anywhere;
