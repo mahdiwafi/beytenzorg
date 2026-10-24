@@ -121,6 +121,39 @@ func TestHTTPAPI_ErrorEnvelope(t *testing.T) {
 	}
 }
 
+// A 422 from the participant add saying the name is taken is classified so the
+// service can adopt the existing participant (D104). Any other 422 stays a
+// plain Challonge failure.
+func TestHTTPAPI_DuplicateParticipantIsClassified(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"errors":[{"detail":"has already been taken","status":422}]}`))
+	}))
+	defer ts.Close()
+
+	c := newTestAPI(ts)
+	_, err := c.AddParticipant(context.Background(), "77", AddParticipantInput{Name: "kalman"})
+	if !errors.Is(err, ErrParticipantExists) {
+		t.Fatalf("error = %v, want ErrParticipantExists", err)
+	}
+	if !errors.Is(err, domain.ErrChallonge) {
+		t.Fatalf("error = %v, want it to still wrap ErrChallonge", err)
+	}
+	if !strings.Contains(err.Error(), "has already been taken") {
+		t.Fatalf("error lost the Challonge detail: %v", err)
+	}
+
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"errors":[{"detail":"Tournament not found"}]}`))
+	}))
+	defer other.Close()
+	if _, err := newTestAPI(other).AddParticipant(context.Background(), "77", AddParticipantInput{Name: "kalman"}); errors.Is(err, ErrParticipantExists) {
+		t.Fatalf("an unrelated 422 must not be classified as a duplicate: %v", err)
+	}
+}
+
 // A transient 429/5xx on a read is retried, so a momentarily overloaded
 // Challonge does not turn an admin's sync into a failed request (R10). The
 // second attempt is the one that succeeds.

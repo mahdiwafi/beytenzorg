@@ -21,9 +21,10 @@ type fakeAPI struct {
 	resolveSlug string
 	resolveN    int
 
-	addID  int64
-	addErr error
-	addIn  []AddParticipantInput
+	addID       int64
+	addErr      error
+	addErrNames map[string]error // per-name failures, e.g. a duplicate-name rejection
+	addIn       []AddParticipantInput
 
 	updateID   int64
 	updateName string
@@ -47,6 +48,9 @@ func (f *fakeAPI) ResolveTournament(_ context.Context, slug string) (Tournament,
 
 func (f *fakeAPI) AddParticipant(_ context.Context, _ string, in AddParticipantInput) (int64, error) {
 	f.addIn = append(f.addIn, in)
+	if err, ok := f.addErrNames[in.Name]; ok {
+		return 0, err
+	}
 	return f.addID, f.addErr
 }
 
@@ -152,6 +156,54 @@ func TestAC_R6_1_AddWithExistingStage1Link(t *testing.T) {
 	}
 	if ev.ChallongeTournamentID != "77" {
 		t.Fatalf("event tournament id = %q, want 77", ev.ChallongeTournamentID)
+	}
+}
+
+// D104: when Challonge says the player's name is already on the bracket (a
+// previous add reached Challonge but the app lost the id, or the entry was made
+// by hand), the app adopts that participant instead of failing forever.
+func TestD104_AddToBracketAdoptsExistingParticipant(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, user := seedFixture(t, st, true)
+	f := &fakeAPI{
+		resolveTour:  Tournament{ID: "77", URL: "https://challonge.com/blaze-cup-s1"},
+		addErr:       ErrParticipantExists,
+		participants: []Participant{{ID: 900, Name: user.Username}},
+	}
+	svc := newSvc(t, st, f)
+
+	reg, err := svc.AddToBracket(context.Background(), regID)
+	if err != nil {
+		t.Fatalf("add to bracket: %v", err)
+	}
+	if reg.Status != domain.RegStatusAddedToBracket || reg.ChallongeParticipantID != "900" {
+		t.Fatalf("registration = %+v, want it linked to participant 900", reg)
+	}
+	if len(f.addIn) != 1 || f.participantN != 1 {
+		t.Fatalf("calls: add=%v list=%d, want one add then one participant list", f.addIn, f.participantN)
+	}
+}
+
+// A duplicate rejection with no matching participant is still a failure: the
+// registration stays confirmed (retryable) rather than being linked to the
+// wrong player.
+func TestD104_DuplicateWithoutMatchStaysConfirmed(t *testing.T) {
+	st := store.NewMemoryStore()
+	regID, _ := seedFixture(t, st, true)
+	f := &fakeAPI{
+		resolveTour:  Tournament{ID: "77", URL: "https://challonge.com/blaze-cup-s1"},
+		addErr:       ErrParticipantExists,
+		participants: []Participant{{ID: 901, Name: "someone_else"}},
+	}
+	svc := newSvc(t, st, f)
+
+	_, err := svc.AddToBracket(context.Background(), regID)
+	if !errors.Is(err, domain.ErrChallonge) {
+		t.Fatalf("error = %v, want ErrChallonge", err)
+	}
+	reg, _ := st.GetRegistrationByID(context.Background(), regID)
+	if reg.Status != domain.RegStatusConfirmed || reg.ChallongeParticipantID != "" {
+		t.Fatalf("registration changed: %+v", reg)
 	}
 }
 
@@ -349,6 +401,42 @@ func TestSyncConfirmedToBracket_ResolvesLinkAddsOnlyConfirmed(t *testing.T) {
 	}
 	if !added["sync_one"] || !added["sync_two"] {
 		t.Fatalf("participants added = %+v, want sync_one + sync_two", f.addIn)
+	}
+}
+
+// D104: the event-wide sync adopts an existing participant by name, so a
+// duplicate left by an earlier partial sync clears instead of failing every
+// run. Matching forgives case and surrounding spaces, like the proof code.
+func TestD104_SyncAdoptsExistingParticipantByName(t *testing.T) {
+	const link = "https://challonge.com/abc"
+	st := store.NewMemoryStore()
+	evID, confirmed, _ := seedSyncEvent(t, st, "", link)
+	f := &fakeAPI{
+		resolveTour:  Tournament{ID: "99", URL: link},
+		addID:        701,
+		addErrNames:  map[string]error{"sync_one": ErrParticipantExists},
+		participants: []Participant{{ID: 900, Name: "  SYNC_ONE "}},
+	}
+	svc := newSvc(t, st, f)
+
+	stats, err := svc.SyncConfirmedToBracket(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if stats.Added != 2 || len(stats.Failures) != 0 {
+		t.Fatalf("stats = %+v, want both players added without a failure", stats)
+	}
+	byName := map[string]domain.Registration{}
+	for _, reg := range confirmed {
+		got, _ := st.GetRegistrationByID(context.Background(), reg.ID)
+		byName[got.ChallongeParticipantID] = got
+	}
+	adopted, ok := byName["900"]
+	if !ok || adopted.Status != domain.RegStatusAddedToBracket {
+		t.Fatalf("existing participant was not adopted: %+v", byName)
+	}
+	if _, ok := byName["701"]; !ok {
+		t.Fatalf("the other player was not added normally: %+v", byName)
 	}
 }
 

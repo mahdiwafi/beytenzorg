@@ -160,8 +160,7 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 	}
 
 	name := bracketName(user.Username, reg.CheckinMark)
-	pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
-		AddParticipantInput{Name: name})
+	pid, existing, err := s.addOrAdoptParticipant(ctx, ev.ChallongeTournamentID, name)
 	if err != nil {
 		return domain.Registration{}, wrapChallonge(fmt.Sprintf("adding %s to bracket", name), err)
 	}
@@ -170,9 +169,41 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
 		return domain.Registration{}, err
 	}
-	s.logf("challonge: added %s to tournament %s as participant %d",
-		user.Username, ev.ChallongeTournamentID, pid)
+	if existing {
+		s.logf("challonge: linked %s to existing participant %d in tournament %s",
+			user.Username, pid, ev.ChallongeTournamentID)
+	} else {
+		s.logf("challonge: added %s to tournament %s as participant %d",
+			user.Username, ev.ChallongeTournamentID, pid)
+	}
 	return reg, nil
+}
+
+// addOrAdoptParticipant adds the player under their bracket name. If Challonge
+// answers that the name is already on the bracket, it adopts that existing
+// participant instead of failing (D104): the bracket is the source of truth,
+// and the duplicate usually means a previous add reached Challonge before the
+// app could store its id (a timed-out write, a crashed sync, or a hand-made
+// entry at the desk). The returned flag says the id came from that lookup, so
+// the caller can log it and the admin's sync still clears.
+func (s *Service) addOrAdoptParticipant(ctx context.Context, tournamentID, name string) (int64, bool, error) {
+	pid, err := s.api.AddParticipant(ctx, tournamentID, AddParticipantInput{Name: name})
+	if err == nil {
+		return pid, false, nil
+	}
+	if !errors.Is(err, ErrParticipantExists) {
+		return 0, false, err
+	}
+	participants, listErr := s.api.ListParticipants(ctx, tournamentID)
+	if listErr != nil {
+		return 0, false, fmt.Errorf("%w (listing participants to find the existing entry failed: %v)", err, listErr)
+	}
+	for _, p := range participants {
+		if strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(name)) {
+			return p.ID, true, nil
+		}
+	}
+	return 0, false, fmt.Errorf("%w (no participant named %q was found on the bracket)", err, name)
 }
 
 // resolveBracket makes sure the event's linked bracket is identified: the stored
@@ -313,8 +344,7 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 			return stats, err // store inconsistency — abort rather than guess
 		}
 		name := bracketName(user.Username, reg.CheckinMark)
-		pid, err := s.api.AddParticipant(ctx, ev.ChallongeTournamentID,
-			AddParticipantInput{Name: name})
+		pid, existing, err := s.addOrAdoptParticipant(ctx, ev.ChallongeTournamentID, name)
 		if err != nil {
 			wrapped := wrapChallonge(fmt.Sprintf("adding %s to bracket", name), err)
 			if firstErr == nil {
@@ -331,8 +361,13 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 			return stats, err
 		}
 		stats.Added++
-		s.logf("challonge: added %s to tournament %s as participant %d",
-			user.Username, ev.ChallongeTournamentID, pid)
+		if existing {
+			s.logf("challonge: linked %s to existing participant %d in tournament %s",
+				user.Username, pid, ev.ChallongeTournamentID)
+		} else {
+			s.logf("challonge: added %s to tournament %s as participant %d",
+				user.Username, ev.ChallongeTournamentID, pid)
+		}
 	}
 	// Nothing could be added (e.g. Challonge down): fail so the admin sees it
 	// clearly and can retry (AC-R6.3). A partial sync returns 200 with the

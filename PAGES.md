@@ -382,7 +382,9 @@ the one page they need on the day.
   failed (D101).
 - **Bracket**: link/unlink the Challonge bracket, and the **one sync button** that
   adds every verified player; the response summarises added / already-added /
-  not-verified.
+  not-verified. If a player's name is already on the bracket, the sync **adopts**
+  that participant instead of failing with Challonge's "has already been taken"
+  (D104), so a partial previous sync heals on the next press.
 - **Results sync**: only for a **finished** bracket — a half-played bracket is
   refused with a clear reason, not a partial import.
 - **Join QR** to show or share, and the counts a person running the day wants at a

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,6 +59,14 @@ func newHTTPAPI() API {
 		hc:        &http.Client{Timeout: httpTimeout},
 	}
 }
+
+// ErrParticipantExists reports the one Challonge rejection the app can recover
+// from: the participant name is already on the bracket (422, "has already been
+// taken"). That happens when an earlier add reached Challonge but the app could
+// not record the participant id, or when the desk created the entry by hand.
+// The service adopts the existing participant instead of failing the sync
+// forever (D104).
+var ErrParticipantExists = errors.New("participant is already in the bracket")
 
 func challongeEnvOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -158,6 +167,11 @@ func (c *httpAPI) AddParticipant(ctx context.Context, tournamentID string, in Ad
 		} `json:"data"`
 	}
 	if err := c.do(ctx, http.MethodPost, c.tournamentPath(tournamentID)+"/participants", payload, &resp); err != nil {
+		if isDuplicateParticipant(err) {
+			// Keep the original Challonge detail and ErrChallonge reachable, and
+			// add the sentinel the service recovers from (D104).
+			return 0, fmt.Errorf("%w: %w", err, ErrParticipantExists)
+		}
 		return 0, err
 	}
 	return strconv.ParseInt(resp.Data.ID, 10, 64)
@@ -388,7 +402,39 @@ func (c *httpAPI) do(ctx context.Context, method, path string, payload any, out 
 	if detail == "" {
 		detail = res.Status
 	}
-	return fmt.Errorf("Challonge %s: %s: %w", res.Status, detail, domain.ErrChallonge)
+	return fmt.Errorf("%w: %w", &challongeStatusError{
+		status: res.StatusCode, statusText: res.Status, detail: detail,
+	}, domain.ErrChallonge)
+}
+
+// challongeStatusError keeps the HTTP status and flattened detail of a non-2xx
+// so one caller can classify a specific rejection without matching on prose.
+// Its message is the same "Challonge <status>: <detail>" every caller saw, and
+// it still wraps domain.ErrChallonge.
+type challongeStatusError struct {
+	status     int
+	statusText string
+	detail     string
+}
+
+func (e *challongeStatusError) Error() string {
+	detail := e.detail
+	if detail == "" {
+		detail = e.statusText
+	}
+	return fmt.Sprintf("Challonge %s: %s", e.statusText, detail)
+}
+
+// isDuplicateParticipant recognises Challonge's 422 "has already been taken"
+// answer to a participant add. Only that status and wording qualify, so an
+// unrelated 422 stays a plain failure.
+func isDuplicateParticipant(err error) bool {
+	var se *challongeStatusError
+	if !errors.As(err, &se) || se.status != http.StatusUnprocessableEntity {
+		return false
+	}
+	detail := strings.ToLower(se.detail)
+	return strings.Contains(detail, "already been taken") || strings.Contains(detail, "already taken")
 }
 
 // retryableStatus is the transient half of Challonge's error surface: rate
