@@ -1086,8 +1086,8 @@ export function AdminReview({
           onClick={() => setQueueFilter((v) => (v === "self_late" ? "" : "self_late"))}
         >
           ⏳ {queueFilter === "self_late"
-            ? t("Showing self-marked late")
-            : t("Self-marked late — needs verify") + (countsKnown && selfLateCount ? ` (${selfLateCount})` : "")}
+            ? t("Showing Late Self-Mark")
+            : t("Late Self-Mark") + (countsKnown && selfLateCount ? ` (${selfLateCount})` : "")}
         </button>
       </div>
       {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
@@ -1120,7 +1120,7 @@ export function AdminReview({
                   still needs a press, so it gets its own, stronger label
                   (D100) — the desk should not read it as already handled. */}
               {r.self_late
-                ? <span className="chip chip--warn">{t("Needs verify")}</span>
+                ? <span className="chip chip--warn">{t("Late Self-Mark")}</span>
                 : r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
               <StatusPill status={r.status} />
               <span className="queue-meta muted">
@@ -1144,7 +1144,7 @@ export function AdminReview({
               {/* The mark the desk left (D55) — who still has not turned up. */}
               {detail.mark === "verified" && <span className="chip chip--lime" style={{ marginLeft: 8 }}>{t("Verified at desk")}</span>}
               {detail.self_late
-                ? <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Self-marked late — needs verify")}</span>
+                ? <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Late Self-Mark")}</span>
                 : detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
             </p>
             <p className="muted">

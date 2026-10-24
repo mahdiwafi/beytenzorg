@@ -527,10 +527,9 @@ const ID: Record<string, string> = {
   "Add to bracket failed": "Gagal menambahkan ke bagan",
   "Refresh queue": "Muat ulang antrean",
   "Showing arriving late": "Menampilkan yang datang terlambat",
-  "Showing self-marked late": "Menampilkan yang menandai diri terlambat",
+  "Showing Late Self-Mark": "Menampilkan yang menandai diri terlambat",
   "Arriving late": "Datang terlambat",
-  "Self-marked late — needs verify": "Menandai diri terlambat — perlu verifikasi",
-  "Needs verify": "Perlu verifikasi",
+  "Late Self-Mark": "Terlambat (tandai sendiri)",
   "Both buttons verify the player and add them to the linked bracket automatically — Sync players to bracket is only the catch-up. Verified means they are at the table and the fee is paid. Arriving late adds (OTW) and leaves the fee due: press Verified when they arrive and pay, which marks it paid and takes (OTW) off.":
     "Kedua tombol memverifikasi pemain dan menambahkannya ke bagan tertaut secara otomatis — Sinkronkan pemain ke bagan hanya untuk menyusul. Terverifikasi berarti pemain ada di meja dan biayanya lunas. Datang terlambat menambahkan (OTW) dan membiarkan biaya belum dibayar: tekan Terverifikasi saat mereka tiba dan membayar, yang menandai lunas dan menghapus (OTW).",
   "The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically. Arriving late still leaves the fee due on arrival.":

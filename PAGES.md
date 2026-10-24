@@ -369,7 +369,7 @@ the one page they need on the day.
   (`?mark=self_late`, D100). The unfiltered queue orders late players first. The
   mark may have been set by the desk **or by the player themselves on the event
   day** (D99), so the list fills before anyone reaches the desk. A self-marked
-  row shows **Needs verify** (pre-desk, unpaid, not in the bracket) rather than
+  row shows **Late Self-Mark** (pre-desk, unpaid, not in the bracket) rather than
   **Late** (the desk already verified them), and the detail says exactly that.
   The desk press verifies and automatically adds the player to a linked bracket;
   **Verified** also settles the fee, while a late row keeps the fee due until the
