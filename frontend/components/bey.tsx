@@ -1122,9 +1122,6 @@ export function AdminReview({
               {r.self_late
                 ? <span className="chip chip--warn">{t("Needs verify")}</span>
                 : r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
-              {/* D102 — a desk late mark is in the bracket but the fee is due
-                  on arrival, so the desk can see who still owes. */}
-              {r.arriving_late && !r.paid && <span className="chip chip--warn">{t("Unpaid")}</span>}
               <StatusPill status={r.status} />
               <span className="queue-meta muted">
                 {r.has_photo ? `📷 ${r.bey_count}/${deck}` : t("no photo · {count}/{deck}", { count: r.bey_count, deck })}
@@ -1149,9 +1146,6 @@ export function AdminReview({
               {detail.self_late
                 ? <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Self-marked late — needs verify")}</span>
                 : detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
-              {detail.arriving_late && !detail.paid && (
-                <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Unpaid")}</span>
-              )}
             </p>
             <p className="muted">
               {t("Format:")} <strong>{gFormat(deck)}</strong>

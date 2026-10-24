@@ -372,8 +372,9 @@ the one page they need on the day.
   row shows **Needs verify** (pre-desk, unpaid, not in the bracket) rather than
   **Late** (the desk already verified them), and the detail says exactly that.
   The desk press verifies and automatically adds the player to a linked bracket;
-  **Verified** also settles the fee, while a late row remains **Unpaid** until the
-  player arrives and is marked Verified (D102). `Sync players to bracket` is the
+  **Verified** also settles the fee, while a late row keeps the fee due until the
+  player arrives and is marked Verified (D102); the state has no separate chip
+  while Verified is the only payment button. `Sync players to bracket` is the
   catch-up for players confirmed while no bracket was linked or when Challonge
   failed (D101).
 - **Bracket**: link/unlink the Challonge bracket, and the **one sync button** that

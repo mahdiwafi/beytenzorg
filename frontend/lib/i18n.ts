@@ -544,7 +544,6 @@ const ID: Record<string, string> = {
   "No registrations yet.": "Belum ada pendaftaran.",
   "Participants": "Peserta",
   "Late": "Terlambat",
-  "Unpaid": "Belum lunas",
   "no photo · {count}/{deck}": "tanpa foto · {count}/{deck}",
   "Proof code:": "Kode bukti:",
   "Verified at desk": "Terverifikasi di meja",

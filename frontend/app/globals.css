@@ -1061,9 +1061,9 @@ input[type="datetime-local"].input {
 .queue-item {
   display: flex;
   align-items: center;
-  /* D102 — the queue row grew an Unpaid chip, and the review column is narrow.
-     Let the fixed-width items (chips, status, photo count) wrap to a second
-     line instead of squeezing the name column below a readable width. */
+  /* The review column is narrow and a row carries a chip, a status pill and a
+     photo count. Let those fixed-width items wrap to a second line instead of
+     squeezing the name column below a readable width. */
   flex-wrap: wrap;
   gap: 10px;
   width: 100%;
