@@ -373,7 +373,9 @@ the one page they need on the day.
 superadmin-only (D87); a desk account that types it is sent back to `/admin`.
 
 - The account list with **activity** per row: rated games, registrations.
-- A **never-played** filter — the one-click shortlist for a spam account.
+- One **filter row** above the list — **All · Player · Desk · Admin · Disabled ·
+  Wants reset · Never played** — one chip at a time, filtered on the server. The
+  never-played chip is the one-click shortlist for a spam account.
 - **Role** per row as one select: Participant / Desk / Admin. **Desk** gets the
   registration tools only (D87); the last admin can never be demoted — the control
   has to explain why it is off.

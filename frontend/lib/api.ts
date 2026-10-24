@@ -456,10 +456,19 @@ export type AdminUser = {
   disabled: boolean;
 };
 
-// `neverPlayed` narrows the list to accounts with no rated games and no
-// registrations — the one-click shortlist for a spam account (R1.8).
-export function listUsers(token: string, neverPlayed = false) {
-  const q = neverPlayed ? "?filter=never_played" : "";
+// The switchboard's server-side filters (R1.8/D96): one narrow slice at a time
+// — a role, the disabled accounts, the ones waiting on a reset, or the spam
+// shortlist with no activity at all.
+export type AdminUserFilter =
+  | "never_played"
+  | "disabled"
+  | "reset_requested"
+  | "participant"
+  | "staff"
+  | "admin";
+
+export function listUsers(token: string, filter?: AdminUserFilter) {
+  const q = filter ? `?filter=${filter}` : "";
   return request<{ users: AdminUser[] }>(`/api/admin/users${q}`, token);
 }
 

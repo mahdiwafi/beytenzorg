@@ -587,6 +587,11 @@ const ID: Record<string, string> = {
     "Admin menjalankan liga; staf meja hanya menangani pendaftaran, check-in, dan pemasukan ke bracket. Peran yang diubah berlaku saat orang itu masuk lagi. Menonaktifkan akun tetap menyimpan pendaftaran dan pertandingannya — hanya menghentikan proses masuk. Jika seseorang terkunci, terbitkan kata sandi sementara.",
   "Never played — no rated games and no registrations":
     "Belum pernah bermain — tidak ada game berperingkat dan tidak ada pendaftaran",
+  "Filter accounts": "Filter akun",
+  "Player": "Pemain",
+  "Disabled": "Nonaktif",
+  "Wants reset": "Minta reset",
+  "Never played": "Belum pernah bermain",
   "No accounts match this filter.": "Tidak ada akun yang cocok dengan filter ini.",
   "admin": "admin",
   "participant": "peserta",

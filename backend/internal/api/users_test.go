@@ -295,3 +295,58 @@ func TestD93_StaffEventListOmitsCompletedEvents(t *testing.T) {
 		t.Fatalf("admin list = %v, want both open and completed", adminIDs)
 	}
 }
+
+// D96 — the account switchboard filters: a role, disabled accounts, and the
+// accounts waiting on a reset all narrow on the server, so the chips are one
+// request each and cannot drift from the rows they show.
+func TestD96_AccountListFilters(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	registerToken(t, h, "player@example.com", "blader_one")
+	registerToken(t, h, "desk@example.com", "desk_one")
+	registerToken(t, h, "off@example.com", "off_one")
+	registerToken(t, h, "reset@example.com", "reset_one")
+
+	_, list := doJSON(t, h, http.MethodGet, "/api/admin/users", "", admin)
+	if rec, body := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+userIDByName(t, list, "desk_one"), `{"role":"staff"}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("make desk: got %d; body=%v", rec.Code, body)
+	}
+	if rec, body := doJSON(t, h, http.MethodPatch, "/api/admin/users/"+userIDByName(t, list, "off_one"), `{"disabled":true}`, admin); rec.Code != http.StatusOK {
+		t.Fatalf("disable: got %d; body=%v", rec.Code, body)
+	}
+	if rec, _ := doJSON(t, h, http.MethodPost, "/api/auth/password-reset/request", `{"email":"reset@example.com"}`, ""); rec.Code != http.StatusOK {
+		t.Fatalf("reset request: got %d", rec.Code)
+	}
+
+	names := func(filter string) map[string]bool {
+		t.Helper()
+		rec, body := doJSON(t, h, http.MethodGet, "/api/admin/users?filter="+filter, "", admin)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("filter %q: got %d; body=%v", filter, rec.Code, body)
+		}
+		out := map[string]bool{}
+		users, _ := body["users"].([]any)
+		for _, raw := range users {
+			u, _ := raw.(map[string]any)
+			name, _ := u["username"].(string)
+			out[name] = true
+		}
+		return out
+	}
+
+	if got := names("participant"); len(got) != 3 || !got["blader_one"] || !got["off_one"] || !got["reset_one"] {
+		t.Fatalf("participant filter = %v, want the three players", got)
+	}
+	if got := names("staff"); len(got) != 1 || !got["desk_one"] {
+		t.Fatalf("staff filter = %v, want only desk_one", got)
+	}
+	if got := names("admin"); len(got) != 1 || !got["theadmin"] {
+		t.Fatalf("admin filter = %v, want only theadmin", got)
+	}
+	if got := names("disabled"); len(got) != 1 || !got["off_one"] {
+		t.Fatalf("disabled filter = %v, want only off_one", got)
+	}
+	if got := names("reset_requested"); len(got) != 1 || !got["reset_one"] {
+		t.Fatalf("reset filter = %v, want only reset_one", got)
+	}
+}

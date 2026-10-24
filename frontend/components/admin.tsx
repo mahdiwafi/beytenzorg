@@ -12,6 +12,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AdminUser,
+  AdminUserFilter,
   adminResetPassword,
   adminSettings,
   adminSyncRatings,
@@ -261,17 +262,51 @@ function roleLabel(role: AdminUser["role"]): string {
   return "participant";
 }
 
+// D96 — does a row still belong in the active filter? Used after an action so
+// the chip cannot keep showing an account it no longer matches.
+function matchesUserFilter(filter: AdminUserFilter | "", u: AdminUser): boolean {
+  switch (filter) {
+    case "":
+      return true;
+    case "disabled":
+      return u.disabled;
+    case "reset_requested":
+      return u.password_reset_requested;
+    case "never_played":
+      return u.games === 0 && u.registrations === 0;
+    default:
+      return u.role === filter;
+  }
+}
+
+// D96 — the account filters, in the order an admin looks for them: everyone,
+// the three roles, then the two states that need action.
+const USER_FILTERS: { value: AdminUserFilter | ""; label: string; hint?: string }[] = [
+  { value: "", label: "All" },
+  { value: "participant", label: "Player" },
+  { value: "staff", label: "Desk" },
+  { value: "admin", label: "Admin" },
+  { value: "disabled", label: "Disabled" },
+  { value: "reset_requested", label: "Wants reset" },
+  {
+    value: "never_played",
+    label: "Never played",
+    hint: "Never played — no rated games and no registrations",
+  },
+];
+
 // R1.6/R1.8 — the switchboard: an existing admin grants the admin role in-app,
 // sees what each account has actually done, and can switch an abusive account
 // off without deleting the history it accumulated.
 export function UsersCard(props: { token: string }) {
   const { t } = useT();
   const [users, setUsers] = useState<AdminUser[] | null>(null);
-  const [neverPlayed, setNeverPlayed] = useState(false);
-  // Which filter the loaded rows belong to: flipping the checkbox makes the
-  // rows stale until the fetch for the new filter lands, and *that* is what
-  // draws the skeleton — not a second piece of loading state.
-  const [loadedFilter, setLoadedFilter] = useState<boolean | null>(null);
+  // D96 — one chip at a time: all, a role, disabled, or waiting on a reset.
+  const [filter, setFilter] = useState<AdminUserFilter | "">("");
+  // Which filter the loaded rows belong to: clicking a chip makes the rows
+  // stale until the fetch for the new filter lands, and *that* is what draws
+  // the skeleton — not a second piece of loading state.
+  const [loadedFilter, setLoadedFilter] = useState<AdminUserFilter | "" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -285,17 +320,30 @@ export function UsersCard(props: { token: string }) {
 
   useEffect(() => {
     let alive = true;
-    listUsers(props.token, neverPlayed)
+    listUsers(props.token, filter || undefined)
       .then((res) => {
         if (!alive) return;
         setUsers(res.users);
-        setLoadedFilter(neverPlayed);
+        setLoadedFilter(filter);
       })
       .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : t("Could not load users")); });
     return () => { alive = false; };
-  }, [props.token, neverPlayed, t]);
+  }, [props.token, filter, t]);
 
-  const fresh = users !== null && loadedFilter === neverPlayed;
+  const fresh = users !== null && loadedFilter === filter;
+
+  // Swap one row after an action. If the action pushed it out of the active
+  // filter, drop it instead — except for a reset, whose row must stay while
+  // the one-time password is on screen.
+  function applyRow(next: AdminUser, keep = false) {
+    setUsers((prev) => {
+      if (!prev) return prev;
+      if (!keep && !matchesUserFilter(filter, next)) {
+        return prev.filter((x) => x.id !== next.id);
+      }
+      return prev.map((x) => (x.id === next.id ? next : x));
+    });
+  }
 
   // D87 — one control for all three roles. The role rides in the token, so the
   // change takes effect on the member's next sign-in.
@@ -306,7 +354,7 @@ export function UsersCard(props: { token: string }) {
     setMsg("");
     try {
       const res = await setUserRole(props.token, u.id, role);
-      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      applyRow(res.user);
       setMsg(res.message);
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : t("Could not change the role"));
@@ -323,7 +371,7 @@ export function UsersCard(props: { token: string }) {
     setMsg("");
     try {
       const res = await setUserDisabled(props.token, u.id, !u.disabled);
-      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      applyRow(res.user);
       setMsg(res.message);
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : t("Could not change the account"));
@@ -341,7 +389,7 @@ export function UsersCard(props: { token: string }) {
     setMsg("");
     try {
       const res = await setUsername(props.token, u.id, renameValue);
-      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      applyRow(res.user);
       setMsg(res.message);
       setRenaming(null);
     } catch (ex) {
@@ -358,7 +406,9 @@ export function UsersCard(props: { token: string }) {
     setTemp(null);
     try {
       const res = await adminResetPassword(props.token, u.id);
-      setUsers((prev) => prev?.map((x) => (x.id === u.id ? res.user : x)) ?? null);
+      // Keep the row even if it just left the active filter: the one-time
+      // password is rendered inside it and must not vanish with the chip.
+      applyRow(res.user, true);
       // The inline temp box already says what the server message says; a
       // second copy at the bottom of the card would only be another scroll.
       setTemp({ id: u.id, username: res.user.username, password: res.password });
@@ -375,14 +425,20 @@ export function UsersCard(props: { token: string }) {
       <p className="muted">
         {t("Admins run the league; desk staff only handle registrations, check-in and bracket entry. A changed role takes effect the next time that person signs in. Disabling an account keeps its registrations and matches — it only stops the sign-in. If someone is locked out, issue them a temporary password.")}
       </p>
-      <label className="row user-filter">
-        <input
-          type="checkbox"
-          checked={neverPlayed}
-          onChange={(e) => setNeverPlayed(e.target.checked)}
-        />
-        <span>{t("Never played — no rated games and no registrations")}</span>
-      </label>
+      <div className="user-filters" role="group" aria-label={t("Filter accounts")}>
+        {USER_FILTERS.map((f) => (
+          <button
+            key={f.value || "all"}
+            type="button"
+            className="user-filter-chip"
+            aria-pressed={filter === f.value}
+            title={f.hint ? t(f.hint) : undefined}
+            onClick={() => setFilter(f.value)}
+          >
+            {t(f.label)}
+          </button>
+        ))}
+      </div>
       {!fresh ? (
         err ? <p className="alert alert--err">{err}</p> : <div className="skeleton" style={{ height: 52 }} />
       ) : (users ?? []).length === 0 ? (

@@ -13,9 +13,11 @@ import (
 // account is findable, and the disable switch itself.
 
 // handleListUsers returns every account for the admin's user list, each with
-// its activity counts (R1.8). `?filter=never_played` narrows the list to the
-// accounts that have never played a rated game and never registered for an
-// event — the one-click shortlist for a dummy account.
+// its activity counts (R1.8). `?filter=` narrows the list on the server so the
+// switchboard's chips are one click: `never_played` (no rated games and no
+// registrations — the dummy-account shortlist), `disabled`, `reset_requested`
+// (the account is waiting on a temporary password), and the three roles
+// `participant`, `staff`, `admin` (D96).
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.authSvc.ListUsers(r.Context())
 	if err != nil {
@@ -28,14 +30,30 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter := r.URL.Query().Get("filter")
-	if filter != "" && filter != "never_played" {
+	var keep func(domain.User, domain.UserActivity) bool
+	switch filter {
+	case "":
+	case "never_played":
+		keep = func(_ domain.User, a domain.UserActivity) bool {
+			return a.Games == 0 && a.Registrations == 0
+		}
+	case "disabled":
+		keep = func(u domain.User, _ domain.UserActivity) bool { return u.DisabledAt != nil }
+	case "reset_requested":
+		keep = func(u domain.User, _ domain.UserActivity) bool {
+			return u.PasswordResetRequestedAt != nil
+		}
+	case "participant", "staff", "admin":
+		want := domain.Role(filter)
+		keep = func(u domain.User, _ domain.UserActivity) bool { return u.Role == want }
+	default:
 		writeError(w, http.StatusBadRequest, "unknown filter")
 		return
 	}
 	out := make([]map[string]any, 0, len(users))
 	for _, u := range users {
 		act := activity[u.ID]
-		if filter == "never_played" && (act.Games > 0 || act.Registrations > 0) {
+		if keep != nil && !keep(u, act) {
 			continue
 		}
 		out = append(out, adminUserView(u, act))
