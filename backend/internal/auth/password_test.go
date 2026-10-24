@@ -90,3 +90,43 @@ func TestPasswordLengthLimit(t *testing.T) {
 		t.Fatalf("long password at registration: err = %v, want ErrWeakPassword", err)
 	}
 }
+
+// D98 — the "wants reset" flag is a request, not a label. A successful sign-in
+// with the password they still know clears it, and so does changing it: an
+// admin should never be asked to issue a temp password for someone who is
+// already back in.
+func TestResetRequestClearsOnSignInOrChange(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := testService(t, st, fakeGoogle{})
+	_, player := seedAdminAndPlayer(t, svc, st)
+	ctx := context.Background()
+
+	if err := svc.RequestPasswordReset(ctx, "player@example.com"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	if _, _, err := svc.LoginWithPassword(ctx, "player@example.com", "password123"); err != nil {
+		t.Fatalf("login with the old password: %v", err)
+	}
+	u, err := st.GetUserByID(ctx, player.ID)
+	if err != nil {
+		t.Fatalf("get player: %v", err)
+	}
+	if u.PasswordResetRequestedAt != nil {
+		t.Fatal("a successful sign-in must clear the reset request")
+	}
+
+	// Asking again while signed in, then choosing a new password, clears it too.
+	if err := svc.RequestPasswordReset(ctx, "player@example.com"); err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	if err := svc.ChangePassword(ctx, player.ID, "password123", "brandnew123"); err != nil {
+		t.Fatalf("change password: %v", err)
+	}
+	u, err = st.GetUserByID(ctx, player.ID)
+	if err != nil {
+		t.Fatalf("get player after change: %v", err)
+	}
+	if u.PasswordResetRequestedAt != nil {
+		t.Fatal("changing the password must clear the reset request")
+	}
+}

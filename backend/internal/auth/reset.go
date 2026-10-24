@@ -90,5 +90,8 @@ func (s *AccountService) ChangePassword(ctx context.Context, userID, current, ne
 		return err
 	}
 	u.PasswordHash = hash
+	// D98 — choosing their own password also answers the request; no admin
+	// action is needed after this.
+	u.PasswordResetRequestedAt = nil
 	return s.st.UpdateUser(ctx, u)
 }

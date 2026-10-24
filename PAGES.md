@@ -388,7 +388,10 @@ superadmin-only (D87); a desk account that types it is sent back to `/admin`.
   "copy this now" moment designed). The temp password renders **inside that
   account's row**, full width, never at the bottom of the list — on a long list
   the admin should not have to scroll to find the one thing they just generated.
-- A reset-requested flag, so the admin can see who is waiting on a password.
+- A reset-requested flag, so the admin can see who is **waiting on a password**.
+  It is a queue, not a label (D98): signing in with the password they still know,
+  or changing it from Account, clears it — only people who actually need the
+  admin keep the tag.
 
 ---
 

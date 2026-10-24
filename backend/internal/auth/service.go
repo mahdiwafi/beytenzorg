@@ -132,6 +132,17 @@ func (s *AccountService) LoginWithPassword(ctx context.Context, email, password 
 	if u.DisabledAt != nil {
 		return domain.User{}, "", domain.ErrAccountDisabled
 	}
+	// D98 — the request flag is a call for help, not a permanent note. A
+	// successful password sign-in proves the account is not locked out, so a
+	// pending "wants reset" clears itself here (e.g. they remembered the old
+	// password). The update is part of the sign-in, so a failed write is
+	// reported rather than leaving the admin's queue stale.
+	if u.PasswordResetRequestedAt != nil {
+		u.PasswordResetRequestedAt = nil
+		if err := s.st.UpdateUser(ctx, u); err != nil {
+			return domain.User{}, "", err
+		}
+	}
 	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
 	return u, tok, err
 }
