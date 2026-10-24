@@ -291,8 +291,10 @@ func TestAC_R5_2_ConfirmEmptyRegistrationHTTP(t *testing.T) {
 	}
 }
 
-// AC-R5.6 / D55 (HTTP): the desk press carries a mark. Both marks mean paid +
-// verified and both need no deck (D58), "arriving_late" is the lesser one, the
+// AC-R5.6 / D55 (HTTP): the desk press carries a mark. Both marks mean verified
+// and both need no deck (D58); only Verified settles the fee, while arriving
+// late stays unpaid until the player reaches the desk (D102). "arriving_late"
+// is the lesser mark, the
 // queue can be filtered to it (and lists it first when it is not), and a later
 // "verified" press upgrades it — the same mark is a no-op and nothing ever
 // downgrades (mark-only upgrades, AC-R5.6).
@@ -309,6 +311,10 @@ func TestAC_R5_6_DeskMarksHTTP(t *testing.T) {
 	d := body["registration"].(map[string]any)
 	if d["status"] != string(domain.RegStatusConfirmed) || d["arriving_late"] != true {
 		t.Fatalf("late reg = %v", d)
+	}
+	// D102 — a late player is in the bracket but the fee is still due.
+	if d["paid"] != false {
+		t.Fatalf("late reg paid = %v, want false", d["paid"])
 	}
 
 	// A bad mark is refused before anything is written.
@@ -376,6 +382,8 @@ func TestAC_R5_6_DeskMarksHTTP(t *testing.T) {
 	}
 	if dd := detail["registration"].(map[string]any); dd["mark"] != string(domain.MarkVerified) || dd["arriving_late"] != false {
 		t.Fatalf("detail mark = %v / arriving_late = %v", dd["mark"], dd["arriving_late"])
+	} else if dd["paid"] != true {
+		t.Fatalf("detail paid = %v, want true after the Verified press", dd["paid"])
 	}
 }
 

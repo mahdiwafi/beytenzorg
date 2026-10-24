@@ -414,7 +414,8 @@ export function ParticipantBeyCard({
           be pressed at all; the UI only renders that answer. */}
       {reg.checkin_mark === "arriving_late" && (
         <p className="alert alert--info" style={{ marginTop: 12 }}>
-          {t("You're marked arriving late — the desk sees it in the check-in queue. They mark you Verified when you arrive.")}
+          <strong>{t("You're marked arriving late.")}</strong>{" "}
+          {t("Contact the admin/desk now so a person can verify it — the mark is not automatic. The desk sees it in the check-in queue; when you arrive they mark you Verified and collect the entry fee.")}
         </p>
       )}
       {reg.can_mark_late && (
@@ -423,7 +424,7 @@ export function ParticipantBeyCard({
             {lateBusy ? t("Marking…") : t("🕒 I'm running late")}
           </button>
           <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
-            {t("Only available on the event day. The desk sees it before you arrive; checking in still happens at the table.")}
+            {t("Only available on the event day. After you mark it, contact the admin/desk so a person can confirm it; checking in and paying still happen at the table.")}
           </p>
           {lateErr && <p className="alert alert--err">{lateErr}</p>}
         </div>
@@ -957,8 +958,9 @@ export function AdminReview({
     await refreshQueue();
   }
 
-  // R5.2/D55 — the desk press. Both marks record paid + verified and put the
-  // player in the bracket; only the mark differs, and it only upgrades (R5.3).
+  // R5.2/D55 — the desk press. Both marks verify and put the player in the
+  // bracket; only Verified settles the fee (D102). The mark only upgrades
+  // (R5.3).
   async function confirm(mark: CheckinMark) {
     if (!selectedId) return;
     setBusy(true);
@@ -1120,6 +1122,9 @@ export function AdminReview({
               {r.self_late
                 ? <span className="chip chip--warn">{t("Needs verify")}</span>
                 : r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
+              {/* D102 — a desk late mark is in the bracket but the fee is due
+                  on arrival, so the desk can see who still owes. */}
+              {r.arriving_late && !r.paid && <span className="chip chip--warn">{t("Unpaid")}</span>}
               <StatusPill status={r.status} />
               <span className="queue-meta muted">
                 {r.has_photo ? `📷 ${r.bey_count}/${deck}` : t("no photo · {count}/{deck}", { count: r.bey_count, deck })}
@@ -1144,6 +1149,9 @@ export function AdminReview({
               {detail.self_late
                 ? <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Self-marked late — needs verify")}</span>
                 : detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
+              {detail.arriving_late && !detail.paid && (
+                <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Unpaid")}</span>
+              )}
             </p>
             <p className="muted">
               {t("Format:")} <strong>{gFormat(deck)}</strong>
@@ -1155,7 +1163,12 @@ export function AdminReview({
             )}
             {detail.self_late && (
               <p className="alert alert--info">
-                {t("The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically.")}
+                {t("The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically. Arriving late still leaves the fee due on arrival.")}
+              </p>
+            )}
+            {detail.arriving_late && !detail.self_late && !detail.paid && (
+              <p className="alert alert--info">
+                {t("Verified as arriving late: in the Challonge bracket as (OTW), entry fee still due at the desk. Press Verified when they arrive and pay — that marks the fee paid and removes (OTW).")}
               </p>
             )}
 
@@ -1249,9 +1262,10 @@ export function AdminReview({
               <>
                 {/* The desk verifies whoever is standing in front of it: the
                     deck is optional (D58), so a missing bey or a missing photo
-                    never blocks either button. Both are the same verification
-                    (paid + verified + in the bracket); the second says the
-                    player is not physically here yet (D55). */}
+                    never blocks either button. Both verify and add the player
+                    to the bracket; the first also settles the fee, the second
+                    says the player is not here yet and pays on arrival
+                    (D55/D102). */}
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn btn--primary" onClick={() => confirm("verified")} disabled={busy}>
                     {busy ? t("Working…") : t("✓ Verified — at the table")}
@@ -1261,7 +1275,7 @@ export function AdminReview({
                   </button>
                 </div>
                 <p className="muted">
-                  {t("Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off. Both buttons verify and pay the player, and both add them to the linked bracket automatically — Sync players to bracket is only the catch-up.")}
+                  {t("Both buttons verify the player and add them to the linked bracket automatically — Sync players to bracket is only the catch-up. Verified means they are at the table and the fee is paid. Arriving late adds (OTW) and leaves the fee due: press Verified when they arrive and pay, which marks it paid and takes (OTW) off.")}
                 </p>
               </>
             )}
@@ -1279,7 +1293,7 @@ export function AdminReview({
               <div className="bracket-box">
                 <p className="alert alert--ok" style={{ margin: 0 }}>
                   {detail.mark === "arriving_late" ? t("Arriving late ✓") : t("Verified ✓")}{" "}
-                  {t("— payment marked paid.")}
+                  {detail.paid ? t("— payment marked paid.") : t("— the fee is still due at the desk.")}
                   {detail.event.challonge_url
                     ? t(" Not in the bracket yet.")
                     : t(" No bracket is linked to this event yet.")}

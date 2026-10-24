@@ -18,10 +18,11 @@ const (
 	RegStatusCancelled      RegistrationStatus = "cancelled"
 )
 
-// CheckinMark is the desk's verify mark (D55). Both marks mean *paid and
-// verified* and both put the player in the bracket — the difference is only
-// whether the player was at the table when it happened, which is why this is a
-// field on the registration and not a status. It moves in one direction only:
+// CheckinMark is the desk's verify mark (D55). Both marks mean *verified* and
+// both put the player in the bracket; only Verified settles the entry fee
+// (D102) — the difference is whether the player was at the table when it
+// happened, which is why this is a field on the registration and not a status.
+// It moves in one direction only:
 // a player marked Arriving Late can be upgraded to Verified at the desk, never
 // the other way round (R5.3).
 type CheckinMark string
@@ -79,6 +80,19 @@ func (m CheckinMark) ArrivingLate() bool { return m == MarkArrivingLate }
 func (r Registration) SelfLate() bool {
 	return r.CheckinMark.ArrivingLate() &&
 		(r.Status == RegStatusRegistered || r.Status == RegStatusSubmitted)
+}
+
+// PaymentSettled reports whether the entry fee is settled. There is no payment
+// record and no online payment (D28/D89): the desk's **Verified** press means
+// the player is at the table and paid, while **Arriving Late** deliberately
+// leaves the fee due — the player is verified and in the bracket, but pays when
+// they arrive (D102). So the mark is the payment state: `verified` is paid, and
+// `arriving_late` is unpaid. A pre-desk row is unpaid too.
+func (r Registration) PaymentSettled() bool {
+	if r.Status != RegStatusConfirmed && r.Status != RegStatusAddedToBracket {
+		return false
+	}
+	return !r.CheckinMark.ArrivingLate()
 }
 
 // Registration is a participant's sign-up for one event. The proof code is

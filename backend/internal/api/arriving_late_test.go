@@ -35,6 +35,9 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 	if reg["checkin_mark"] != "" {
 		t.Fatalf("checkin_mark = %v, want empty before the mark", reg["checkin_mark"])
 	}
+	if reg["paid"] != false {
+		t.Fatalf("paid = %v, want false before the desk", reg["paid"])
+	}
 
 	rec, body := doJSON(t, h, http.MethodPost, "/api/registrations/"+regID+"/arriving-late", "", player)
 	if rec.Code != http.StatusOK {
@@ -46,6 +49,9 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 	}
 	if marked["can_mark_late"] != false {
 		t.Fatalf("can_mark_late = %v, want false after the mark", marked["can_mark_late"])
+	}
+	if marked["paid"] != false {
+		t.Fatalf("paid = %v, want false — the self-mark never settles the fee", marked["paid"])
 	}
 
 	// The desk sees it in the queue without the player saying anything.
@@ -110,6 +116,20 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 	if afterRow["arriving_late"] != true || afterRow["self_late"] != false {
 		t.Fatalf("after confirm: arriving_late = %v, self_late = %v; want true/false",
 			afterRow["arriving_late"], afterRow["self_late"])
+	}
+	// D102 — verified late, still unpaid until they arrive at the table.
+	if afterRow["paid"] != false {
+		t.Fatalf("after late confirm: paid = %v, want false", afterRow["paid"])
+	}
+	// The arrival press settles the fee and upgrades the mark.
+	rec, arrived := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"verified"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("arrival confirm: got %d; body=%v", rec.Code, arrived)
+	}
+	arrivedReg, _ := arrived["registration"].(map[string]any)
+	if arrivedReg["paid"] != true || arrivedReg["arriving_late"] != false {
+		t.Fatalf("after arrival: paid = %v, arriving_late = %v; want true/false",
+			arrivedReg["paid"], arrivedReg["arriving_late"])
 	}
 	rec, selfAfter := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=self_late", "", admin)
 	if rec.Code != http.StatusOK {

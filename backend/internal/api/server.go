@@ -431,7 +431,8 @@ func (s *Server) handleMarkArrivingLate(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"registration": registrationView(v),
-		"message":      "You're marked arriving late — the desk sees it in the check-in queue.",
+		"message": "You're marked arriving late. Contact the admin/desk now so a person can verify it — " +
+			"the mark is not automatic. The desk sees it in the check-in queue.",
 	})
 }
 
@@ -486,8 +487,11 @@ func registrationView(v registration.View) map[string]any {
 		"created_at": v.Registration.CreatedAt,
 		// D99 — the player's card shows whether they are flagged late and
 		// whether the server would accept the late press right now.
-		"checkin_mark": string(v.Registration.CheckinMark),
+		"checkin_mark":  string(v.Registration.CheckinMark),
 		"can_mark_late": v.CanMarkLate,
+		// D102 — only a Verified-at-the-table press settles the fee; a late
+		// player is in the bracket but still pays when they arrive.
+		"paid": v.Registration.PaymentSettled(),
 	}
 	if v.Registration.ConfirmedAt != nil {
 		m["confirmed_at"] = v.Registration.ConfirmedAt

@@ -436,10 +436,11 @@ const ID: Record<string, string> = {
   "This registration was cancelled.": "Pendaftaran ini dibatalkan.",
   "🕒 I'm running late": "🕒 Aku terlambat",
   "Marking…": "Menandai…",
-  "Only available on the event day. The desk sees it before you arrive; checking in still happens at the table.":
-    "Hanya tersedia pada tanggal event. Meja melihatnya sebelum kamu tiba; check-in tetap dilakukan di meja.",
-  "You're marked arriving late — the desk sees it in the check-in queue. They mark you Verified when you arrive.":
-    "Kamu ditandai datang terlambat — meja melihatnya di antrean check-in. Kamu ditandai Terverifikasi saat tiba.",
+  "Only available on the event day. After you mark it, contact the admin/desk so a person can confirm it; checking in and paying still happen at the table.":
+    "Hanya tersedia pada tanggal event. Setelah menandainya, hubungi admin/meja supaya ada orang yang mengonfirmasi; check-in dan pembayaran tetap dilakukan di meja.",
+  "You're marked arriving late.": "Kamu ditandai datang terlambat.",
+  "Contact the admin/desk now so a person can verify it — the mark is not automatic. The desk sees it in the check-in queue; when you arrive they mark you Verified and collect the entry fee.":
+    "Hubungi admin/meja sekarang supaya ada orang yang memverifikasinya — tanda ini tidak otomatis. Meja melihatnya di antrean check-in; saat kamu tiba, kamu ditandai Terverifikasi dan biaya masuknya dibayar di meja.",
   "Could not mark you late": "Gagal menandaimu terlambat",
   "Hide deck details": "Sembunyikan detail dek",
   "Optional — the desk can verify the player without a deck photo or bey parts.":
@@ -530,10 +531,12 @@ const ID: Record<string, string> = {
   "Arriving late": "Datang terlambat",
   "Self-marked late — needs verify": "Menandai diri terlambat — perlu verifikasi",
   "Needs verify": "Perlu verifikasi",
-  "Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off. Both buttons verify and pay the player, and both add them to the linked bracket automatically — Sync players to bracket is only the catch-up.":
-    "Tandai Datang terlambat untuk menambahkan (OTW) setelah nama di bagan Challonge; menandai Terverifikasi nanti akan menghapusnya. Kedua tombol memverifikasi dan menandai lunas, dan keduanya menambahkan pemain ke bagan tertaut secara otomatis — Sinkronkan pemain ke bagan hanya untuk menyusul.",
-  "The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically.":
-    "Pemain menandai diri terlambat. Mereka belum terverifikasi, jadi belum lunas dan belum masuk bagan Challonge. Tekan Terverifikasi atau Datang terlambat saat mereka tiba di meja — tekanan itu memverifikasi mereka dan menambahkan mereka ke bagan tertaut secara otomatis.",
+  "Both buttons verify the player and add them to the linked bracket automatically — Sync players to bracket is only the catch-up. Verified means they are at the table and the fee is paid. Arriving late adds (OTW) and leaves the fee due: press Verified when they arrive and pay, which marks it paid and takes (OTW) off.":
+    "Kedua tombol memverifikasi pemain dan menambahkannya ke bagan tertaut secara otomatis — Sinkronkan pemain ke bagan hanya untuk menyusul. Terverifikasi berarti pemain ada di meja dan biayanya lunas. Datang terlambat menambahkan (OTW) dan membiarkan biaya belum dibayar: tekan Terverifikasi saat mereka tiba dan membayar, yang menandai lunas dan menghapus (OTW).",
+  "The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically. Arriving late still leaves the fee due on arrival.":
+    "Pemain menandai diri terlambat. Mereka belum terverifikasi, jadi belum lunas dan belum masuk bagan Challonge. Tekan Terverifikasi atau Datang terlambat saat mereka tiba di meja — tekanan itu memverifikasi mereka dan menambahkan mereka ke bagan tertaut secara otomatis. Datang terlambat tetap membuat biaya dibayar saat tiba.",
+  "Verified as arriving late: in the Challonge bracket as (OTW), entry fee still due at the desk. Press Verified when they arrive and pay — that marks the fee paid and removes (OTW).":
+    "Terverifikasi datang terlambat: sudah di bagan Challonge sebagai (OTW), biaya masuk masih harus dibayar di meja. Tekan Terverifikasi saat mereka tiba dan membayar — itu menandai biaya lunas dan menghapus (OTW).",
   "Everyone who was marked Arriving Late has arrived.":
     "Semua yang ditandai Datang Terlambat sudah tiba.",
   "No self-marked late players are waiting for verification.":
@@ -541,6 +544,7 @@ const ID: Record<string, string> = {
   "No registrations yet.": "Belum ada pendaftaran.",
   "Participants": "Peserta",
   "Late": "Terlambat",
+  "Unpaid": "Belum lunas",
   "no photo · {count}/{deck}": "tanpa foto · {count}/{deck}",
   "Proof code:": "Kode bukti:",
   "Verified at desk": "Terverifikasi di meja",
@@ -556,6 +560,7 @@ const ID: Record<string, string> = {
   "Arriving late ✓": "Datang terlambat ✓",
   "Verified ✓": "Terverifikasi ✓",
   "— payment marked paid.": "— pembayaran ditandai lunas.",
+  "— the fee is still due at the desk.": "— biaya masuk masih harus dibayar di meja.",
   " Not in the bracket yet.": " Belum masuk bagan.",
   " No bracket is linked to this event yet.": " Belum ada bagan yang tertaut ke event ini.",
   "＋ Add to Challonge bracket": "＋ Tambahkan ke bagan Challonge",

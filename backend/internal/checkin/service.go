@@ -1,6 +1,6 @@
 // Package checkin implements SPEC R4 (participant declares each bey's parts and
 // uploads ONE photo of the whole deck — D18) and R5 (admin confirmation: verify
-// + mark paid, request retake, or record parts / capture the deck photo
+// (verify, request retake, or record parts / capture the deck photo
 // themselves), plus the WhatsApp record forward on confirm.
 package checkin
 
@@ -309,16 +309,17 @@ func (s *Service) AdminDeckPhoto(ctx context.Context, regID string, photo []byte
 	return s.becomeSubmitted(ctx, reg)
 }
 
-// Confirm marks a registration paid + verified at the desk and forwards the
-// record to the WhatsApp adapter. The deck is **optional** (D58): no bey count
-// and no photo are required, so a player who declared nothing verifies exactly
-// as a full deck does (AC-R5.2). WhatsApp failures are logged, never fatal
-// (AC-R5.1/5.4).
+// Confirm verifies a registration at the desk and forwards the record to the
+// WhatsApp adapter. The deck is **optional** (D58): no bey count and no photo
+// are required, so a player who declared nothing verifies exactly as a full
+// deck does (AC-R5.2). WhatsApp failures are logged, never fatal (AC-R5.1/5.4).
 //
 // mark is the desk button that was pressed (D55) — Verified or Arriving Late.
-// Both mean paid + verified; the mark only records whether the player was at
-// the table, and it only ever moves upward (R5.3), so re-running the action is
-// safe: an already-verified player stays verified even if a late press arrives.
+// Both mean verified, but only Verified settles the entry fee: an Arriving
+// Late player is in the bracket as `(OTW)` and pays when they arrive (D102).
+// The mark only ever moves upward (R5.3), so re-running the action is safe: an
+// already-verified player stays verified even if a late press arrives, and the
+// upgrade to Verified is what marks the fee paid.
 func (s *Service) Confirm(ctx context.Context, regID string, mark domain.CheckinMark) (domain.Registration, error) {
 	reg, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
@@ -326,7 +327,8 @@ func (s *Service) Confirm(ctx context.Context, regID string, mark domain.Checkin
 	}
 	switch reg.Status {
 	case domain.RegStatusRegistered, domain.RegStatusSubmitted:
-		// The desk action itself: verify + mark paid.
+		// The desk action itself: verify. The mark decides whether the fee is
+		// settled — Verified pays, Arriving Late leaves it due (D102).
 	case domain.RegStatusConfirmed, domain.RegStatusAddedToBracket:
 		// Already verified — a re-scan can still upgrade the mark (R5.3), and
 		// re-pressing the same one changes nothing.

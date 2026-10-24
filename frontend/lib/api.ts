@@ -64,11 +64,14 @@ export type RegistrationView = {
   // press right now (event day, pre-desk). The UI never computes the window.
   checkin_mark?: CheckinMark;
   can_mark_late?: boolean;
+  // D102 — a late mark never settles the fee; the desk collects it on arrival.
+  paid?: boolean;
 };
 
-// The desk's verify mark (D55). Both mean paid + verified; the mark only
-// records whether the player was at the table. It upgrades in one direction
-// (R5.3) — an Arriving Late player can be marked Verified when they turn up.
+// The desk's verify mark (D55). Both mean verified; only Verified settles the
+// entry fee (D102). The mark records whether the player was at the table, and
+// upgrades in one direction (R5.3) — an Arriving Late player can be marked
+// Verified when they turn up.
 export type CheckinMark = "" | "verified" | "arriving_late";
 
 // --- bey check-in (R4/R5) ---
@@ -146,6 +149,9 @@ export type AdminRegRow = {
   // D100 — the late mark came from the player and the desk has not verified
   // them yet: this row still needs a verification press.
   self_late: boolean;
+  // D102 — false for a late player: verified + in the bracket, fee due on
+  // arrival.
+  paid: boolean;
 };
 
 export type AdminQueue = { event: EventView; registrations: AdminRegRow[] };
@@ -169,6 +175,8 @@ export type AdminRegDetail = {
   arriving_late: boolean;
   // D100 — a self-marked-late player the desk still has to verify.
   self_late: boolean;
+  // D102 — false for a late player: the fee is collected when they arrive.
+  paid: boolean;
   event: EventView;
   beys: AdminBey[];
   has_deck_photo: boolean;
@@ -657,8 +665,9 @@ export function adminRegistration(token: string, registrationId: string) {
 
 // R5.2/D55 — the desk press. The mark is which button the admin pressed
 // ("verified" = at the table, "arriving_late" = verified without being there);
-// both record paid + verified and add the player to the bracket (R6.1), and the
-// mark only ever upgrades, so pressing the same one again changes nothing.
+// both verify and add the player to the bracket (R6.1); Verified also settles
+// the fee (D102). The mark only ever upgrades, so pressing the same one again
+// changes nothing.
 export function adminConfirm(token: string, registrationId: string, mark: CheckinMark) {
   return request<{ registration: AdminRegDetail; mark: CheckinMark; message: string }>(
     `/api/admin/registrations/${registrationId}/confirm`,

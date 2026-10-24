@@ -262,7 +262,8 @@ func TestAC_R5_1_AdminDetailShowsBeys(t *testing.T) {
 
 // AC-R5.2 (D58): the deck is optional, so a registration with **nothing**
 // declared — no beys, no photo — is verified at the desk exactly as a full deck
-// is. What the desk records is paid + verified, and neither waits on the deck.
+// is. Verification waits on nothing; only the Verified mark also settles the
+// fee (D102).
 func TestAC_R5_2_ConfirmNeedsNoDeck(t *testing.T) {
 	st, _, reg := seedCheckin(t)
 	svc := newSvc(st)
@@ -312,6 +313,11 @@ func TestAC_R5_6_MarkOnlyUpgrades(t *testing.T) {
 	if got.CheckinMark != domain.MarkArrivingLate || got.Status != domain.RegStatusConfirmed {
 		t.Fatalf("arriving-late confirm = %+v", got)
 	}
+	// D102 — arriving late is verified but not paid: the fee is collected when
+	// the player reaches the desk.
+	if got.PaymentSettled() {
+		t.Fatal("arriving-late confirm must leave the entry fee due")
+	}
 	// The player turns up: the same registration comes back and is marked Verified.
 	up, err := svc.Confirm(ctx, reg.ID, domain.MarkVerified)
 	if err != nil {
@@ -319,6 +325,9 @@ func TestAC_R5_6_MarkOnlyUpgrades(t *testing.T) {
 	}
 	if up.CheckinMark != domain.MarkVerified || up.Status != domain.RegStatusConfirmed {
 		t.Fatalf("upgrade = %+v", up)
+	}
+	if !up.PaymentSettled() {
+		t.Fatal("upgrading to Verified at the table must settle the fee")
 	}
 	// Already in the bracket by then (the desk action adds — R6.1): an upgrade
 	// must not touch the status or mint a second participant.

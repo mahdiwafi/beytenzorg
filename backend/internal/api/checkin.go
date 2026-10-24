@@ -167,6 +167,8 @@ func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
 			// D100 — self-marked and still pre-desk: this row still needs the
 			// desk's verification press, unlike a desk late mark.
 			"self_late": it.Registration.SelfLate(),
+			// D102 — a late-marked player is verified but has not paid yet.
+			"paid": it.Registration.PaymentSettled(),
 		}
 		// D91 — the desk works a player, not an account. Email is account data
 		// and stays on the superadmin switchboard; a staff token never sees it.
@@ -203,9 +205,11 @@ func (s *Server) handleRegistrationByProof(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"registration": adminRegistrationView(d, isAdminRequest(r))})
 }
 
-// handleConfirm is the desk action (R5.2, D55): one press records paid +
-// verified with its mark, and puts the player in the event's bracket (R6.1).
-// The two halves fail independently, and neither undoes the other:
+// handleConfirm is the desk action (R5.2, D55): one press records the
+// verification with its mark and puts the player in the event's bracket
+// (R6.1). Only Verified settles the fee; Arriving Late leaves it due when the
+// player reaches the desk (D102). The two halves fail independently, and
+// neither undoes the other:
 //   - no bracket linked yet -> the player is verified and confirmed, and the
 //     event-card sync adds them once a bracket is linked (AC-R6.2);
 //   - Challonge erroring -> 502 with a message that says the player *is*
@@ -242,9 +246,13 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if brErr != nil {
+		money := "payment marked paid"
+		if reg.CheckinMark.ArrivingLate() {
+			money = "the fee is still due at the desk"
+		}
 		writeError(w, http.StatusBadGateway, fmt.Sprintf(
-			"%s ✓ — payment marked paid, but the Challonge add failed (%v). The player is confirmed; run the event sync to retry.%s",
-			label, brErr, renameNote))
+			"%s ✓ — %s, but the Challonge add failed (%v). The player is confirmed; run the event sync to retry.%s",
+			label, money, brErr, renameNote))
 		return
 	}
 	d, err := s.checkSvc.AdminDetail(r.Context(), regID)
@@ -266,16 +274,22 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 // the registration — the two are separate steps in the store, and the admin
 // should not have to guess which one happened (AC-R5.1/AC-R6.2).
 func confirmMessage(label string, reg domain.Registration) string {
+	// D102 — Verified means the player is at the table and paid; Arriving Late
+	// means verified but still owing the entry fee when they turn up.
+	money := "payment marked paid"
+	if !reg.PaymentSettled() {
+		money = "the fee is still due at the desk"
+	}
 	switch {
 	case reg.Status == domain.RegStatusAddedToBracket:
 		if reg.CheckinMark.ArrivingLate() {
-			return label + " ✓ — payment marked paid and the player is in the Challonge bracket; their name ends with (OTW) until they are marked Verified."
+			return label + " ✓ — " + money + " and the player is in the Challonge bracket; their name ends with (OTW) until they are marked Verified."
 		}
-		return label + " ✓ — payment marked paid and the player is in the Challonge bracket."
+		return label + " ✓ — " + money + " and the player is in the Challonge bracket."
 	case reg.ChallongeParticipantID != "":
-		return label + " ✓ — payment marked paid (already in the bracket)."
+		return label + " ✓ — " + money + " (already in the bracket)."
 	default:
-		return label + " ✓ — payment marked paid. No bracket is linked to this event yet, so the player will be added on the next sync."
+		return label + " ✓ — " + money + ". No bracket is linked to this event yet, so the player will be added on the next sync."
 	}
 }
 
@@ -496,6 +510,7 @@ func adminRegistrationView(d checkin.AdminDetailView, includeEmail bool) map[str
 		"mark":           d.Registration.CheckinMark,
 		"arriving_late":  d.Registration.CheckinMark.ArrivingLate(),
 		"self_late":      d.Registration.SelfLate(),
+		"paid":           d.Registration.PaymentSettled(),
 		"admin_note":     d.Registration.AdminNote,
 		"created_at":     d.Registration.CreatedAt,
 		"event":          eventView(d.Event),

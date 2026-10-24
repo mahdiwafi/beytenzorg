@@ -257,9 +257,11 @@ of the desk page.
 - On the **event day only**, the card offers **🕒 I'm running late** (D99). Pressing
   it sets the same Arriving Late mark the desk sees, so the desk's chase list picks
   them up before they arrive; the button is then replaced by a "you're marked
-  late" note. The server decides the window (`can_mark_late`), not the UI — outside
-  the event date the button simply is not there. Checking in still happens at the
-  table, where the desk marks them Verified.
+  late" note that **tells the player to contact the admin/desk so a person can
+  verify it** — the mark is not automatic. The server decides the window
+  (`can_mark_late`), not the UI — outside the event date the button simply is not
+  there. Checking in and paying still happen at the table, where the desk marks
+  them Verified.
 - Optional deck: **declare/edit your deck** (only `deck_size` rows, all at once),
   upload the deck photo, and see the desk's **retake request note** when there is
   one. Once verified, the edit controls lock but the **photo stays visible** (R4.1).
@@ -284,11 +286,12 @@ it must answer one question — *is this the right player, and are they paid?*
   screen is: **username as the heading** (D62), the deck/photo when present, then
   the buttons.
 - **Two buttons, one action** — **Verified** and **Arriving Late** (D55). Both mark
-  the player paid + verified **and add them to the bracket**. The difference is only
-  the mark: a player marked **Arriving Late** is added under the name
-  `<username> (OTW)`, and pressing **Verified** later renames that same bracket
-  participant back to `<username>` (D88). The app username never changes, so the
-  account, RP link and board are untouched.
+  the player verified **and add them to the bracket**. The difference is the mark
+  and the fee: **Verified** means they are at the table and paid; **Arriving Late**
+  means they are on the way, so they enter as `<username> (OTW)` and the entry fee
+  is still due when they arrive (D102). Pressing **Verified** later settles the fee
+  and renames that same bracket participant back to `<username>` (D88). The app
+  username never changes, so the account, RP link and board are untouched.
 - **No account email for the desk** (D91): the queue and the detail show username,
   proof code and deck — never the email address. Email belongs to the superadmin
   switchboard at `/admin/accounts`.
@@ -368,9 +371,11 @@ the one page they need on the day.
   day** (D99), so the list fills before anyone reaches the desk. A self-marked
   row shows **Needs verify** (pre-desk, unpaid, not in the bracket) rather than
   **Late** (the desk already verified them), and the detail says exactly that.
-  The desk press is what verifies, pays and automatically adds the player to a
-  linked bracket; `Sync players to bracket` is the catch-up for players confirmed
-  while no bracket was linked or when Challonge failed (D101).
+  The desk press verifies and automatically adds the player to a linked bracket;
+  **Verified** also settles the fee, while a late row remains **Unpaid** until the
+  player arrives and is marked Verified (D102). `Sync players to bracket` is the
+  catch-up for players confirmed while no bracket was linked or when Challonge
+  failed (D101).
 - **Bracket**: link/unlink the Challonge bracket, and the **one sync button** that
   adds every verified player; the response summarises added / already-added /
   not-verified.
