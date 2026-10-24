@@ -156,8 +156,9 @@ export type AdminRegRow = {
 
 export type AdminQueue = { event: EventView; registrations: AdminRegRow[] };
 
-// D100 — the desk queue's `?mark=` filter.
-export type AdminQueueFilter = "arriving_late" | "self_late";
+// D100/D103 — the desk queue's `?filter=` working sets: the desk's late mark,
+// self-marks still awaiting verification, accepted players, and unconfirmed ones.
+export type AdminQueueFilter = "late" | "self_late" | "accepted" | "pending";
 
 export type AdminRegDetail = {
   id: string;
@@ -642,11 +643,11 @@ export function deleteBey(token: string, registrationId: string, beyId: string) 
   });
 }
 
-// R5.6/D100 — the per-event queue. The filter narrows to every player still
-// marked Arriving Late (the chase list) or just the self-marked ones awaiting
-// a verification press; the unfiltered queue lists late players first.
+// R5.6/D100/D103 — the per-event queue. The filter narrows to one desk working
+// set (desk late, self-late awaiting verification, accepted, or pending); the
+// unfiltered queue lists late players first.
 export function adminQueue(token: string, eventId: string, filter?: AdminQueueFilter) {
-  const q = filter ? `?mark=${filter}` : "";
+  const q = filter ? `?filter=${filter}` : "";
   return request<AdminQueue>(`/api/admin/events/${eventId}/registrations${q}`, token);
 }
 

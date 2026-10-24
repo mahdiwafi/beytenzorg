@@ -73,19 +73,29 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 		t.Fatalf("queue self_late = %v, want true", row["self_late"])
 	}
 
-	rec, needs := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=self_late", "", admin)
+	// D103 — a self-mark is its own list until the desk presses a button, and
+	// the registration is still pending (nobody has accepted it yet).
+	rec, needs := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=self_late", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("self-late filter: got %d; body=%v", rec.Code, needs)
 	}
 	if got, _ := needs["registrations"].([]any); len(got) != 1 {
 		t.Fatalf("self-late filter = %v, want the one self-marked player", needs["registrations"])
 	}
-	rec, chase := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=arriving_late", "", admin)
+	rec, chase := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=late", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("late filter: got %d; body=%v", rec.Code, chase)
 	}
-	if got, _ := chase["registrations"].([]any); len(got) != 1 {
-		t.Fatalf("late filter = %v, want the same player", chase["registrations"])
+	if got, _ := chase["registrations"].([]any); len(got) != 0 {
+		t.Fatalf("late filter = %v, want empty before the desk presses", chase["registrations"])
+	}
+	rec, stillPending := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=pending", "", admin)
+	if rec.Code != http.StatusOK || len(stillPending["registrations"].([]any)) != 1 {
+		t.Fatalf("pending filter: got %d; body=%v", rec.Code, stillPending)
+	}
+	rec, notAccepted := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=accepted", "", admin)
+	if rec.Code != http.StatusOK || len(notAccepted["registrations"].([]any)) != 0 {
+		t.Fatalf("accepted filter: got %d; body=%v", rec.Code, notAccepted)
 	}
 
 	// A second press is refused rather than silently re-marking.
@@ -121,6 +131,16 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 	if afterRow["paid"] != false {
 		t.Fatalf("after late confirm: paid = %v, want false", afterRow["paid"])
 	}
+	// The desk press moves the row from `self_late`/`pending` to `late`/
+	// `accepted`.
+	rec, deskLate := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=late", "", admin)
+	if rec.Code != http.StatusOK || len(deskLate["registrations"].([]any)) != 1 {
+		t.Fatalf("late filter after confirm: got %d; body=%v", rec.Code, deskLate)
+	}
+	rec, acceptedNow := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=accepted", "", admin)
+	if rec.Code != http.StatusOK || len(acceptedNow["registrations"].([]any)) != 1 {
+		t.Fatalf("accepted filter after confirm: got %d; body=%v", rec.Code, acceptedNow)
+	}
 	// The arrival press settles the fee and upgrades the mark.
 	rec, arrived := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"verified"}`, admin)
 	if rec.Code != http.StatusOK {
@@ -131,7 +151,7 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 		t.Fatalf("after arrival: paid = %v, arriving_late = %v; want true/false",
 			arrivedReg["paid"], arrivedReg["arriving_late"])
 	}
-	rec, selfAfter := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=self_late", "", admin)
+	rec, selfAfter := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?filter=self_late", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("self-late filter after confirm: got %d; body=%v", rec.Code, selfAfter)
 	}

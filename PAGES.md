@@ -363,10 +363,13 @@ the one page they need on the day.
 **What it is for:** running the day, and closing it out.
 
 - **Verification queue**: every registration with its **mark** (Verified / Arriving
-  Late), a **flag** on the late-but-not-yet-arrived, and **two filters**: all late
-  players (`?mark=arriving_late`) — the "who do we chase" list — and the strict
-  subset who marked themselves late and still need a verification press
-  (`?mark=self_late`, D100). The unfiltered queue orders late players first. The
+  Late), a **flag** on the late-but-not-yet-arrived, and **four filters** matching
+  the desk's working sets (D103): **Late** (`?filter=late`, the desk's own late
+  mark — the "who do we chase" list), **Late Self-Mark** (`?filter=self_late`,
+  players who marked themselves and still need a verification press, D100),
+  **Confirmed / in bracket** (`?filter=accepted`), and **Unconfirmed / registered**
+  (`?filter=pending`). Each button carries a count while the unfiltered queue is
+  loaded. The unfiltered queue orders late players first. The
   mark may have been set by the desk **or by the player themselves on the event
   day** (D99), so the list fills before anyone reaches the desk. A self-marked
   row shows **Late Self-Mark** (pre-desk, unpaid, not in the bracket) rather than

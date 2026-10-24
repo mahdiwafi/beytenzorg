@@ -402,12 +402,15 @@ func TestAC_R5_6_QueueFlagsAndFiltersLate(t *testing.T) {
 	if !all[0].Registration.CheckinMark.ArrivingLate() || !all[1].Registration.CheckinMark.ArrivingLate() {
 		t.Fatalf("both late players should come first: %+v", all)
 	}
+	// D103 — each filter is one of the desk's working sets. `late` is the
+	// desk's own mark only; the self-mark has its own list because it still
+	// needs a verification press.
 	late, _, err := svc.EventQueue(ctx, reg.EventID, QueueLate)
 	if err != nil {
 		t.Fatalf("filtered queue: %v", err)
 	}
-	if len(late) != 2 {
-		t.Fatalf("late queue = %d rows, want both late players", len(late))
+	if len(late) != 1 || late[0].Registration.ID != reg.ID {
+		t.Fatalf("late queue = %+v, want just the desk-marked player", late)
 	}
 	needsVerify, _, err := svc.EventQueue(ctx, reg.EventID, QueueSelfLate)
 	if err != nil {
@@ -415,6 +418,20 @@ func TestAC_R5_6_QueueFlagsAndFiltersLate(t *testing.T) {
 	}
 	if len(needsVerify) != 1 || needsVerify[0].Registration.ID != selfReg.ID {
 		t.Fatalf("self-late queue = %+v, want just the player awaiting verification", needsVerify)
+	}
+	accepted, _, err := svc.EventQueue(ctx, reg.EventID, QueueAccepted)
+	if err != nil {
+		t.Fatalf("accepted queue: %v", err)
+	}
+	if len(accepted) != 2 {
+		t.Fatalf("accepted queue = %d rows, want the two confirmed players", len(accepted))
+	}
+	pending, _, err := svc.EventQueue(ctx, reg.EventID, QueuePending)
+	if err != nil {
+		t.Fatalf("pending queue: %v", err)
+	}
+	if len(pending) != 1 || pending[0].Registration.ID != selfReg.ID {
+		t.Fatalf("pending queue = %+v, want just the unconfirmed registration", pending)
 	}
 }
 

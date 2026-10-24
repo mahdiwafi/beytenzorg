@@ -140,14 +140,15 @@ func (s *Server) handleDeckPhoto(w http.ResponseWriter, r *http.Request) {
 // --- admin queue & actions (R5) ---
 
 func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
-	// R5.6 — `?mark=arriving_late` is the chase list: everyone still flagged
-	// late, desk-marked or self-marked. `?mark=self_late` narrows it to the
-	// players who marked themselves and still need a verification press
-	// (D100). With no filter the same players are listed first, so the short
-	// list is also the top of the full one.
-	filter, err := checkin.ParseQueueFilter(r.URL.Query().Get("mark"))
+	// R5.6/D103 — the queue filters match the desk's four working sets:
+	// `late` (the desk's own late mark), `self_late` (players who marked
+	// themselves and still need a verification press), `accepted` (confirmed
+	// or in the bracket), and `pending` (registered but not yet handled). With
+	// no filter the late players are listed first, so those chase lists are
+	// also the top of the full one.
+	filter, err := checkin.ParseQueueFilter(r.URL.Query().Get("filter"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, `mark filter must be "arriving_late" or "self_late"`)
+		writeError(w, http.StatusBadRequest, `filter must be "late", "self_late", "accepted", or "pending"`)
 		return
 	}
 	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"), filter)

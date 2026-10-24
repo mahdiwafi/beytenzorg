@@ -1050,10 +1050,16 @@ export function AdminReview({
   const rows = queue?.registrations ?? [];
   const deck = Math.max(1, ev?.deck_size ?? 1);
   // Counts are exact only while no filter is active (the server returns just
-  // the filtered rows), so a filtered view labels the other button without one.
+  // the filtered rows), so a filtered view labels the other buttons without one.
   const countsKnown = queueFilter === "";
-  const lateCount = rows.filter((r) => r.arriving_late).length;
+  const lateCount = rows.filter((r) => r.arriving_late && !r.self_late).length;
   const selfLateCount = rows.filter((r) => r.self_late).length;
+  const acceptedCount = rows.filter(
+    (r) => r.status === "confirmed" || r.status === "added_to_bracket",
+  ).length;
+  const pendingCount = rows.filter(
+    (r) => r.status === "registered" || r.status === "submitted",
+  ).length;
   const deckOpen = detail !== null && deckOpenId === detail.id;
 
   return (
@@ -1069,17 +1075,17 @@ export function AdminReview({
       </div>
       <div className="row" style={{ marginTop: 8 }}>
         <button className="btn btn--ghost btn--sm" onClick={refreshQueue}>{t("Refresh queue")}</button>
-        {/* R5.6 — the chase list. The unfiltered queue already lists these
-            players first, so this is "and only these" when the admin is working
-            through them. D100 adds the stricter subset: self-marked late and
-            not yet verified, which is the list that still needs a desk press. */}
+        {/* R5.6/D103 — the four working sets the desk actually acts on: its own
+            late mark, the self-marks still awaiting a press, the players it has
+            accepted, and the ones nobody has touched yet. The unfiltered queue
+            already lists late players first, so these are "and only these". */}
         <button
-          className={`btn btn--sm ${queueFilter === "arriving_late" ? "btn--primary" : "btn--ghost"}`}
-          onClick={() => setQueueFilter((v) => (v === "arriving_late" ? "" : "arriving_late"))}
+          className={`btn btn--sm ${queueFilter === "late" ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setQueueFilter((v) => (v === "late" ? "" : "late"))}
         >
-          🕒 {queueFilter === "arriving_late"
-            ? t("Showing arriving late")
-            : t("Arriving late") + (countsKnown && lateCount ? ` (${lateCount})` : "")}
+          🕒 {queueFilter === "late"
+            ? t("Showing Late")
+            : t("Late") + (countsKnown && lateCount ? ` (${lateCount})` : "")}
         </button>
         <button
           className={`btn btn--sm ${queueFilter === "self_late" ? "btn--primary" : "btn--ghost"}`}
@@ -1089,15 +1095,35 @@ export function AdminReview({
             ? t("Showing Late Self-Mark")
             : t("Late Self-Mark") + (countsKnown && selfLateCount ? ` (${selfLateCount})` : "")}
         </button>
+        <button
+          className={`btn btn--sm ${queueFilter === "accepted" ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setQueueFilter((v) => (v === "accepted" ? "" : "accepted"))}
+        >
+          ✅ {queueFilter === "accepted"
+            ? t("Showing confirmed / in bracket")
+            : t("Confirmed / in bracket") + (countsKnown && acceptedCount ? ` (${acceptedCount})` : "")}
+        </button>
+        <button
+          className={`btn btn--sm ${queueFilter === "pending" ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setQueueFilter((v) => (v === "pending" ? "" : "pending"))}
+        >
+          📝 {queueFilter === "pending"
+            ? t("Showing unconfirmed / registered")
+            : t("Unconfirmed / registered") + (countsKnown && pendingCount ? ` (${pendingCount})` : "")}
+        </button>
       </div>
       {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
       {queue && rows.length === 0 && (
         <p className="muted" style={{ marginTop: 10 }}>
-          {queueFilter === "self_late"
-            ? t("No self-marked late players are waiting for verification.")
-            : queueFilter === "arriving_late"
-              ? t("Everyone who was marked Arriving Late has arrived.")
-              : t("No registrations yet.")}
+          {queueFilter === "late"
+            ? t("No late players marked by the desk.")
+            : queueFilter === "self_late"
+              ? t("No self-marked late players are waiting for verification.")
+              : queueFilter === "accepted"
+                ? t("No one has been confirmed yet.")
+                : queueFilter === "pending"
+                  ? t("No unconfirmed registrations.")
+                  : t("No registrations yet.")}
         </p>
       )}
 

@@ -503,23 +503,25 @@ func (s *Service) EventRegistrationCounts(ctx context.Context, eventID string) (
 	return counts, nil
 }
 
-// QueueFilter narrows the desk review queue (D100). QueueLate is the chase
-// list of everyone still flagged late — desk-marked or self-marked — while
-// QueueSelfLate only keeps the players whose mark came from themselves and who
-// therefore still need a verification press.
+// QueueFilter narrows the desk review queue (D100/D103). Each value matches one
+// of the state chips the desk works with: the desk's own late mark, a player's
+// self-mark still awaiting verification, players already accepted, and players
+// still waiting for a desk press.
 type QueueFilter string
 
 const (
 	QueueAll      QueueFilter = ""
-	QueueLate     QueueFilter = "arriving_late"
+	QueueLate     QueueFilter = "late"
 	QueueSelfLate QueueFilter = "self_late"
+	QueueAccepted QueueFilter = "accepted"
+	QueuePending  QueueFilter = "pending"
 )
 
-// ParseQueueFilter reads the queue's `?mark=` filter. Unknown values are
+// ParseQueueFilter reads the queue's `?filter=` value. Unknown values are
 // rejected by the handler rather than silently treated as "all".
 func ParseQueueFilter(s string) (QueueFilter, error) {
 	switch f := QueueFilter(strings.TrimSpace(s)); f {
-	case QueueAll, QueueLate, QueueSelfLate:
+	case QueueAll, QueueLate, QueueSelfLate, QueueAccepted, QueuePending:
 		return f, nil
 	}
 	return "", domain.ErrInvalidInput
@@ -527,11 +529,10 @@ func ParseQueueFilter(s string) (QueueFilter, error) {
 
 // EventQueue builds the R5.1/R5.6 review queue for one event, plus the event
 // itself (so a queue with no registrations still renders the header). The
-// filter returns exactly the players still marked Arriving Late (the short list
-// of people to chase), or the subset whose late mark came from the player and
-// still needs verification (D100); either way those players come first in the
-// unfiltered queue, so the list the admin sees without a filter already leads
-// with them.
+// filter returns one of the desk's working sets (D103): the desk's late marks,
+// the self-marks still awaiting verification, accepted players, or players
+// still waiting for a desk press. Late players come first in the unfiltered
+// queue, so the chase lists are also the top of the full one.
 func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFilter) ([]QueueItem, domain.Event, error) {
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
@@ -545,11 +546,21 @@ func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFi
 	for _, r := range regs {
 		switch filter {
 		case QueueLate:
-			if !r.CheckinMark.ArrivingLate() {
+			// The desk's own late mark — a self-mark is its own filter and
+			// still needs a verification press (D100).
+			if !r.CheckinMark.ArrivingLate() || r.SelfLate() {
 				continue
 			}
 		case QueueSelfLate:
 			if !r.SelfLate() {
+				continue
+			}
+		case QueueAccepted:
+			if r.Status != domain.RegStatusConfirmed && r.Status != domain.RegStatusAddedToBracket {
+				continue
+			}
+		case QueuePending:
+			if r.Status != domain.RegStatusRegistered && r.Status != domain.RegStatusSubmitted {
 				continue
 			}
 		}

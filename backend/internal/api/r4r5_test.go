@@ -357,15 +357,25 @@ func TestAC_R5_6_DeskMarksHTTP(t *testing.T) {
 		t.Fatalf("verified player should follow: %v", last)
 	}
 
-	rec, chase := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?mark=arriving_late", "", admin)
+	rec, chase := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?filter=late", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("chase list: got %d", rec.Code)
 	}
 	if got := chase["registrations"].([]any); len(got) != 1 || got[0].(map[string]any)["username"] != "blader_one" {
 		t.Fatalf("chase list = %v, want only blader_one", got)
 	}
-	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?mark=who", "", admin); rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad mark filter: got %d, want 400", rec.Code)
+	// D103 — the other working sets: both players were pressed at the desk, so
+	// the accepted list holds both and nobody is still pending.
+	rec, accepted := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?filter=accepted", "", admin)
+	if rec.Code != http.StatusOK || len(accepted["registrations"].([]any)) != 2 {
+		t.Fatalf("accepted list: got %d; body=%v", rec.Code, accepted)
+	}
+	rec, pending := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?filter=pending", "", admin)
+	if rec.Code != http.StatusOK || len(pending["registrations"].([]any)) != 0 {
+		t.Fatalf("pending list: got %d; body=%v", rec.Code, pending)
+	}
+	if rec, _ := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?filter=who", "", admin); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad queue filter: got %d, want 400", rec.Code)
 	}
 
 	// The mark only ever upgrades: a "verified" press lifts them to the table,
