@@ -151,7 +151,11 @@ func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `filter must be "late", "self_late", "accepted", or "pending"`)
 		return
 	}
-	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"), filter)
+	// D105 — `?q=` searches the selected set (or the whole event when no filter
+	// is chosen) by username or proof code. Trimming here means a query of
+	// spaces behaves like no query.
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"), filter, query)
 	if err != nil {
 		writeDomainError(w, err)
 		return

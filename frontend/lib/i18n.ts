@@ -526,6 +526,11 @@ const ID: Record<string, string> = {
   "Retake failed": "Permintaan foto ulang gagal",
   "Add to bracket failed": "Gagal menambahkan ke bagan",
   "Refresh queue": "Muat ulang antrean",
+  "Search username or registration code": "Cari nama pengguna atau kode bukti",
+  "Search": "Cari",
+  "Clear search": "Hapus pencarian",
+  'No registration matches "{query}".':
+    'Tidak ada pendaftaran yang cocok dengan "{query}".',
   "Showing Late": "Menampilkan yang terlambat",
   "Showing Late Self-Mark": "Menampilkan yang menandai diri terlambat",
   "Showing confirmed / in bracket": "Menampilkan yang terkonfirmasi / masuk bagan",

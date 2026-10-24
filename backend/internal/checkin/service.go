@@ -517,6 +517,19 @@ const (
 	QueuePending  QueueFilter = "pending"
 )
 
+// queueQueryMatches reports whether the desk's search term appears in the
+// player's username or proof code, ignoring case and surrounding spaces. Both
+// are things the desk can see: the username on the screen and the code on the
+// player's card (D105).
+func queueQueryMatches(username, proofCode, query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(username), q) ||
+		strings.Contains(strings.ToLower(proofCode), q)
+}
+
 // ParseQueueFilter reads the queue's `?filter=` value. Unknown values are
 // rejected by the handler rather than silently treated as "all".
 func ParseQueueFilter(s string) (QueueFilter, error) {
@@ -531,9 +544,12 @@ func ParseQueueFilter(s string) (QueueFilter, error) {
 // itself (so a queue with no registrations still renders the header). The
 // filter returns one of the desk's working sets (D103): the desk's late marks,
 // the self-marks still awaiting verification, accepted players, or players
-// still waiting for a desk press. Late players come first in the unfiltered
-// queue, so the chase lists are also the top of the full one.
-func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFilter) ([]QueueItem, domain.Event, error) {
+// still waiting for a desk press. An optional query (D105) narrows the result
+// to usernames or proof codes containing it, case-insensitively; the desk uses
+// it to find the person in front of them without knowing which state they are
+// in. Late players come first in the unfiltered queue, so the chase lists are
+// also the top of the full one.
+func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFilter, query string) ([]QueueItem, domain.Event, error) {
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
 		return nil, domain.Event{}, err
@@ -568,6 +584,12 @@ func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFi
 		if u, err := s.st.GetUserByID(ctx, r.UserID); err == nil {
 			item.Username = u.Username
 			item.UserEmail = u.Email
+		}
+		// The username is only known now, so the search runs after the state
+		// filter and before the per-row deck reads. A non-matching row costs
+		// one user lookup, not a bey list and photo check (D105).
+		if !queueQueryMatches(item.Username, r.ProofCode, query) {
+			continue
 		}
 		beys, err := s.st.ListBeysByRegistration(ctx, r.ID)
 		if err != nil {

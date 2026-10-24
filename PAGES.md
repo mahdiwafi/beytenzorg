@@ -369,7 +369,9 @@ the one page they need on the day.
   players who marked themselves and still need a verification press, D100),
   **Confirmed / in bracket** (`?filter=accepted`), and **Unconfirmed / registered**
   (`?filter=pending`). Each button carries a count while the unfiltered queue is
-  loaded. The unfiltered queue orders late players first. The
+  loaded. A **search field + Search button** (`?q=`, D105) finds a player by
+  username or proof code, and clears the active state chip so it searches the
+  whole event. The unfiltered queue orders late players first. The
   mark may have been set by the desk **or by the player themselves on the event
   day** (D99), so the list fills before anyone reaches the desk. A self-marked
   row shows **Late Self-Mark** (pre-desk, unpaid, not in the bracket) rather than

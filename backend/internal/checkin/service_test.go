@@ -392,7 +392,7 @@ func TestAC_R5_6_QueueFlagsAndFiltersLate(t *testing.T) {
 		t.Fatal("a pre-desk player with the late mark must count as self-late")
 	}
 
-	all, _, err := svc.EventQueue(ctx, reg.EventID, QueueAll)
+	all, _, err := svc.EventQueue(ctx, reg.EventID, QueueAll, "")
 	if err != nil {
 		t.Fatalf("queue: %v", err)
 	}
@@ -405,33 +405,57 @@ func TestAC_R5_6_QueueFlagsAndFiltersLate(t *testing.T) {
 	// D103 — each filter is one of the desk's working sets. `late` is the
 	// desk's own mark only; the self-mark has its own list because it still
 	// needs a verification press.
-	late, _, err := svc.EventQueue(ctx, reg.EventID, QueueLate)
+	late, _, err := svc.EventQueue(ctx, reg.EventID, QueueLate, "")
 	if err != nil {
 		t.Fatalf("filtered queue: %v", err)
 	}
 	if len(late) != 1 || late[0].Registration.ID != reg.ID {
 		t.Fatalf("late queue = %+v, want just the desk-marked player", late)
 	}
-	needsVerify, _, err := svc.EventQueue(ctx, reg.EventID, QueueSelfLate)
+	needsVerify, _, err := svc.EventQueue(ctx, reg.EventID, QueueSelfLate, "")
 	if err != nil {
 		t.Fatalf("self-late queue: %v", err)
 	}
 	if len(needsVerify) != 1 || needsVerify[0].Registration.ID != selfReg.ID {
 		t.Fatalf("self-late queue = %+v, want just the player awaiting verification", needsVerify)
 	}
-	accepted, _, err := svc.EventQueue(ctx, reg.EventID, QueueAccepted)
+	accepted, _, err := svc.EventQueue(ctx, reg.EventID, QueueAccepted, "")
 	if err != nil {
 		t.Fatalf("accepted queue: %v", err)
 	}
 	if len(accepted) != 2 {
 		t.Fatalf("accepted queue = %d rows, want the two confirmed players", len(accepted))
 	}
-	pending, _, err := svc.EventQueue(ctx, reg.EventID, QueuePending)
+	pending, _, err := svc.EventQueue(ctx, reg.EventID, QueuePending, "")
 	if err != nil {
 		t.Fatalf("pending queue: %v", err)
 	}
 	if len(pending) != 1 || pending[0].Registration.ID != selfReg.ID {
 		t.Fatalf("pending queue = %+v, want just the unconfirmed registration", pending)
+	}
+
+	// D105 — the search finds a player by username or proof code, ignoring
+	// case and surrounding spaces, and still respects an active filter.
+	byName, _, err := svc.EventQueue(ctx, reg.EventID, QueueAll, "  BLADER_THREE ")
+	if err != nil {
+		t.Fatalf("username search: %v", err)
+	}
+	if len(byName) != 1 || byName[0].Registration.ID != selfReg.ID {
+		t.Fatalf("username search = %+v, want blader_three", byName)
+	}
+	byCode, _, err := svc.EventQueue(ctx, reg.EventID, QueueAll, "second01")
+	if err != nil {
+		t.Fatalf("proof-code search: %v", err)
+	}
+	if len(byCode) != 1 || byCode[0].Registration.ID != second.ID {
+		t.Fatalf("proof-code search = %+v, want the SECOND01 registration", byCode)
+	}
+	scoped, _, err := svc.EventQueue(ctx, reg.EventID, QueuePending, "blader_one")
+	if err != nil {
+		t.Fatalf("search within a filter: %v", err)
+	}
+	if len(scoped) != 0 {
+		t.Fatalf("search within pending = %+v, want no rows (blader_one is confirmed)", scoped)
 	}
 }
 

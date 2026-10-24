@@ -922,6 +922,11 @@ export function AdminReview({
   // R5.6/D100 — the chase list: all players still marked Arriving Late, or
   // only the self-marked ones the desk still has to verify.
   const [queueFilter, setQueueFilter] = useState<AdminQueueFilter | "">("");
+  // D105 — the search box. `searchInput` is what is typed; `query` is what the
+  // server has been asked for (submitted with the button or Enter), so typing
+  // does not fire a request per keystroke.
+  const [searchInput, setSearchInput] = useState("");
+  const [query, setQuery] = useState("");
   // D97 — the deck is optional at the desk too (D58): this is the id of the
   // registration whose photo/parts panel is open. Keyed by registration, so
   // moving to another player collapses it again.
@@ -929,7 +934,7 @@ export function AdminReview({
 
   async function refreshQueue() {
     try {
-      const q = await adminQueue(token, eventId, queueFilter || undefined);
+      const q = await adminQueue(token, eventId, queueFilter || undefined, query || undefined);
       setQueue(q);
       setNotice("");
       setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
@@ -1013,17 +1018,29 @@ export function AdminReview({
     }
   }
 
+  // D105 — search by username or proof code. A search is event-wide: an active
+  // state chip would hide the very person the desk is looking for, so
+  // submitting a term clears the filter. An empty term clears the search.
+  function submitSearch(e: FormEvent) {
+    e.preventDefault();
+    const next = searchInput.trim();
+    if (next) setQueueFilter("");
+    setQuery(next);
+  }
+
   useEffect(() => {
     let alive = true;
-    adminQueue(token, eventId, queueFilter || undefined)
+    adminQueue(token, eventId, queueFilter || undefined, query || undefined)
       .then((q) => {
         if (!alive) return;
         setQueue(q);
         setNotice("");
         // A scanned QR (R5.5) says exactly who the admin is standing in front
         // of, so open that registration instead of making them hunt the queue.
-        // (Skipped while filtered — the scan target may not be in the list.)
-        const focus = !queueFilter && q.registrations.some((r) => r.id === initialRegistrationId)
+        // (Skipped while filtered or searching — the scan target may not be in
+        // the visible subset.)
+        const focus = !queueFilter && !query &&
+          q.registrations.some((r) => r.id === initialRegistrationId)
           ? initialRegistrationId!
           : null;
         if (focus) {
@@ -1044,14 +1061,15 @@ export function AdminReview({
     return () => {
       alive = false;
     };
-  }, [eventId, token, queueFilter, initialRegistrationId, initialDetail, t]);
+  }, [eventId, token, queueFilter, query, initialRegistrationId, initialDetail, t]);
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
   const deck = Math.max(1, ev?.deck_size ?? 1);
-  // Counts are exact only while no filter is active (the server returns just
-  // the filtered rows), so a filtered view labels the other buttons without one.
-  const countsKnown = queueFilter === "";
+  // Counts are exact only while neither a filter nor a search is active (the
+  // server returns just that subset), so narrowed views label the buttons
+  // without a count.
+  const countsKnown = queueFilter === "" && query === "";
   const lateCount = rows.filter((r) => r.arriving_late && !r.self_late).length;
   const selfLateCount = rows.filter((r) => r.self_late).length;
   const acceptedCount = rows.filter(
@@ -1073,6 +1091,29 @@ export function AdminReview({
           {closeLabel ?? t("Close review")}
         </button>
       </div>
+      {/* D105 — find the person in front of the desk by the name on their
+          screen or the code on their card, regardless of which state chip was
+          active. Submitted on Enter or the button so typing costs no requests. */}
+      <form className="row" style={{ marginTop: 8 }} onSubmit={submitSearch}>
+        <input
+          className="input"
+          style={{ maxWidth: 320 }}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder={t("Search username or registration code")}
+          aria-label={t("Search username or registration code")}
+        />
+        <button className="btn btn--ghost btn--sm" type="submit">🔍 {t("Search")}</button>
+        {query && (
+          <button
+            className="btn btn--ghost btn--sm"
+            type="button"
+            onClick={() => { setSearchInput(""); setQuery(""); }}
+          >
+            {t("Clear search")}
+          </button>
+        )}
+      </form>
       <div className="row" style={{ marginTop: 8 }}>
         <button className="btn btn--ghost btn--sm" onClick={refreshQueue}>{t("Refresh queue")}</button>
         {/* R5.6/D103 — the four working sets the desk actually acts on: its own
@@ -1115,15 +1156,17 @@ export function AdminReview({
       {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
       {queue && rows.length === 0 && (
         <p className="muted" style={{ marginTop: 10 }}>
-          {queueFilter === "late"
-            ? t("No late players marked by the desk.")
-            : queueFilter === "self_late"
-              ? t("No self-marked late players are waiting for verification.")
-              : queueFilter === "accepted"
-                ? t("No one has been confirmed yet.")
-                : queueFilter === "pending"
-                  ? t("No unconfirmed registrations.")
-                  : t("No registrations yet.")}
+          {query
+            ? t('No registration matches "{query}".', { query })
+            : queueFilter === "late"
+              ? t("No late players marked by the desk.")
+              : queueFilter === "self_late"
+                ? t("No self-marked late players are waiting for verification.")
+                : queueFilter === "accepted"
+                  ? t("No one has been confirmed yet.")
+                  : queueFilter === "pending"
+                    ? t("No unconfirmed registrations.")
+                    : t("No registrations yet.")}
         </p>
       )}
 

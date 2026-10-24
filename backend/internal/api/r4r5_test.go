@@ -378,6 +378,30 @@ func TestAC_R5_6_DeskMarksHTTP(t *testing.T) {
 		t.Fatalf("bad queue filter: got %d, want 400", rec.Code)
 	}
 
+	// D105 — the queue searches by username or proof code, case-insensitively,
+	// and combines with an active filter.
+	rec, byName := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?q=BLADER_TWO", "", admin)
+	if rec.Code != http.StatusOK || len(byName["registrations"].([]any)) != 1 ||
+		byName["registrations"].([]any)[0].(map[string]any)["username"] != "blader_two" {
+		t.Fatalf("username search: got %d; body=%v", rec.Code, byName)
+	}
+	rec, detail2 := doJSON(t, h, http.MethodGet, "/api/admin/registrations/"+reg2, "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("registration detail: got %d; body=%v", rec.Code, detail2)
+	}
+	proof2, _ := detail2["registration"].(map[string]any)["proof_code"].(string)
+	rec, byCode := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?q="+proof2, "", admin)
+	if rec.Code != http.StatusOK || proof2 == "" || len(byCode["registrations"].([]any)) != 1 {
+		t.Fatalf("proof-code search: got %d; body=%v", rec.Code, byCode)
+	}
+	rec, scoped := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?filter=pending&q=blader_two", "", admin)
+	if rec.Code != http.StatusOK || len(scoped["registrations"].([]any)) != 0 {
+		t.Fatalf("search inside pending: got %d; body=%v", rec.Code, scoped)
+	}
+	if rec, empty := doJSON(t, h, http.MethodGet, "/api/admin/events/"+evID+"/registrations?q=nobody-here", "", admin); rec.Code != http.StatusOK || len(empty["registrations"].([]any)) != 0 {
+		t.Fatalf("no-match search: got %d; body=%v", rec.Code, empty)
+	}
+
 	// The mark only ever upgrades: a "verified" press lifts them to the table,
 	// and a later "arriving_late" press cannot push them back down.
 	if _, body = doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"verified"}`, admin); body["mark"] != string(domain.MarkVerified) {

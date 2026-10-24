@@ -643,12 +643,24 @@ export function deleteBey(token: string, registrationId: string, beyId: string) 
   });
 }
 
-// R5.6/D100/D103 — the per-event queue. The filter narrows to one desk working
-// set (desk late, self-late awaiting verification, accepted, or pending); the
-// unfiltered queue lists late players first.
-export function adminQueue(token: string, eventId: string, filter?: AdminQueueFilter) {
-  const q = filter ? `?filter=${filter}` : "";
-  return request<AdminQueue>(`/api/admin/events/${eventId}/registrations${q}`, token);
+// R5.6/D100/D103/D105 — the per-event queue. The filter narrows to one desk
+// working set (desk late, self-late awaiting verification, accepted, or pending)
+// and the query searches usernames and proof codes; the unfiltered queue lists
+// late players first.
+export function adminQueue(
+  token: string,
+  eventId: string,
+  filter?: AdminQueueFilter,
+  query?: string,
+) {
+  const params = new URLSearchParams();
+  if (filter) params.set("filter", filter);
+  if (query) params.set("q", query);
+  const qs = params.toString();
+  return request<AdminQueue>(
+    `/api/admin/events/${eventId}/registrations${qs ? `?${qs}` : ""}`,
+    token,
+  );
 }
 
 // R5.5 — resolve the proof code a participant shows at the desk (the QR encodes
