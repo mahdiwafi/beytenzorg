@@ -462,6 +462,45 @@ func (s *Service) becomeSubmitted(ctx context.Context, reg domain.Registration) 
 	return nil
 }
 
+// RegistrationCounts is the at-a-glance state of one event's sign-ups, shown on
+// the desk's event card (D94). Cancelled rows are excluded from every count.
+// Accepted includes verified players whether or not a bracket is linked yet;
+// InBracket counts those whose Challonge participant id exists. Late is a
+// subset of Accepted, not an additional bucket.
+type RegistrationCounts struct {
+	Registered int
+	Accepted   int
+	InBracket  int
+	Late       int
+}
+
+// EventRegistrationCounts summarizes one event's live registrations (D94).
+// The registration rows are already the desk's source of truth; this is a
+// presentation count, not a new state.
+func (s *Service) EventRegistrationCounts(ctx context.Context, eventID string) (RegistrationCounts, error) {
+	regs, err := s.st.ListRegistrationsByEvent(ctx, eventID)
+	if err != nil {
+		return RegistrationCounts{}, err
+	}
+	var counts RegistrationCounts
+	for _, r := range regs {
+		if r.Status == domain.RegStatusCancelled {
+			continue
+		}
+		counts.Registered++
+		if r.Status == domain.RegStatusConfirmed || r.Status == domain.RegStatusAddedToBracket {
+			counts.Accepted++
+		}
+		if r.ChallongeParticipantID != "" || r.Status == domain.RegStatusAddedToBracket {
+			counts.InBracket++
+		}
+		if r.CheckinMark.ArrivingLate() {
+			counts.Late++
+		}
+	}
+	return counts, nil
+}
+
 // EventQueue builds the R5.1/R5.6 review queue for one event, plus the event
 // itself (so a queue with no registrations still renders the header). lateOnly
 // returns exactly the players still marked Arriving Late — the short list of

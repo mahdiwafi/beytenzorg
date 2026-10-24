@@ -332,6 +332,12 @@ the one page they need on the day.
 - Event rows carry: status control (`draft/open/closed/completed`), the **join QR**
   and link (with a copy button — the link goes into a WhatsApp group, so copying is
   the action), the Challonge link, sync status, and a way into `/admin/events/<id>`.
+- **At-a-glance sign-up counts (D94):** each card shows chips for **registered**
+  (cancelled excluded), **accepted** (confirmed or added to the bracket), **in
+  Challonge**, and — only when someone is still flagged — **late**. Late is a
+  subset of accepted and in-Challonge can trail accepted while no bracket is
+  linked, so the chips are not a sum. The counts come only from the admin/desk
+  list; public event cards do not show them.
 - The event-create form is long — the design needs a sane phone layout for it.
 - **Manage accounts** is a link to `/admin/accounts`, shown to superadmins only.
 

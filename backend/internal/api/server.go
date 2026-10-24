@@ -369,7 +369,12 @@ func (s *Server) handleListAllEvents(w http.ResponseWriter, r *http.Request) {
 		if ev.Status == domain.EventStatusCompleted && !isAdminRequest(r) {
 			continue
 		}
-		out = append(out, eventView(ev))
+		counts, err := s.checkSvc.EventRegistrationCounts(r.Context(), ev.ID)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		out = append(out, eventViewWithCounts(ev, counts))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": out})
 }
@@ -420,6 +425,20 @@ func seasonView(s domain.Season) map[string]any {
 		"id": s.ID, "name": s.Name,
 		"starts_at": s.StartsAt, "ends_at": s.EndsAt,
 	}
+}
+
+// eventViewWithCounts is the admin/desk event row (D94): the ordinary event
+// card plus the live registration counts. Public event reads never call this,
+// so sign-up numbers stay on the desk's side of the app.
+func eventViewWithCounts(e domain.Event, c checkin.RegistrationCounts) map[string]any {
+	m := eventView(e)
+	m["registration_counts"] = map[string]any{
+		"registered": c.Registered,
+		"accepted":   c.Accepted,
+		"in_bracket": c.InBracket,
+		"late":       c.Late,
+	}
+	return m
 }
 
 func eventView(e domain.Event) map[string]any {

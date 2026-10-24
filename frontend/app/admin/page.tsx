@@ -115,7 +115,12 @@ export default function AdminPage() {
                 <AdminReviewModal
                   token={token}
                   eventId={reviewEventId}
-                  onClose={() => setReviewEventId(null)}
+                  onClose={() => {
+                    setReviewEventId(null);
+                    // D94 — verifications and bracket adds happened in the
+                    // queue, so refresh the cards' counts when the desk closes it.
+                    loadAdminEvents();
+                  }}
                 />
               )}
             </>

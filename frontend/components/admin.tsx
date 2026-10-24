@@ -148,6 +148,16 @@ export function AdminPanel(props: {
             </div>
             <p className="muted">{fmtDateTime(ev.date, localeTag(locale))} · {fmtPrice(ev.price_idr)} · {gFormat(ev.deck_size)}</p>
             <p className="muted">{t("Season: {name}", { name: ev.season_name || ev.season_id })}</p>
+            {ev.registration_counts && (
+              <div className="event-counts">
+                <span className="chip">{t("{n} registered", { n: ev.registration_counts.registered })}</span>
+                <span className="chip">{t("{n} accepted", { n: ev.registration_counts.accepted })}</span>
+                <span className="chip">{t("{n} in Challonge", { n: ev.registration_counts.in_bracket })}</span>
+                {ev.registration_counts.late > 0 && (
+                  <span className="chip chip--warn">{t("{n} late", { n: ev.registration_counts.late })}</span>
+                )}
+              </div>
+            )}
             {(ev.challonge_url || (syncMsg?.id === ev.id && syncMsg.bracketUrl)) && (
               <a className="link"
                 href={(syncMsg?.id === ev.id && syncMsg.bracketUrl) || ev.challonge_url || undefined}

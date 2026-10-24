@@ -34,6 +34,14 @@ export type EventView = {
   // with the event wherever the event is returned.
   join_code: string;
   challonge_url: string | null;
+  // D94 — admin/desk event rows carry live sign-up counts. Cancelled rows are
+  // excluded; `late` is a subset of `accepted`, not an extra bucket.
+  registration_counts?: {
+    registered: number;
+    accepted: number;
+    in_bracket: number;
+    late: number;
+  };
 };
 
 // "1G", "3G", … label for a deck size.

@@ -329,6 +329,13 @@ select {
   flex: 0 0 auto;
 }
 
+/* D94 — the desk's at-a-glance sign-up counts on an event card. */
+.event-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .section-head {
   display: flex;
   align-items: flex-end;

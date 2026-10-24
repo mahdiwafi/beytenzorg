@@ -476,3 +476,113 @@ func TestCreateEventDefaultsToRated(t *testing.T) {
 		t.Errorf("is_rated = %v, want true when the field is omitted", out["is_rated"])
 	}
 }
+
+// D94 — the desk's event card carries live sign-up counts. Cancelled rows are
+// excluded, accepted covers both confirmed and in-bracket players, and late is
+// a subset rather than a fourth bucket.
+func TestD94_AdminEventListCarriesRegistrationCounts(t *testing.T) {
+	h, st := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+	seasonID := createSeason(t, h, admin)
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: got %d; body=%v", rec.Code, body)
+	}
+	eventID, _ := body["id"].(string)
+
+	type signup struct {
+		username string
+		mutate   func(*domain.Registration)
+	}
+	signups := []signup{
+		{username: "registered"},
+		{username: "submitted", mutate: func(r *domain.Registration) {
+			r.Status = domain.RegStatusSubmitted
+		}},
+		{username: "accepted", mutate: func(r *domain.Registration) {
+			r.Status = domain.RegStatusConfirmed
+			r.CheckinMark = domain.MarkVerified
+			now := time.Now()
+			r.ConfirmedAt = &now
+		}},
+		{username: "inbracket", mutate: func(r *domain.Registration) {
+			r.Status = domain.RegStatusAddedToBracket
+			r.CheckinMark = domain.MarkArrivingLate
+			r.ChallongeParticipantID = "44"
+			now := time.Now()
+			r.ConfirmedAt = &now
+		}},
+		{username: "cancelled", mutate: func(r *domain.Registration) {
+			r.Status = domain.RegStatusCancelled
+		}},
+	}
+	for _, s := range signups {
+		tok := registerToken(t, h, s.username+"@example.com", s.username)
+		if rec, body := doJSON(t, h, http.MethodPost, "/api/events/"+eventID+"/register", "", tok); rec.Code != http.StatusCreated {
+			t.Fatalf("register %s: got %d; body=%v", s.username, rec.Code, body)
+		}
+	}
+
+	ctx := context.Background()
+	regs, err := st.ListRegistrationsByEvent(ctx, eventID)
+	if err != nil {
+		t.Fatalf("list registrations: %v", err)
+	}
+	if len(regs) != len(signups) {
+		t.Fatalf("registrations = %d, want %d", len(regs), len(signups))
+	}
+	for i := range regs {
+		u, err := st.GetUserByID(ctx, regs[i].UserID)
+		if err != nil {
+			t.Fatalf("user %s: %v", regs[i].UserID, err)
+		}
+		for _, s := range signups {
+			if s.username == u.Username && s.mutate != nil {
+				s.mutate(&regs[i])
+				if err := st.UpdateRegistration(ctx, regs[i]); err != nil {
+					t.Fatalf("update %s: %v", s.username, err)
+				}
+			}
+		}
+	}
+
+	// The public event row must not grow registration counts.
+	rec, body = doJSON(t, h, http.MethodGet, "/api/events", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public events: got %d; body=%v", rec.Code, body)
+	}
+	if publicEvents, _ := body["events"].([]any); len(publicEvents) > 0 {
+		if ev, _ := publicEvents[0].(map[string]any); ev["id"] == eventID {
+			if _, leaked := ev["registration_counts"]; leaked {
+				t.Fatalf("public event leaked registration_counts: %v", ev)
+			}
+		}
+	}
+
+	rec, body = doJSON(t, h, http.MethodGet, "/api/admin/events", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin events: got %d; body=%v", rec.Code, body)
+	}
+	events, _ := body["events"].([]any)
+	for _, raw := range events {
+		ev, _ := raw.(map[string]any)
+		if ev["id"] != eventID {
+			continue
+		}
+		counts, _ := ev["registration_counts"].(map[string]any)
+		if counts == nil {
+			t.Fatalf("event has no registration_counts: %v", ev)
+		}
+		want := map[string]float64{
+			"registered": 4, "accepted": 2, "in_bracket": 1, "late": 1,
+		}
+		for key, n := range want {
+			if counts[key] != n {
+				t.Errorf("%s = %v, want %v", key, counts[key], n)
+			}
+		}
+		return
+	}
+	t.Fatal("event missing from admin list")
+}
