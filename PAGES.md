@@ -360,11 +360,17 @@ the one page they need on the day.
 **What it is for:** running the day, and closing it out.
 
 - **Verification queue**: every registration with its **mark** (Verified / Arriving
-  Late), a **flag** on the late-but-not-yet-arrived, and a **filter** to exactly those
-  players (`?mark=arriving_late`) — this is the "who do we chase" list. The unfiltered
-  queue orders them first. The mark may have been set by the desk **or by the player
-  themselves on the event day** (D99), so the list fills before anyone reaches the
-  desk.
+  Late), a **flag** on the late-but-not-yet-arrived, and **two filters**: all late
+  players (`?mark=arriving_late`) — the "who do we chase" list — and the strict
+  subset who marked themselves late and still need a verification press
+  (`?mark=self_late`, D100). The unfiltered queue orders late players first. The
+  mark may have been set by the desk **or by the player themselves on the event
+  day** (D99), so the list fills before anyone reaches the desk. A self-marked
+  row shows **Needs verify** (pre-desk, unpaid, not in the bracket) rather than
+  **Late** (the desk already verified them), and the detail says exactly that.
+  The desk press is what verifies, pays and automatically adds the player to a
+  linked bracket; `Sync players to bracket` is the catch-up for players confirmed
+  while no bracket was linked or when Challonge failed (D101).
 - **Bracket**: link/unlink the Challonge bracket, and the **one sync button** that
   adds every verified player; the response summarises added / already-added /
   not-verified.

@@ -10,6 +10,7 @@ import { FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   AdminQueue,
+  AdminQueueFilter,
   AdminRegDetail,
   adminAddToBracket,
   adminConfirm,
@@ -917,8 +918,9 @@ export function AdminReview({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
-  // R5.6 — the chase list: only the players still marked Arriving Late.
-  const [lateOnly, setLateOnly] = useState(false);
+  // R5.6/D100 — the chase list: all players still marked Arriving Late, or
+  // only the self-marked ones the desk still has to verify.
+  const [queueFilter, setQueueFilter] = useState<AdminQueueFilter | "">("");
   // D97 — the deck is optional at the desk too (D58): this is the id of the
   // registration whose photo/parts panel is open. Keyed by registration, so
   // moving to another player collapses it again.
@@ -926,7 +928,7 @@ export function AdminReview({
 
   async function refreshQueue() {
     try {
-      const q = await adminQueue(token, eventId, lateOnly);
+      const q = await adminQueue(token, eventId, queueFilter || undefined);
       setQueue(q);
       setNotice("");
       setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
@@ -1011,7 +1013,7 @@ export function AdminReview({
 
   useEffect(() => {
     let alive = true;
-    adminQueue(token, eventId, lateOnly)
+    adminQueue(token, eventId, queueFilter || undefined)
       .then((q) => {
         if (!alive) return;
         setQueue(q);
@@ -1019,7 +1021,7 @@ export function AdminReview({
         // A scanned QR (R5.5) says exactly who the admin is standing in front
         // of, so open that registration instead of making them hunt the queue.
         // (Skipped while filtered — the scan target may not be in the list.)
-        const focus = !lateOnly && q.registrations.some((r) => r.id === initialRegistrationId)
+        const focus = !queueFilter && q.registrations.some((r) => r.id === initialRegistrationId)
           ? initialRegistrationId!
           : null;
         if (focus) {
@@ -1040,12 +1042,16 @@ export function AdminReview({
     return () => {
       alive = false;
     };
-  }, [eventId, token, lateOnly, initialRegistrationId, initialDetail, t]);
+  }, [eventId, token, queueFilter, initialRegistrationId, initialDetail, t]);
 
   const ev = queue?.event;
   const rows = queue?.registrations ?? [];
   const deck = Math.max(1, ev?.deck_size ?? 1);
+  // Counts are exact only while no filter is active (the server returns just
+  // the filtered rows), so a filtered view labels the other button without one.
+  const countsKnown = queueFilter === "";
   const lateCount = rows.filter((r) => r.arriving_late).length;
+  const selfLateCount = rows.filter((r) => r.self_late).length;
   const deckOpen = detail !== null && deckOpenId === detail.id;
 
   return (
@@ -1063,20 +1069,33 @@ export function AdminReview({
         <button className="btn btn--ghost btn--sm" onClick={refreshQueue}>{t("Refresh queue")}</button>
         {/* R5.6 — the chase list. The unfiltered queue already lists these
             players first, so this is "and only these" when the admin is working
-            through them. */}
+            through them. D100 adds the stricter subset: self-marked late and
+            not yet verified, which is the list that still needs a desk press. */}
         <button
-          className={`btn btn--sm ${lateOnly ? "btn--primary" : "btn--ghost"}`}
-          onClick={() => setLateOnly((v) => !v)}
+          className={`btn btn--sm ${queueFilter === "arriving_late" ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setQueueFilter((v) => (v === "arriving_late" ? "" : "arriving_late"))}
         >
-          🕒 {lateOnly
+          🕒 {queueFilter === "arriving_late"
             ? t("Showing arriving late")
-            : t("Arriving late") + (lateCount ? ` (${lateCount})` : "")}
+            : t("Arriving late") + (countsKnown && lateCount ? ` (${lateCount})` : "")}
+        </button>
+        <button
+          className={`btn btn--sm ${queueFilter === "self_late" ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setQueueFilter((v) => (v === "self_late" ? "" : "self_late"))}
+        >
+          ⏳ {queueFilter === "self_late"
+            ? t("Showing self-marked late")
+            : t("Self-marked late — needs verify") + (countsKnown && selfLateCount ? ` (${selfLateCount})` : "")}
         </button>
       </div>
       {notice && <p className="alert alert--ok" style={{ marginTop: 10 }}>{notice}</p>}
       {queue && rows.length === 0 && (
         <p className="muted" style={{ marginTop: 10 }}>
-          {lateOnly ? t("Everyone who was marked Arriving Late has arrived.") : t("No registrations yet.")}
+          {queueFilter === "self_late"
+            ? t("No self-marked late players are waiting for verification.")
+            : queueFilter === "arriving_late"
+              ? t("Everyone who was marked Arriving Late has arrived.")
+              : t("No registrations yet.")}
         </p>
       )}
 
@@ -1095,8 +1114,12 @@ export function AdminReview({
                     no email field, so this line simply does not render. */}
                 {r.email && <div className="muted">{r.email}</div>}
               </div>
-              {/* Who has not turned up yet, at a glance (D55). */}
-              {r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
+              {/* Who has not turned up yet, at a glance (D55). A self-mark
+                  still needs a press, so it gets its own, stronger label
+                  (D100) — the desk should not read it as already handled. */}
+              {r.self_late
+                ? <span className="chip chip--warn">{t("Needs verify")}</span>
+                : r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
               <StatusPill status={r.status} />
               <span className="queue-meta muted">
                 {r.has_photo ? `📷 ${r.bey_count}/${deck}` : t("no photo · {count}/{deck}", { count: r.bey_count, deck })}
@@ -1118,7 +1141,9 @@ export function AdminReview({
               {t("Proof code:")} <strong className="tnum" style={{ letterSpacing: 1 }}>{detail.proof_code}</strong>
               {/* The mark the desk left (D55) — who still has not turned up. */}
               {detail.mark === "verified" && <span className="chip chip--lime" style={{ marginLeft: 8 }}>{t("Verified at desk")}</span>}
-              {detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
+              {detail.self_late
+                ? <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Self-marked late — needs verify")}</span>
+                : detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
             </p>
             <p className="muted">
               {t("Format:")} <strong>{gFormat(deck)}</strong>
@@ -1126,6 +1151,11 @@ export function AdminReview({
             {detail.admin_note && (
               <p className="alert alert--err">
                 {t("Admin note: {note}", { note: detail.admin_note })}
+              </p>
+            )}
+            {detail.self_late && (
+              <p className="alert alert--info">
+                {t("The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically.")}
               </p>
             )}
 
@@ -1231,7 +1261,7 @@ export function AdminReview({
                   </button>
                 </div>
                 <p className="muted">
-                  {t("Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off.")}
+                  {t("Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off. Both buttons verify and pay the player, and both add them to the linked bracket automatically — Sync players to bracket is only the catch-up.")}
                 </p>
               </>
             )}
@@ -1255,9 +1285,14 @@ export function AdminReview({
                     : t(" No bracket is linked to this event yet.")}
                 </p>
                 {detail.event.challonge_url && (
-                  <button className="btn btn--primary" onClick={addToBracket} disabled={busy}>
-                    {busy ? t("Working…") : t("＋ Add to Challonge bracket")}
-                  </button>
+                  <>
+                    <button className="btn btn--primary" onClick={addToBracket} disabled={busy}>
+                      {busy ? t("Working…") : t("＋ Add to Challonge bracket")}
+                    </button>
+                    <p className="muted">
+                      {t("Only needed when the automatic add failed or the player was confirmed before a bracket was linked. Sync players to bracket catches up the whole event.")}
+                    </p>
+                  </>
                 )}
                 {detail.event.challonge_url ? (
                   <p className="muted">

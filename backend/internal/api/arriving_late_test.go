@@ -61,6 +61,26 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 	if row["arriving_late"] != true {
 		t.Fatalf("queue arriving_late = %v, want true", row["arriving_late"])
 	}
+	// D100 — the mark came from the player and the desk has not verified them,
+	// so this is the "needs verify" row.
+	if row["self_late"] != true {
+		t.Fatalf("queue self_late = %v, want true", row["self_late"])
+	}
+
+	rec, needs := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=self_late", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("self-late filter: got %d; body=%v", rec.Code, needs)
+	}
+	if got, _ := needs["registrations"].([]any); len(got) != 1 {
+		t.Fatalf("self-late filter = %v, want the one self-marked player", needs["registrations"])
+	}
+	rec, chase := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=arriving_late", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("late filter: got %d; body=%v", rec.Code, chase)
+	}
+	if got, _ := chase["registrations"].([]any); len(got) != 1 {
+		t.Fatalf("late filter = %v, want the same player", chase["registrations"])
+	}
 
 	// A second press is refused rather than silently re-marking.
 	if rec, _ := doJSON(t, h, http.MethodPost, "/api/registrations/"+regID+"/arriving-late", "", player); rec.Code != http.StatusConflict {
@@ -71,6 +91,32 @@ func TestD99_SelfMarkArrivingLateHTTP(t *testing.T) {
 	other := registerToken(t, h, "other@example.com", "other_one")
 	if rec, _ := doJSON(t, h, http.MethodPost, "/api/registrations/"+regID+"/arriving-late", "", other); rec.Code != http.StatusNotFound {
 		t.Fatalf("other account: got %d, want 404", rec.Code)
+	}
+
+	// D100 — the desk verifies the same row as Arriving Late. The mark stays,
+	// the row stops needing verification, and the desk press is the one that
+	// tries the bracket add (no bracket is linked here, so it is deferred to
+	// the sync rather than failing the verification).
+	rec, confirmed := doJSON(t, h, http.MethodPost, "/api/admin/registrations/"+regID+"/confirm", `{"mark":"arriving_late"}`, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("desk confirm: got %d; body=%v", rec.Code, confirmed)
+	}
+	rec, after := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queue after confirm: got %d; body=%v", rec.Code, after)
+	}
+	afterRows, _ := after["registrations"].([]any)
+	afterRow, _ := afterRows[0].(map[string]any)
+	if afterRow["arriving_late"] != true || afterRow["self_late"] != false {
+		t.Fatalf("after confirm: arriving_late = %v, self_late = %v; want true/false",
+			afterRow["arriving_late"], afterRow["self_late"])
+	}
+	rec, selfAfter := doJSON(t, h, http.MethodGet, "/api/admin/events/"+eventID+"/registrations?mark=self_late", "", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("self-late filter after confirm: got %d; body=%v", rec.Code, selfAfter)
+	}
+	if got, _ := selfAfter["registrations"].([]any); len(got) != 0 {
+		t.Fatalf("self-late filter after confirm = %v, want empty", selfAfter["registrations"])
 	}
 
 	// The day after, even a fresh registration cannot mark itself late.

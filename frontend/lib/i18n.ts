@@ -526,11 +526,18 @@ const ID: Record<string, string> = {
   "Add to bracket failed": "Gagal menambahkan ke bagan",
   "Refresh queue": "Muat ulang antrean",
   "Showing arriving late": "Menampilkan yang datang terlambat",
+  "Showing self-marked late": "Menampilkan yang menandai diri terlambat",
   "Arriving late": "Datang terlambat",
-  "Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off.":
-    "Tandai Datang terlambat untuk menambahkan (OTW) setelah nama di bagan Challonge; menandai Terverifikasi nanti akan menghapusnya.",
+  "Self-marked late — needs verify": "Menandai diri terlambat — perlu verifikasi",
+  "Needs verify": "Perlu verifikasi",
+  "Arriving late adds (OTW) after the name in the Challonge bracket; marking Verified later takes it off. Both buttons verify and pay the player, and both add them to the linked bracket automatically — Sync players to bracket is only the catch-up.":
+    "Tandai Datang terlambat untuk menambahkan (OTW) setelah nama di bagan Challonge; menandai Terverifikasi nanti akan menghapusnya. Kedua tombol memverifikasi dan menandai lunas, dan keduanya menambahkan pemain ke bagan tertaut secara otomatis — Sinkronkan pemain ke bagan hanya untuk menyusul.",
+  "The player marked themselves late. They are not verified yet, so they are not paid and not in the Challonge bracket. Press Verified or Arriving late when they reach the desk — that press verifies them and adds them to the linked bracket automatically.":
+    "Pemain menandai diri terlambat. Mereka belum terverifikasi, jadi belum lunas dan belum masuk bagan Challonge. Tekan Terverifikasi atau Datang terlambat saat mereka tiba di meja — tekanan itu memverifikasi mereka dan menambahkan mereka ke bagan tertaut secara otomatis.",
   "Everyone who was marked Arriving Late has arrived.":
     "Semua yang ditandai Datang Terlambat sudah tiba.",
+  "No self-marked late players are waiting for verification.":
+    "Tidak ada pemain yang menandai diri terlambat dan menunggu verifikasi.",
   "No registrations yet.": "Belum ada pendaftaran.",
   "Participants": "Peserta",
   "Late": "Terlambat",
@@ -552,6 +559,8 @@ const ID: Record<string, string> = {
   " Not in the bracket yet.": " Belum masuk bagan.",
   " No bracket is linked to this event yet.": " Belum ada bagan yang tertaut ke event ini.",
   "＋ Add to Challonge bracket": "＋ Tambahkan ke bagan Challonge",
+  "Only needed when the automatic add failed or the player was confirmed before a bracket was linked. Sync players to bracket catches up the whole event.":
+    "Hanya perlu jika penambahan otomatis gagal atau pemain dikonfirmasi sebelum bagan tertaut. Sinkronkan pemain ke bagan menyusul seluruh event.",
   "Open the event's bracket ↗": "Buka bagan event ↗",
   "Build it in the club's Challonge community and set its URL on this event — the event-card sync then adds everyone verified.":
     "Bangun bagannya di komunitas Challonge klub dan pasang URL-nya di event ini — sinkronisasi kartu event lalu menambahkan semua yang terverifikasi.",

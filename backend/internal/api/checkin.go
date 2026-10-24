@@ -140,19 +140,17 @@ func (s *Server) handleDeckPhoto(w http.ResponseWriter, r *http.Request) {
 // --- admin queue & actions (R5) ---
 
 func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
-	// R5.6 — `?mark=arriving_late` is the chase list: exactly the players the
-	// desk verified without them being there. With no filter the same players
-	// are listed first, so the short list is also the top of the full one.
-	lateOnly := false
-	switch mark := strings.TrimSpace(r.URL.Query().Get("mark")); mark {
-	case "":
-	case string(domain.MarkArrivingLate):
-		lateOnly = true
-	default:
-		writeError(w, http.StatusBadRequest, `mark filter must be "arriving_late"`)
+	// R5.6 — `?mark=arriving_late` is the chase list: everyone still flagged
+	// late, desk-marked or self-marked. `?mark=self_late` narrows it to the
+	// players who marked themselves and still need a verification press
+	// (D100). With no filter the same players are listed first, so the short
+	// list is also the top of the full one.
+	filter, err := checkin.ParseQueueFilter(r.URL.Query().Get("mark"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, `mark filter must be "arriving_late" or "self_late"`)
 		return
 	}
-	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"), lateOnly)
+	items, ev, err := s.checkSvc.EventQueue(r.Context(), r.PathValue("id"), filter)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -166,6 +164,9 @@ func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
 			"created_at": it.Registration.CreatedAt, "bey_count": it.BeyCount,
 			"has_photo": it.HasPhoto, "mark": it.Registration.CheckinMark,
 			"arriving_late": it.Registration.CheckinMark.ArrivingLate(),
+			// D100 — self-marked and still pre-desk: this row still needs the
+			// desk's verification press, unlike a desk late mark.
+			"self_late": it.Registration.SelfLate(),
 		}
 		// D91 — the desk works a player, not an account. Email is account data
 		// and stays on the superadmin switchboard; a staff token never sees it.
@@ -494,6 +495,7 @@ func adminRegistrationView(d checkin.AdminDetailView, includeEmail bool) map[str
 		"status":         d.Registration.Status,
 		"mark":           d.Registration.CheckinMark,
 		"arriving_late":  d.Registration.CheckinMark.ArrivingLate(),
+		"self_late":      d.Registration.SelfLate(),
 		"admin_note":     d.Registration.AdminNote,
 		"created_at":     d.Registration.CreatedAt,
 		"event":          eventView(d.Event),

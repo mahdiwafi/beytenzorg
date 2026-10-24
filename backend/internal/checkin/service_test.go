@@ -366,22 +366,46 @@ func TestAC_R5_6_QueueFlagsAndFiltersLate(t *testing.T) {
 		t.Fatalf("confirm verified: %v", err)
 	}
 
-	all, _, err := svc.EventQueue(ctx, reg.EventID, false)
+	// D100 — a third player flags themselves late and the desk has not touched
+	// the row: the same late mark, but still pre-desk and waiting on a press.
+	self := domain.User{ID: "user-3", Email: "three@example.com", Username: "blader_three", Role: domain.RoleParticipant}
+	if err := st.CreateUser(ctx, self); err != nil {
+		t.Fatalf("create self user: %v", err)
+	}
+	selfReg, err := st.CreateRegistration(ctx, domain.Registration{
+		ID: "reg-3", EventID: reg.EventID, UserID: self.ID, Status: domain.RegStatusRegistered,
+		ProofCode: "THIRD001", CheckinMark: domain.MarkArrivingLate, CreatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("create self registration: %v", err)
+	}
+	if !selfReg.SelfLate() {
+		t.Fatal("a pre-desk player with the late mark must count as self-late")
+	}
+
+	all, _, err := svc.EventQueue(ctx, reg.EventID, QueueAll)
 	if err != nil {
 		t.Fatalf("queue: %v", err)
 	}
-	if len(all) != 2 {
-		t.Fatalf("queue = %d rows, want 2", len(all))
+	if len(all) != 3 {
+		t.Fatalf("queue = %d rows, want 3", len(all))
 	}
-	if !all[0].Registration.CheckinMark.ArrivingLate() {
-		t.Fatalf("the late player should come first: %+v", all[0].Registration)
+	if !all[0].Registration.CheckinMark.ArrivingLate() || !all[1].Registration.CheckinMark.ArrivingLate() {
+		t.Fatalf("both late players should come first: %+v", all)
 	}
-	late, _, err := svc.EventQueue(ctx, reg.EventID, true)
+	late, _, err := svc.EventQueue(ctx, reg.EventID, QueueLate)
 	if err != nil {
 		t.Fatalf("filtered queue: %v", err)
 	}
-	if len(late) != 1 || late[0].Registration.ID != reg.ID {
-		t.Fatalf("lateOnly queue = %+v, want just the arriving-late player", late)
+	if len(late) != 2 {
+		t.Fatalf("late queue = %d rows, want both late players", len(late))
+	}
+	needsVerify, _, err := svc.EventQueue(ctx, reg.EventID, QueueSelfLate)
+	if err != nil {
+		t.Fatalf("self-late queue: %v", err)
+	}
+	if len(needsVerify) != 1 || needsVerify[0].Registration.ID != selfReg.ID {
+		t.Fatalf("self-late queue = %+v, want just the player awaiting verification", needsVerify)
 	}
 }
 

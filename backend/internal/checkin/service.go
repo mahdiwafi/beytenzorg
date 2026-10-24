@@ -501,12 +501,36 @@ func (s *Service) EventRegistrationCounts(ctx context.Context, eventID string) (
 	return counts, nil
 }
 
+// QueueFilter narrows the desk review queue (D100). QueueLate is the chase
+// list of everyone still flagged late — desk-marked or self-marked — while
+// QueueSelfLate only keeps the players whose mark came from themselves and who
+// therefore still need a verification press.
+type QueueFilter string
+
+const (
+	QueueAll      QueueFilter = ""
+	QueueLate     QueueFilter = "arriving_late"
+	QueueSelfLate QueueFilter = "self_late"
+)
+
+// ParseQueueFilter reads the queue's `?mark=` filter. Unknown values are
+// rejected by the handler rather than silently treated as "all".
+func ParseQueueFilter(s string) (QueueFilter, error) {
+	switch f := QueueFilter(strings.TrimSpace(s)); f {
+	case QueueAll, QueueLate, QueueSelfLate:
+		return f, nil
+	}
+	return "", domain.ErrInvalidInput
+}
+
 // EventQueue builds the R5.1/R5.6 review queue for one event, plus the event
-// itself (so a queue with no registrations still renders the header). lateOnly
-// returns exactly the players still marked Arriving Late — the short list of
-// people to chase; either way those players come first in the unfiltered queue,
-// so the list the admin sees without a filter already leads with them.
-func (s *Service) EventQueue(ctx context.Context, eventID string, lateOnly bool) ([]QueueItem, domain.Event, error) {
+// itself (so a queue with no registrations still renders the header). The
+// filter returns exactly the players still marked Arriving Late (the short list
+// of people to chase), or the subset whose late mark came from the player and
+// still needs verification (D100); either way those players come first in the
+// unfiltered queue, so the list the admin sees without a filter already leads
+// with them.
+func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFilter) ([]QueueItem, domain.Event, error) {
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
 		return nil, domain.Event{}, err
@@ -517,8 +541,15 @@ func (s *Service) EventQueue(ctx context.Context, eventID string, lateOnly bool)
 	}
 	out := make([]QueueItem, 0, len(regs))
 	for _, r := range regs {
-		if lateOnly && !r.CheckinMark.ArrivingLate() {
-			continue
+		switch filter {
+		case QueueLate:
+			if !r.CheckinMark.ArrivingLate() {
+				continue
+			}
+		case QueueSelfLate:
+			if !r.SelfLate() {
+				continue
+			}
 		}
 		item := QueueItem{Registration: r, Event: ev}
 		if u, err := s.st.GetUserByID(ctx, r.UserID); err == nil {

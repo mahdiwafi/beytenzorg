@@ -72,6 +72,15 @@ func (m CheckinMark) Upgrade(pressed CheckinMark) CheckinMark {
 // (D55) — the queue shows them first and can filter to exactly them.
 func (m CheckinMark) ArrivingLate() bool { return m == MarkArrivingLate }
 
+// SelfLate reports a player who marked themselves Arriving Late (D99) and the
+// desk has not verified them yet (D100). The mark is the same as a desk late
+// mark, but the status is still pre-desk, so they are not paid, not verified
+// and not in the bracket — they are the desk's "needs verification" list.
+func (r Registration) SelfLate() bool {
+	return r.CheckinMark.ArrivingLate() &&
+		(r.Status == RegStatusRegistered || r.Status == RegStatusSubmitted)
+}
+
 // Registration is a participant's sign-up for one event. The proof code is
 // generated at registration time and surfaced to the participant from then on
 // (SPEC R3.2, D58): the deck is optional, so it cannot be what gates the desk QR.

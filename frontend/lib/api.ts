@@ -143,9 +143,15 @@ export type AdminRegRow = {
   has_photo: boolean;
   mark: CheckinMark;
   arriving_late: boolean;
+  // D100 — the late mark came from the player and the desk has not verified
+  // them yet: this row still needs a verification press.
+  self_late: boolean;
 };
 
 export type AdminQueue = { event: EventView; registrations: AdminRegRow[] };
+
+// D100 — the desk queue's `?mark=` filter.
+export type AdminQueueFilter = "arriving_late" | "self_late";
 
 export type AdminRegDetail = {
   id: string;
@@ -161,6 +167,8 @@ export type AdminRegDetail = {
   proof_code: string;
   mark: CheckinMark;
   arriving_late: boolean;
+  // D100 — a self-marked-late player the desk still has to verify.
+  self_late: boolean;
   event: EventView;
   beys: AdminBey[];
   has_deck_photo: boolean;
@@ -626,10 +634,11 @@ export function deleteBey(token: string, registrationId: string, beyId: string) 
   });
 }
 
-// R5.6 — the per-event queue. lateOnly filters to exactly the players still
-// marked Arriving Late (the chase list); the unfiltered queue lists them first.
-export function adminQueue(token: string, eventId: string, lateOnly = false) {
-  const q = lateOnly ? "?mark=arriving_late" : "";
+// R5.6/D100 — the per-event queue. The filter narrows to every player still
+// marked Arriving Late (the chase list) or just the self-marked ones awaiting
+// a verification press; the unfiltered queue lists late players first.
+export function adminQueue(token: string, eventId: string, filter?: AdminQueueFilter) {
+  const q = filter ? `?mark=${filter}` : "";
   return request<AdminQueue>(`/api/admin/events/${eventId}/registrations${q}`, token);
 }
 
