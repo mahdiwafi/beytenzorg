@@ -92,6 +92,9 @@ type Registration struct {
 var (
 	ErrAlreadyRegistered = errors.New("already registered for this event")
 	ErrProofCodeTaken    = errors.New("generated proof code collided")
+	// D99 — self-service "I'm arriving late" is a one-day switch: only on the
+	// event's own date, and only before the desk has verified the player.
+	ErrLateMarkClosed = errors.New("arriving late can no longer be marked for this registration")
 
 	// R6 — Challonge bracket add.
 	ErrNotConfirmed     = errors.New("registration must be confirmed before adding it to the bracket")

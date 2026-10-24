@@ -35,6 +35,10 @@ type View struct {
 	Event        domain.Event
 	ShowProof    bool
 	Username     string
+	// CanMarkLate is the server's answer to "may this card show the late
+	// button right now?" (D99): registered/submitted, not yet marked, and the
+	// club calendar says today is the event date. The UI never decides this.
+	CanMarkLate bool
 }
 
 // proofCodeLen is the length of the desk code; it shares its alphabet with the
@@ -162,7 +166,63 @@ func (s *Service) view(ctx context.Context, r domain.Registration, name string) 
 			name = u.Username
 		}
 	}
-	return View{Registration: r, Event: ev, ShowProof: showProof(r.Status), Username: name}, nil
+	return View{
+		Registration: r, Event: ev, ShowProof: showProof(r.Status), Username: name,
+		CanMarkLate: s.canMarkLate(r, ev),
+	}, nil
+}
+
+// clubZone is the league's calendar. WIB is UTC+7 with no daylight saving, so a
+// fixed zone is exact and does not depend on the host's tzdata (D99).
+var clubZone = time.FixedZone("WIB", 7*60*60)
+
+func sameClubDay(a, b time.Time) bool {
+	ay, am, ad := a.In(clubZone).Date()
+	by, bm, bd := b.In(clubZone).Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// canMarkLate is the whole rule for the participant's own late button: the
+// registration is still pre-desk, nothing has been marked yet, the event is
+// live, and today is the event's date in the club's timezone.
+func (s *Service) canMarkLate(r domain.Registration, ev domain.Event) bool {
+	switch r.Status {
+	case domain.RegStatusRegistered, domain.RegStatusSubmitted:
+	default:
+		return false
+	}
+	if r.CheckinMark != "" {
+		return false
+	}
+	if ev.Status != domain.EventStatusOpen && ev.Status != domain.EventStatusClosed {
+		return false
+	}
+	return sameClubDay(ev.Date, s.now())
+}
+
+// MarkArrivingLate lets the owner flag themselves as not-yet-arrived (D99).
+// The desk's Verified press later upgrades the mark (R5.3); this never marks
+// anyone paid or verified, and never touches another player's row.
+func (s *Service) MarkArrivingLate(ctx context.Context, userID, regID string) (View, error) {
+	r, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return View{}, err
+	}
+	if r.UserID != userID {
+		return View{}, domain.ErrNotFound
+	}
+	ev, err := s.st.GetEvent(ctx, r.EventID)
+	if err != nil {
+		return View{}, err
+	}
+	if !s.canMarkLate(r, ev) {
+		return View{}, domain.ErrLateMarkClosed
+	}
+	r.CheckinMark = domain.MarkArrivingLate
+	if err := s.st.UpdateRegistration(ctx, r); err != nil {
+		return View{}, err
+	}
+	return s.view(ctx, r, "")
 }
 
 // showProof reports whether the participant may see their desk QR. The deck can

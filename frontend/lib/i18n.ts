@@ -434,6 +434,13 @@ const ID: Record<string, string> = {
   "Show this at the desk — the desk scans it and your registration comes up for checking, with no queue searching.":
     "Tunjukkan ini di meja — meja memindainya dan pendaftaranmu langsung muncul untuk diperiksa, tanpa mencari di antrean.",
   "This registration was cancelled.": "Pendaftaran ini dibatalkan.",
+  "🕒 I'm running late": "🕒 Aku terlambat",
+  "Marking…": "Menandai…",
+  "Only available on the event day. The desk sees it before you arrive; checking in still happens at the table.":
+    "Hanya tersedia pada tanggal event. Meja melihatnya sebelum kamu tiba; check-in tetap dilakukan di meja.",
+  "You're marked arriving late — the desk sees it in the check-in queue. They mark you Verified when you arrive.":
+    "Kamu ditandai datang terlambat — meja melihatnya di antrean check-in. Kamu ditandai Terverifikasi saat tiba.",
+  "Could not mark you late": "Gagal menandaimu terlambat",
   "Hide deck details": "Sembunyikan detail dek",
   "Optional — the desk can verify the player without a deck photo or bey parts.":
     "Opsional — meja tetap bisa memverifikasi pemain tanpa foto dek atau bagian bey.",

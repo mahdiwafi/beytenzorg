@@ -27,6 +27,7 @@ import {
   EventView,
   gFormat,
   listCatalog,
+  markArrivingLate,
   myBeys,
   PartType,
   RegistrationView,
@@ -182,6 +183,9 @@ export function ParticipantBeyCard({
   const [slots, setSlots] = useState<Record<number, Slot>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // D99 — the participant's own late mark, separate from the deck's busy state.
+  const [lateBusy, setLateBusy] = useState(false);
+  const [lateErr, setLateErr] = useState("");
   // The deck is hidden by default while its value is being rethought (D58):
   // an empty deck list and "deck photo missing" read as chores, and nothing
   // about the event requires them. The toggle keeps the whole flow one click
@@ -287,6 +291,21 @@ export function ParticipantBeyCard({
     }
   }
 
+  // D99 — the one action a player can take for the desk on the event day.
+  // onChanged reloads the list so the flag and the button disappear together.
+  async function markLate() {
+    setLateBusy(true);
+    setLateErr("");
+    try {
+      await markArrivingLate(token, reg.id);
+      await onChanged();
+    } catch (ex) {
+      setLateErr(ex instanceof Error ? ex.message : t("Could not mark you late"));
+    } finally {
+      setLateBusy(false);
+    }
+  }
+
   async function remove(beyId: string) {
     setBusy(true);
     setErr("");
@@ -388,6 +407,25 @@ export function ParticipantBeyCard({
         </div>
       ) : (
         <p className="muted">{t("This registration was cancelled.")}</p>
+      )}
+
+      {/* D99 — the player's own late mark. The server decides whether it can
+          be pressed at all; the UI only renders that answer. */}
+      {reg.checkin_mark === "arriving_late" && (
+        <p className="alert alert--info" style={{ marginTop: 12 }}>
+          {t("You're marked arriving late — the desk sees it in the check-in queue. They mark you Verified when you arrive.")}
+        </p>
+      )}
+      {reg.can_mark_late && (
+        <div style={{ marginTop: 12 }}>
+          <button className="btn btn--ghost" type="button" onClick={markLate} disabled={lateBusy}>
+            {lateBusy ? t("Marking…") : t("🕒 I'm running late")}
+          </button>
+          <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+            {t("Only available on the event day. The desk sees it before you arrive; checking in still happens at the table.")}
+          </p>
+          {lateErr && <p className="alert alert--err">{lateErr}</p>}
+        </div>
       )}
 
       <div style={{ marginTop: 14 }}>

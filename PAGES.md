@@ -254,6 +254,12 @@ of the desk page.
   beys, photo yes/no), and **the desk QR with the player's username above or below
   it** (D62).
 - The QR card is present **from registration**, before any deck exists (D58).
+- On the **event day only**, the card offers **🕒 I'm running late** (D99). Pressing
+  it sets the same Arriving Late mark the desk sees, so the desk's chase list picks
+  them up before they arrive; the button is then replaced by a "you're marked
+  late" note. The server decides the window (`can_mark_late`), not the UI — outside
+  the event date the button simply is not there. Checking in still happens at the
+  table, where the desk marks them Verified.
 - Optional deck: **declare/edit your deck** (only `deck_size` rows, all at once),
   upload the deck photo, and see the desk's **retake request note** when there is
   one. Once verified, the edit controls lock but the **photo stays visible** (R4.1).
@@ -356,7 +362,9 @@ the one page they need on the day.
 - **Verification queue**: every registration with its **mark** (Verified / Arriving
   Late), a **flag** on the late-but-not-yet-arrived, and a **filter** to exactly those
   players (`?mark=arriving_late`) — this is the "who do we chase" list. The unfiltered
-  queue orders them first.
+  queue orders them first. The mark may have been set by the desk **or by the player
+  themselves on the event day** (D99), so the list fills before anyone reaches the
+  desk.
 - **Bracket**: link/unlink the Challonge bracket, and the **one sync button** that
   adds every verified player; the response summarises added / already-added /
   not-verified.

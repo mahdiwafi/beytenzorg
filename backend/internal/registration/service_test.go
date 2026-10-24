@@ -205,3 +205,62 @@ func TestRegistrationOwnershipHidden(t *testing.T) {
 		t.Fatalf("cross-user read: got %v, want ErrNotFound", err)
 	}
 }
+
+// D99 — the player may flag themselves as arriving late, but only on the event
+// day and only before any desk mark. The server owns both halves of that rule.
+func TestD99_SelfMarkArrivingLate(t *testing.T) {
+	st, svc := newTestService(t)
+	_, ev := seedSeasonAndEvent(t, st, domain.EventStatusOpen)
+	ctx := context.Background()
+	reg, err := svc.Register(ctx, "user-1", ev.ID)
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	// The day before the event the button is closed, even if a client calls.
+	svc.now = func() time.Time { return ev.Date.Add(-24 * time.Hour) }
+	v, err := svc.OwnRegistration(ctx, "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("view: %v", err)
+	}
+	if v.CanMarkLate {
+		t.Fatal("the late button must be closed before the event day")
+	}
+	if _, err := svc.MarkArrivingLate(ctx, "user-1", reg.ID); !errors.Is(err, domain.ErrLateMarkClosed) {
+		t.Fatalf("early mark: err = %v, want ErrLateMarkClosed", err)
+	}
+
+	// On the event date it opens, and someone else cannot press it.
+	svc.now = func() time.Time { return ev.Date }
+	v, err = svc.OwnRegistration(ctx, "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("view on the day: %v", err)
+	}
+	if !v.CanMarkLate {
+		t.Fatal("the late button must be open on the event day")
+	}
+	if _, err := svc.MarkArrivingLate(ctx, "user-2", reg.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("other user's mark: err = %v, want ErrNotFound", err)
+	}
+	v, err = svc.MarkArrivingLate(ctx, "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("mark: %v", err)
+	}
+	if v.Registration.CheckinMark != domain.MarkArrivingLate {
+		t.Fatalf("mark = %q, want arriving_late", v.Registration.CheckinMark)
+	}
+	if v.CanMarkLate {
+		t.Fatal("the button must close after the mark")
+	}
+
+	// A desk-verified row can never be pulled back to late by the player.
+	verified := v.Registration
+	verified.Status = domain.RegStatusConfirmed
+	verified.CheckinMark = ""
+	if err := st.UpdateRegistration(ctx, verified); err != nil {
+		t.Fatalf("seed confirmed: %v", err)
+	}
+	if _, err := svc.MarkArrivingLate(ctx, "user-1", reg.ID); !errors.Is(err, domain.ErrLateMarkClosed) {
+		t.Fatalf("mark after the desk: err = %v, want ErrLateMarkClosed", err)
+	}
+}

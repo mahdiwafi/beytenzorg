@@ -60,6 +60,10 @@ export type RegistrationView = {
   // The name the desk QR stands for (D62): the code alone cannot tell the
   // admin whose registration they are about to verify.
   username?: string;
+  // D99 — the player's own late mark and whether the server would accept the
+  // press right now (event day, pre-desk). The UI never computes the window.
+  checkin_mark?: CheckinMark;
+  can_mark_late?: boolean;
 };
 
 // The desk's verify mark (D55). Both mean paid + verified; the mark only
@@ -470,6 +474,17 @@ export type AdminUserFilter =
 export function listUsers(token: string, filter?: AdminUserFilter) {
   const q = filter ? `?filter=${filter}` : "";
   return request<{ users: AdminUser[] }>(`/api/admin/users${q}`, token);
+}
+
+// D99 — the participant flags themselves as arriving late. The server refuses
+// it outside the event day, after the desk has verified them, or for someone
+// else's registration.
+export function markArrivingLate(token: string, registrationId: string) {
+  return request<{ registration: RegistrationView; message: string }>(
+    `/api/registrations/${registrationId}/arriving-late`,
+    token,
+    { method: "POST" },
+  );
 }
 
 // R1.7 — password recovery. No email service, so: the account asks, an admin

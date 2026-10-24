@@ -98,6 +98,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/events/{id}/register", s.requireAuth(s.handleRegisterForEvent))
 	mux.HandleFunc("GET /api/me/registrations", s.requireAuth(s.handleMyRegistrations))
 	mux.HandleFunc("GET /api/me/registrations/{id}", s.requireAuth(s.handleMyRegistration))
+	// D99 — the player flags themselves as arriving late, on the event day only.
+	mux.HandleFunc("POST /api/registrations/{id}/arriving-late", s.requireAuth(s.handleMarkArrivingLate))
 
 	// R4 bey parts + deck photo submission (D18: one photo per deck, not per bey)
 	mux.HandleFunc("POST /api/registrations/{id}/beys", s.requireAuth(s.handleSubmitBey))
@@ -418,6 +420,21 @@ func (s *Server) handleMyRegistration(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"registration": registrationView(v)})
 }
 
+// handleMarkArrivingLate is the participant's own "I'm running late" switch
+// (D99). The service enforces both halves — ownership and the event-day window
+// — so a client cannot open it early by hiding the button.
+func (s *Server) handleMarkArrivingLate(w http.ResponseWriter, r *http.Request) {
+	v, err := s.regSvc.MarkArrivingLate(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"registration": registrationView(v),
+		"message":      "You're marked arriving late — the desk sees it in the check-in queue.",
+	})
+}
+
 // --- views ---
 
 func seasonView(s domain.Season) map[string]any {
@@ -467,6 +484,10 @@ func registrationView(v registration.View) map[string]any {
 		"event":      eventView(v.Event),
 		"status":     v.Registration.Status,
 		"created_at": v.Registration.CreatedAt,
+		// D99 — the player's card shows whether they are flagged late and
+		// whether the server would accept the late press right now.
+		"checkin_mark": string(v.Registration.CheckinMark),
+		"can_mark_late": v.CanMarkLate,
 	}
 	if v.Registration.ConfirmedAt != nil {
 		m["confirmed_at"] = v.Registration.ConfirmedAt
@@ -619,7 +640,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
 		writeError(w, http.StatusUnauthorized, "authentication failed")
 	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
-		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults):
+		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults),
+		errors.Is(err, domain.ErrLateMarkClosed):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
