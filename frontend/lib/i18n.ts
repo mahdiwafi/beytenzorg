@@ -435,6 +435,8 @@ const ID: Record<string, string> = {
     "Tunjukkan ini di meja — meja memindainya dan pendaftaranmu langsung muncul untuk diperiksa, tanpa mencari di antrean.",
   "This registration was cancelled.": "Pendaftaran ini dibatalkan.",
   "Hide deck details": "Sembunyikan detail dek",
+  "Optional — the desk can verify the player without a deck photo or bey parts.":
+    "Opsional — meja tetap bisa memverifikasi pemain tanpa foto dek atau bagian bey.",
   "Deck details (optional)": "Detail dek (opsional)",
   "Optional — you do not need to fill this in. Your registration and desk QR work without it.":
     "Opsional — kamu tidak perlu mengisinya. Pendaftaran dan QR meja-mu tetap berfungsi tanpanya.",

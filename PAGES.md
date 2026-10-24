@@ -286,15 +286,17 @@ it must answer one question — *is this the right player, and are they paid?*
 - **No account email for the desk** (D91): the queue and the detail show username,
   proof code and deck — never the email address. Email belongs to the superadmin
   switchboard at `/admin/accounts`.
-- Deck absent → the page says so plainly and the buttons stay exactly as prominent
-  (an empty deck must not look like an error, D58).
+- Deck absent → nothing is missing from check-in: the **deck photo and bey parts
+  live behind `Deck details (optional)`** (D58/D97), and the Verified / Arriving
+  late buttons stay exactly as prominent.
 - Already **Arriving Late** → re-scanning shows the buttons again so the mark can be
   **upgraded to Verified**; re-pressing the mark they already have changes nothing
   and must not read as a failure.
 - No bracket linked yet → still verifies, and says the bracket add happens at the
   next sync.
-- Secondary, deck-only actions: **request retake** (note), **record/correct a bey's
-  parts**, **capture the deck photo**.
+- Secondary, deck-only actions — **request retake** (note), **record/correct a
+  bey's parts**, **capture the deck photo** — all live inside that optional panel,
+  never above the buttons that actually check the player in.
 - Signed out → sign in, then straight back to this code. Unknown code → "No
   registration matches code X" with the code shown so the desk can retype it.
 - **Design for the shame states:** wrong code scanned, duplicate scan, Challonge

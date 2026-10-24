@@ -881,6 +881,10 @@ export function AdminReview({
   const [note, setNote] = useState("");
   // R5.6 — the chase list: only the players still marked Arriving Late.
   const [lateOnly, setLateOnly] = useState(false);
+  // D97 — the deck is optional at the desk too (D58): this is the id of the
+  // registration whose photo/parts panel is open. Keyed by registration, so
+  // moving to another player collapses it again.
+  const [deckOpenId, setDeckOpenId] = useState<string | null>(null);
 
   async function refreshQueue() {
     try {
@@ -1004,6 +1008,7 @@ export function AdminReview({
   const rows = queue?.registrations ?? [];
   const deck = Math.max(1, ev?.deck_size ?? 1);
   const lateCount = rows.filter((r) => r.arriving_late).length;
+  const deckOpen = detail !== null && deckOpenId === detail.id;
 
   return (
     <section className="panel panel--cream rise" style={{ marginTop: 14 }}>
@@ -1078,9 +1083,7 @@ export function AdminReview({
               {detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
             </p>
             <p className="muted">
-              {t("Format:")} <strong>{gFormat(deck)}</strong> ·{" "}
-              {t("{count}/{deck} beys declared", { count: detail.beys.length, deck })} ·{" "}
-              {detail.has_deck_photo ? t("deck photo ✓") : t("deck photo missing")}
+              {t("Format:")} <strong>{gFormat(deck)}</strong>
             </p>
             {detail.admin_note && (
               <p className="alert alert--err">
@@ -1088,62 +1091,94 @@ export function AdminReview({
               </p>
             )}
 
-            {/* The single deck photo (D18). */}
-            {detail.has_deck_photo ? (
-              <div style={{ margin: "8px 0" }}>
-                <PhotoImg src={detail.deck_photo_url} token={token} alt={t("Deck of {name}", { name: detail.username })} />
-              </div>
-            ) : (
-              editable(detail.status) && (
-                <AdminDeckPhotoForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
-              )
-            )}
+            {/* D97 — the deck is optional at the desk too (D58): its photo and
+                bey parts sit behind a toggle instead of reading as check-in
+                chores. The panel is keyed to the open registration, so moving
+                to another player collapses it again. */}
+            <div style={{ marginTop: 10 }}>
+              <button
+                className="btn btn--ghost btn--sm"
+                type="button"
+                onClick={() => setDeckOpenId(deckOpen ? null : detail.id)}
+                aria-expanded={deckOpen}
+              >
+                {deckOpen ? t("Hide deck details") : t("Deck details (optional)")}
+              </button>
+              <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+                {t("Optional — the desk can verify the player without a deck photo or bey parts.")}
+              </p>
+            </div>
 
-            {/* Declared bey parts */}
-            {detail.beys.length === 0 ? (
-              <p className="muted">{t("No bey parts declared yet.")}</p>
-            ) : (
-              <div className="part-grid" style={{ margin: "8px 0" }}>
-                {detail.beys.map((b, i) => (
-                  <div key={b.id} className="part-box">
-                    <div className="part-name">
-                      {t("Bey {n}", { n: i + 1 })}{" "}
-                      <span className="part-sub">{b.source === "admin" ? t("· by admin") : t("· by player")}</span>
-                    </div>
-                    <div style={{ fontSize: 13, marginTop: 3 }}>
-                      <strong>{[b.chip_name, b.blade_name].filter(Boolean).join(" ")}</strong>
-                      <div className="part-sub">
-                        {[b.over_blade_name, b.assist_blade_name, b.ratchet_name, b.bit_name]
-                          .filter(Boolean)
-                          .join(" / ")}
-                      </div>
-                    </div>
+            {deckOpen && (
+              <>
+                <p className="muted">
+                  {t("{count}/{deck} beys declared", { count: detail.beys.length, deck })} ·{" "}
+                  {detail.has_deck_photo ? t("deck photo ✓") : t("deck photo missing")}
+                </p>
+
+                {/* The single deck photo (D18). */}
+                {detail.has_deck_photo ? (
+                  <div style={{ margin: "8px 0" }}>
+                    <PhotoImg src={detail.deck_photo_url} token={token} alt={t("Deck of {name}", { name: detail.username })} />
                   </div>
-                ))}
-              </div>
+                ) : (
+                  editable(detail.status) && (
+                    <AdminDeckPhotoForm token={token} regId={detail.id} onDone={refreshDetailAndQueue} />
+                  )
+                )}
+
+                {/* Declared bey parts */}
+                {detail.beys.length === 0 ? (
+                  <p className="muted">{t("No bey parts declared yet.")}</p>
+                ) : (
+                  <div className="part-grid" style={{ margin: "8px 0" }}>
+                    {detail.beys.map((b, i) => (
+                      <div key={b.id} className="part-box">
+                        <div className="part-name">
+                          {t("Bey {n}", { n: i + 1 })}{" "}
+                          <span className="part-sub">{b.source === "admin" ? t("· by admin") : t("· by player")}</span>
+                        </div>
+                        <div style={{ fontSize: 13, marginTop: 3 }}>
+                          <strong>{[b.chip_name, b.blade_name].filter(Boolean).join(" ")}</strong>
+                          <div className="part-sub">
+                            {[b.over_blade_name, b.assist_blade_name, b.ratchet_name, b.bit_name]
+                              .filter(Boolean)
+                              .join(" / ")}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {editable(detail.status) && (
+                  <>
+                    {detail.beys.length < deck && (
+                      <AdminAddBeyForm
+                        token={token}
+                        regId={detail.id}
+                        onDone={refreshDetailAndQueue}
+                        taken={new Set(detail.beys.flatMap(beyViewIDs))}
+                      />
+                    )}
+                    <div className="row" style={{ marginTop: 8 }}>
+                      <input
+                        className="input"
+                        placeholder={t("Retake note (optional)")}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                      <button className="btn btn--ghost" onClick={retake} disabled={busy}>
+                        {t("Request retake")}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </>
             )}
 
             {editable(detail.status) && (
               <>
-                {detail.beys.length < deck && (
-                  <AdminAddBeyForm
-                    token={token}
-                    regId={detail.id}
-                    onDone={refreshDetailAndQueue}
-                    taken={new Set(detail.beys.flatMap(beyViewIDs))}
-                  />
-                )}
-                <div className="row" style={{ marginTop: 8 }}>
-                  <input
-                    className="input"
-                    placeholder={t("Retake note (optional)")}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                  <button className="btn btn--ghost" onClick={retake} disabled={busy}>
-                    {t("Request retake")}
-                  </button>
-                </div>
                 {/* The desk verifies whoever is standing in front of it: the
                     deck is optional (D58), so a missing bey or a missing photo
                     never blocks either button. Both are the same verification
