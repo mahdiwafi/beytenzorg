@@ -4,11 +4,12 @@
 // The bracket is one the **admin built in the club's community** on Challonge
 // and linked to the event by URL (D56): the app never creates, renames or
 // deletes a tournament, and an event with no link simply has no bracket yet.
-// The shape the club runs is a two-stage one — a round-robin group stage
-// (groups of up to 6, single round robin, ranked by points scored) feeding a
-// double-elimination top cut — which is what the participant list's group ids
-// and the stage split of the match list assume. Challonge stays the bracket
-// tool and the source of truth for brackets (SPEC D4/D5).
+// The shape the club runs is a two-stage one — a group stage (round robin or
+// Swiss) feeding a double-elimination top cut — which is what the participant
+// list's group ids and the stage split of the match list assume. Challonge
+// stays the bracket tool and the source of truth for brackets (SPEC D4/D5),
+// including which group-stage format was played: the app reads that format
+// rather than assuming every group is a round robin (D106).
 package bracket
 
 import (
@@ -29,6 +30,19 @@ import (
 type Tournament struct {
 	ID  string // Challonge tournament id
 	URL string // full user-facing bracket URL
+	// GroupStage describes the group half of a two-stage tournament. It is nil
+	// for a single-stage bracket (or an older payload that does not report it).
+	GroupStage *GroupStage
+}
+
+// GroupStage is the bracket's own description of its group half. The match
+// list is one flat endpoint with no stage id, so the app needs the format to
+// know where the group stage ends and the top cut begins (D106). Swiss and
+// round-robin groups produce different match counts for the same roster.
+type GroupStage struct {
+	StageType    string // Challonge's group_stage_options.stage_type, e.g. "swiss"
+	SwissRounds  int    // number of Swiss rounds (swiss only)
+	RRIterations int    // round-robin iterations (round robin only; 0 means once)
 }
 
 // AddParticipantInput identifies a player for the bracket. SPEC R6.1/D56: the
@@ -43,7 +57,7 @@ type AddParticipantInput struct {
 type Participant struct {
 	ID      int64
 	Name    string
-	GroupID *int64 // set during the group stage; identifies which RR group they were in
+	GroupID *int64 // set during the group stage; identifies which group they were in
 }
 
 // Match is a raw Challonge match as the adapter returns it (R6.6). Both stage
@@ -428,6 +442,45 @@ type EventMatchesView struct {
 	Matches      []MatchRow `json:"matches"`
 }
 
+// expectedGroupMatches returns how many matches the group stage of a two-stage
+// tournament creates, from Challonge's own format. Participants are counted per
+// group id, so a group of n players contributes:
+//
+//   - Swiss: rounds × floor(n/2) — one bye when n is odd;
+//   - round robin: iterations × n(n−1)/2 (iterations defaults to one).
+//
+// ok is false when the payload has no group-stage description, letting the
+// caller keep the historical round-robin fallback for older tournaments.
+func expectedGroupMatches(format *GroupStage, participants []Participant) (total int, ok bool) {
+	if format == nil {
+		return 0, false
+	}
+	byGroup := map[int64]int{}
+	for _, p := range participants {
+		if p.GroupID != nil {
+			byGroup[*p.GroupID]++
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(format.StageType)) {
+	case "swiss":
+		if format.SwissRounds <= 0 {
+			return 0, false
+		}
+		for _, n := range byGroup {
+			total += format.SwissRounds * (n / 2)
+		}
+	default: // round robin (Challonge's stage_type for it)
+		iterations := format.RRIterations
+		if iterations <= 0 {
+			iterations = 1
+		}
+		for _, n := range byGroup {
+			total += iterations * n * (n - 1) / 2
+		}
+	}
+	return total, true
+}
+
 // ListEventMatches returns every match on an event's bracket — both the group
 // stage and the double-elimination top cut — resolved with participant names
 // and labelled by stage (AC-R6.6). It is fully paginated upstream so no match
@@ -444,17 +497,29 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 	}
 
 	tid := ev.ChallongeTournamentID
+	// Read the tournament as well as its participants: the group-stage options
+	// tell us how many matches the group half has, which is the only way to tell
+	// the stages apart on the flat match list (D106). Resolve by the stored id
+	// when there is one, otherwise by the link the admin set.
+	tour := Tournament{}
 	if tid == "" {
 		if ev.ChallongeURL == nil || strings.TrimSpace(*ev.ChallongeURL) == "" {
 			return ev, view, nil // no bracket linked yet — nothing to list
 		}
-		tour, err := s.api.ResolveTournament(ctx, tournamentSlug(*ev.ChallongeURL))
+		resolved, err := s.api.ResolveTournament(ctx, tournamentSlug(*ev.ChallongeURL))
 		if err != nil {
 			return ev, view, wrapChallonge(fmt.Sprintf("resolving bracket %q", *ev.ChallongeURL), err)
 		}
-		tid = tour.ID
-		view.BracketURL = tour.URL
+		tour = resolved
+		tid = resolved.ID
+	} else {
+		resolved, err := s.api.ResolveTournament(ctx, tid)
+		if err != nil {
+			return ev, view, wrapChallonge("reading bracket format", err)
+		}
+		tour = resolved
 	}
+	view.BracketURL = tour.URL
 	if view.BracketURL == "" && ev.ChallongeURL != nil {
 		view.BracketURL = *ev.ChallongeURL
 	}
@@ -475,18 +540,28 @@ func (s *Service) ListEventMatches(ctx context.Context, eventID string) (domain.
 		return ev, view, wrapChallonge("listing bracket matches", err)
 	}
 
-	// Participants keep their group id once they reach the top cut, so the RR
-	// group rosters are recoverable from the participant list. A round robin of
-	// n players is n(n-1)/2 matches (single iteration — the Beytenzorg format).
-	byGroup := map[int64]int{}
-	for _, p := range participants {
-		if p.GroupID != nil {
-			byGroup[*p.GroupID]++
+	// Participants keep their group id once they reach the top cut, so the group
+	// rosters are recoverable from the participant list. How many matches those
+	// rosters produced depends on the format Challonge was given: a Swiss group
+	// plays swiss_rounds × floor(n/2) games (the odd player gets a bye), while a
+	// single round robin plays n(n−1)/2. Treating a 17-player Swiss group as a
+	// round robin expects 136 games it never played and pushes the top cut into
+	// the group prefix, which is exactly how every match was once labelled
+	// "group" (D106).
+	groupMatchTotal, formatKnown := expectedGroupMatches(tour.GroupStage, participants)
+	if !formatKnown {
+		// Older/single-stage payloads: fall back to the round-robin count. An
+		// event with no group ids has no group matches, so the whole list is the
+		// top cut.
+		byGroup := map[int64]int{}
+		for _, p := range participants {
+			if p.GroupID != nil {
+				byGroup[*p.GroupID]++
+			}
 		}
-	}
-	groupMatchTotal := 0
-	for _, n := range byGroup {
-		groupMatchTotal += n * (n - 1) / 2
+		for _, n := range byGroup {
+			groupMatchTotal += n * (n - 1) / 2
+		}
 	}
 
 	// Challonge creates the whole group schedule first and only generates the

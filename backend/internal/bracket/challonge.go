@@ -126,6 +126,14 @@ type chTournament struct {
 		Attributes struct {
 			URL     string `json:"url"`                // slug
 			FullURL string `json:"full_challonge_url"` // user-facing link
+			// The group half's format. Stage classification needs it because
+			// Challonge's match payload has no stage id (D106).
+			GroupStageEnabled bool `json:"group_stage_enabled"`
+			GroupStageOptions struct {
+				StageType    string `json:"stage_type"`    // "swiss" or a round robin
+				SwissRounds  int    `json:"swiss_rounds"`  // Swiss only
+				RRIterations int    `json:"rr_iterations"` // round robin only
+			} `json:"group_stage_options"`
 		} `json:"attributes"`
 	} `json:"data"`
 }
@@ -135,7 +143,16 @@ func (t chTournament) tournament() Tournament {
 	if link == "" && t.Data.Attributes.URL != "" {
 		link = "https://challonge.com/" + t.Data.Attributes.URL
 	}
-	return Tournament{ID: t.Data.ID, URL: link}
+	tour := Tournament{ID: t.Data.ID, URL: link}
+	if t.Data.Attributes.GroupStageEnabled {
+		opts := t.Data.Attributes.GroupStageOptions
+		tour.GroupStage = &GroupStage{
+			StageType:    opts.StageType,
+			SwissRounds:  opts.SwissRounds,
+			RRIterations: opts.RRIterations,
+		}
+	}
+	return tour
 }
 
 // ResolveTournament looks up the bracket the admin linked to the event — by its

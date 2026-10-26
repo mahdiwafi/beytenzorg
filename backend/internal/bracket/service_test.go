@@ -561,6 +561,10 @@ func TestAC_R6_6_ListEventMatchesClassifiesStages(t *testing.T) {
 	evID := seedBracketEvent(t, st, "99")
 	g1, g2 := int64(1), int64(2)
 	f := &fakeAPI{
+		resolveTour: Tournament{
+			ID: "99", URL: "https://challonge.com/twostage",
+			GroupStage: &GroupStage{StageType: "round robin", RRIterations: 1},
+		},
 		participants: []Participant{
 			{ID: 1, Name: "alice", GroupID: &g1}, {ID: 2, Name: "bob", GroupID: &g1},
 			{ID: 3, Name: "carol", GroupID: &g2}, {ID: 4, Name: "dave", GroupID: &g2},
@@ -604,6 +608,47 @@ func TestAC_R6_6_ListEventMatchesClassifiesStages(t *testing.T) {
 	if view.Matches[2].Player1.Name != "alice" || view.Matches[2].Player2.Name != "carol" ||
 		view.Matches[2].Winner != "player2" {
 		t.Fatalf("bracket match = %+v", view.Matches[2])
+	}
+}
+
+// D106: a Swiss group stage is not a round robin. With four players and two
+// Swiss rounds the group half is 4 matches, not the 6 a round-robin count would
+// expect; the last two matches are the top cut and must be labelled that way.
+func TestD106_ListEventMatchesSwissGroups(t *testing.T) {
+	st := store.NewMemoryStore()
+	evID := seedBracketEvent(t, st, "99")
+	g := int64(7)
+	f := &fakeAPI{
+		resolveTour: Tournament{
+			ID: "99", URL: "https://challonge.com/twostage",
+			GroupStage: &GroupStage{StageType: "swiss", SwissRounds: 2},
+		},
+		participants: []Participant{
+			{ID: 1, Name: "alice", GroupID: &g}, {ID: 2, Name: "bob", GroupID: &g},
+			{ID: 3, Name: "carol", GroupID: &g}, {ID: 4, Name: "dave", GroupID: &g},
+		},
+		matches: []Match{
+			{ID: "1", Round: 1, Identifier: "A", State: "complete", Scores: "4 - 1", Player1ID: i64p(1), Player2ID: i64p(2), WinnerID: i64p(1)},
+			{ID: "2", Round: 1, Identifier: "B", State: "complete", Scores: "4 - 2", Player1ID: i64p(3), Player2ID: i64p(4), WinnerID: i64p(3)},
+			{ID: "3", Round: 2, Identifier: "C", State: "complete", Scores: "1 - 4", Player1ID: i64p(1), Player2ID: i64p(3), WinnerID: i64p(3)},
+			{ID: "4", Round: 2, Identifier: "D", State: "complete", Scores: "4 - 3", Player1ID: i64p(2), Player2ID: i64p(4), WinnerID: i64p(2)},
+			{ID: "5", Round: 1, Identifier: "A", State: "complete", Scores: "4 - 0", Player1ID: i64p(1), Player2ID: i64p(4), WinnerID: i64p(1)},
+			{ID: "6", Round: 0, Identifier: "B", State: "complete", Scores: "2 - 4", Player1ID: i64p(3), Player2ID: i64p(1), WinnerID: i64p(1)},
+		},
+	}
+	svc := newSvc(t, st, f)
+
+	_, view, err := svc.ListEventMatches(context.Background(), evID)
+	if err != nil {
+		t.Fatalf("list matches: %v", err)
+	}
+	if view.GroupTotal != 4 || view.BracketTotal != 2 || len(view.Matches) != 6 {
+		t.Fatalf("view totals = group %d bracket %d / %d matches", view.GroupTotal, view.BracketTotal, len(view.Matches))
+	}
+	for i, want := range []string{"group", "group", "group", "group", "bracket", "bracket"} {
+		if view.Matches[i].Stage != want {
+			t.Fatalf("matches[%d].stage = %q, want %q", i, view.Matches[i].Stage, want)
+		}
 	}
 }
 

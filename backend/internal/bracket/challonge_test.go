@@ -39,7 +39,7 @@ func TestHTTPAPI_ResolveTournament(t *testing.T) {
 			"accept":        r.Header.Get("Accept"),
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"id":"77","type":"tournament","attributes":{"url":"sardxdw8","full_challonge_url":"https://challonge.com/sardxdw8"}}}`))
+		_, _ = w.Write([]byte(`{"data":{"id":"77","type":"tournament","attributes":{"url":"sardxdw8","full_challonge_url":"https://challonge.com/sardxdw8","group_stage_enabled":true,"group_stage_options":{"stage_type":"swiss","swiss_rounds":6,"rr_iterations":1}}}}`))
 	}))
 	defer ts.Close()
 
@@ -50,6 +50,10 @@ func TestHTTPAPI_ResolveTournament(t *testing.T) {
 	}
 	if tour.ID != "77" || tour.URL != "https://challonge.com/sardxdw8" {
 		t.Fatalf("tournament = %+v", tour)
+	}
+	if tour.GroupStage == nil || tour.GroupStage.StageType != "swiss" ||
+		tour.GroupStage.SwissRounds != 6 || tour.GroupStage.RRIterations != 1 {
+		t.Fatalf("group stage = %+v", tour.GroupStage)
 	}
 	if gotHeaders["auth-type"] != "v1" || gotHeaders["authorization"] != "k123" ||
 		gotHeaders["content-type"] != "application/vnd.api+json" || gotHeaders["accept"] != "application/json" {
