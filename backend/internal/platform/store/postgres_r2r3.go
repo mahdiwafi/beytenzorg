@@ -196,10 +196,10 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 
 func (p *PostgresStore) CreateRegistration(ctx context.Context, r domain.Registration) (domain.Registration, error) {
 	_, err := p.pool.Exec(ctx, `
-INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+INSERT INTO registrations (id, event_id, user_id, status, proof_code, admin_note, checkin_mark, at_desk_at, challonge_participant_id, created_at, confirmed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		r.ID, r.EventID, r.UserID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark),
-		r.ChallongeParticipantID, r.CreatedAt, r.ConfirmedAt)
+		r.AtDeskAt, r.ChallongeParticipantID, r.CreatedAt, r.ConfirmedAt)
 	if isUniqueViolation(err) {
 		// Either the (event,user) pair or the proof code already exists.
 		if _, dup := p.GetRegistrationByEventUser(ctx, r.EventID, r.UserID); dup == nil {
@@ -248,9 +248,9 @@ FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 
 func (p *PostgresStore) UpdateRegistration(ctx context.Context, r domain.Registration) error {
 	tag, err := p.pool.Exec(ctx, `
-UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, checkin_mark = $5, confirmed_at = $6, challonge_participant_id = $7
+UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, checkin_mark = $5, at_desk_at = $6, confirmed_at = $7, challonge_participant_id = $8
 WHERE id = $1`,
-		r.ID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark), r.ConfirmedAt, r.ChallongeParticipantID)
+		r.ID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark), r.AtDeskAt, r.ConfirmedAt, r.ChallongeParticipantID)
 	if err != nil {
 		return err
 	}
@@ -274,12 +274,12 @@ FROM registrations WHERE proof_code = $1`, code)
 // side so a new field cannot be scanned but forgotten in one query — which is
 // how the admin queue broke on Postgres while the in-memory store stayed green
 // (D55 added checkin_mark to four of five SELECTs).
-const registrationColumns = `id, event_id, user_id, status, proof_code, admin_note, checkin_mark, challonge_participant_id, created_at, confirmed_at`
+const registrationColumns = `id, event_id, user_id, status, proof_code, admin_note, checkin_mark, at_desk_at, challonge_participant_id, created_at, confirmed_at`
 
 func scanRegistration(row pgx.Row) (domain.Registration, error) {
 	var r domain.Registration
 	if err := row.Scan(&r.ID, &r.EventID, &r.UserID, &r.Status, &r.ProofCode,
-		&r.AdminNote, &r.CheckinMark, &r.ChallongeParticipantID, &r.CreatedAt, &r.ConfirmedAt); err != nil {
+		&r.AdminNote, &r.CheckinMark, &r.AtDeskAt, &r.ChallongeParticipantID, &r.CreatedAt, &r.ConfirmedAt); err != nil {
 		return domain.Registration{}, mapNoRows(err)
 	}
 	return r, nil

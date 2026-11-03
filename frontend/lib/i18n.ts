@@ -442,6 +442,14 @@ const ID: Record<string, string> = {
   "Contact the admin/desk now so a person can verify it — the mark is not automatic. The desk sees it in the check-in queue; when you arrive they mark you Verified and collect the entry fee.":
     "Hubungi admin/meja sekarang supaya ada orang yang memverifikasinya — tanda ini tidak otomatis. Meja melihatnya di antrean check-in; saat kamu tiba, kamu ditandai Terverifikasi dan biaya masuknya dibayar di meja.",
   "Could not mark you late": "Gagal menandaimu terlambat",
+  "📍 I'm at the desk": "📍 Aku sudah di meja",
+  "Only available from 2 hours before the event starts until 3 hours after. The desk sees your arrival without scanning your QR, but a person still verifies you and collects the entry fee at the table.":
+    "Hanya tersedia mulai 2 jam sebelum event dimulai sampai 3 jam sesudahnya. Meja melihat kedatanganmu tanpa memindai QR, tetapi tetap ada orang yang memverifikasimu dan menerima biaya masuk di meja.",
+  "Could not mark you at the desk": "Gagal menandaimu sudah di meja",
+  "You're marked at the desk.": "Kamu ditandai sudah di meja.",
+  "The desk has verified you.": "Meja sudah memverifikasimu.",
+  "The desk sees you in the At desk filter. A person still verifies you at the table — this is not automatic, and the entry fee is collected there.":
+    "Meja melihatmu di filter Di meja. Tetap ada orang yang memverifikasimu di meja — ini tidak otomatis, dan biaya masuknya dibayar di sana.",
   "Hide deck details": "Sembunyikan detail dek",
   "Optional — the desk can verify the player without a deck photo or bey parts.":
     "Opsional — meja tetap bisa memverifikasi pemain tanpa foto dek atau bagian bey.",
@@ -533,6 +541,8 @@ const ID: Record<string, string> = {
     'Tidak ada pendaftaran yang cocok dengan "{query}".',
   "Showing Late": "Menampilkan yang terlambat",
   "Showing Late Self-Mark": "Menampilkan yang menandai diri terlambat",
+  "Showing At desk": "Menampilkan yang di meja",
+  "At desk": "Di meja",
   "Showing confirmed / in bracket": "Menampilkan yang terkonfirmasi / masuk bagan",
   "Showing unconfirmed / registered": "Menampilkan yang belum terkonfirmasi / terdaftar",
   "Arriving late": "Datang terlambat",
@@ -549,6 +559,10 @@ const ID: Record<string, string> = {
     "Tidak ada pemain yang ditandai terlambat oleh meja.",
   "No self-marked late players are waiting for verification.":
     "Tidak ada pemain yang menandai diri terlambat dan menunggu verifikasi.",
+  "No players are waiting at the desk.":
+    "Tidak ada pemain yang menunggu di meja.",
+  "The player pressed I'm at the desk. That is an arrival signal, not a check-in: press Verified or Arriving late and collect the entry fee when they reach the table.":
+    "Pemain menekan Aku sudah di meja. Itu tanda kedatangan, bukan check-in: tekan Terverifikasi atau Datang terlambat dan terima biaya masuk saat mereka sampai di meja.",
   "No one has been confirmed yet.": "Belum ada yang dikonfirmasi.",
   "No unconfirmed registrations.": "Tidak ada pendaftaran yang belum terkonfirmasi.",
   "No registrations yet.": "Belum ada pendaftaran.",

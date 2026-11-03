@@ -264,3 +264,119 @@ func TestD99_SelfMarkArrivingLate(t *testing.T) {
 		t.Fatalf("mark after the desk: err = %v, want ErrLateMarkClosed", err)
 	}
 }
+
+// D107 — "I'm at the desk" is an arrival signal in a fixed window around the
+// event start. It is one press, owner-only, and never verifies or pays anyone.
+func TestD107_MarkAtDesk(t *testing.T) {
+	st, svc := newTestService(t)
+	_, ev := seedSeasonAndEvent(t, st, domain.EventStatusOpen)
+	ctx := context.Background()
+	reg, err := svc.Register(ctx, "user-1", ev.ID)
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	at := func(offset time.Duration) {
+		svc.now = func() time.Time { return ev.Date.Add(offset) }
+	}
+
+	// Just outside the window on either side the button is closed, even if a
+	// client calls the endpoint directly.
+	at(-atDeskOpenBefore - time.Minute)
+	v, err := svc.OwnRegistration(ctx, "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("view before window: %v", err)
+	}
+	if v.CanMarkAtDesk {
+		t.Fatal("the at-desk button must be closed before the window")
+	}
+	if _, err := svc.MarkAtDesk(ctx, "user-1", reg.ID); !errors.Is(err, domain.ErrAtDeskClosed) {
+		t.Fatalf("early at-desk mark: err = %v, want ErrAtDeskClosed", err)
+	}
+	at(atDeskOpenAfter + time.Minute)
+	if _, err := svc.MarkAtDesk(ctx, "user-1", reg.ID); !errors.Is(err, domain.ErrAtDeskClosed) {
+		t.Fatalf("late at-desk mark: err = %v, want ErrAtDeskClosed", err)
+	}
+
+	// Both boundaries are inclusive.
+	at(atDeskOpenAfter)
+	v, _ = svc.OwnRegistration(ctx, "user-1", reg.ID)
+	if !v.CanMarkAtDesk {
+		t.Fatal("the at-desk button must be open through event start + 3h")
+	}
+	at(-atDeskOpenBefore)
+	v, _ = svc.OwnRegistration(ctx, "user-1", reg.ID)
+	if !v.CanMarkAtDesk {
+		t.Fatal("the at-desk button must be open from event start − 2h")
+	}
+
+	// Another account cannot press this registration.
+	if _, err := svc.MarkAtDesk(ctx, "user-2", reg.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("other user's mark: err = %v, want ErrNotFound", err)
+	}
+
+	want := ev.Date.Add(-atDeskOpenBefore).UTC()
+	v, err = svc.MarkAtDesk(ctx, "user-1", reg.ID)
+	if err != nil {
+		t.Fatalf("mark at desk: %v", err)
+	}
+	if !v.Registration.AtDesk() || v.Registration.AtDeskAt == nil || !v.Registration.AtDeskAt.Equal(want) {
+		t.Fatalf("at_desk_at = %v, want %v", v.Registration.AtDeskAt, want)
+	}
+	// The signal changes nothing the desk owns.
+	if v.Registration.Status != domain.RegStatusRegistered || v.Registration.CheckinMark != "" ||
+		v.Registration.PaymentSettled() {
+		t.Fatalf("at-desk changed the registration: %+v", v.Registration)
+	}
+	if v.CanMarkAtDesk {
+		t.Fatal("the button must close after the mark")
+	}
+	// Someone at the desk is no longer on the way.
+	if v.CanMarkLate {
+		t.Fatal("the late button must close once the player is at the desk")
+	}
+	if _, err := svc.MarkAtDesk(ctx, "user-1", reg.ID); !errors.Is(err, domain.ErrAtDeskClosed) {
+		t.Fatalf("second at-desk mark: err = %v, want ErrAtDeskClosed", err)
+	}
+
+	// A verified row has nothing left to signal, even inside the window.
+	verified, _ := svc.Register(ctx, "user-2", ev.ID)
+	verified.Status = domain.RegStatusConfirmed
+	verified.CheckinMark = domain.MarkVerified
+	if err := st.UpdateRegistration(ctx, verified); err != nil {
+		t.Fatalf("seed verified: %v", err)
+	}
+	if _, err := svc.MarkAtDesk(ctx, "user-2", verified.ID); !errors.Is(err, domain.ErrAtDeskClosed) {
+		t.Fatalf("verified row: err = %v, want ErrAtDeskClosed", err)
+	}
+
+	// A late-arriving row is verified but unpaid, so the at-desk signal is
+	// still open; it is exactly how the desk learns they have turned up.
+	late, _ := svc.Register(ctx, "user-3", ev.ID)
+	late.Status = domain.RegStatusConfirmed
+	late.CheckinMark = domain.MarkArrivingLate
+	if err := st.UpdateRegistration(ctx, late); err != nil {
+		t.Fatalf("seed late: %v", err)
+	}
+	lateView, err := svc.MarkAtDesk(ctx, "user-3", late.ID)
+	if err != nil {
+		t.Fatalf("late row at desk: %v", err)
+	}
+	if !lateView.Registration.AwaitingDesk() || lateView.Registration.PaymentSettled() {
+		t.Fatalf("late row after at-desk: %+v", lateView.Registration)
+	}
+
+	// A completed event closes the window regardless of the clock.
+	_, done := seedSeasonAndEvent(t, st, domain.EventStatusOpen)
+	doneReg, err := svc.Register(ctx, "user-4", done.ID)
+	if err != nil {
+		t.Fatalf("register for closing event: %v", err)
+	}
+	done.Status = domain.EventStatusCompleted
+	if err := st.UpdateEvent(ctx, done); err != nil {
+		t.Fatalf("complete event: %v", err)
+	}
+	svc.now = func() time.Time { return done.Date }
+	if _, err := svc.MarkAtDesk(ctx, "user-4", doneReg.ID); !errors.Is(err, domain.ErrAtDeskClosed) {
+		t.Fatalf("completed event: err = %v, want ErrAtDeskClosed", err)
+	}
+}

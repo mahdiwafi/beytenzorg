@@ -112,6 +112,7 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		    proof_code              TEXT NOT NULL,
 		    admin_note              TEXT NOT NULL DEFAULT '',
 		    checkin_mark            TEXT NOT NULL DEFAULT '',
+		    at_desk_at              TIMESTAMPTZ,
 		    challonge_participant_id TEXT NOT NULL DEFAULT '',
 		    created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
 		    confirmed_at            TIMESTAMPTZ,
@@ -120,6 +121,8 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		);`,
 		// D55 stores the desk's verify mark (verified / arriving_late) here.
 		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS checkin_mark TEXT NOT NULL DEFAULT '';`,
+		// D107 stores the player's "I'm at the desk" arrival signal.
+		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS at_desk_at TIMESTAMPTZ;`,
 		// R6 stores the Challonge participant id on the registration.
 		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS challonge_participant_id TEXT NOT NULL DEFAULT '';`,
 		`CREATE TABLE IF NOT EXISTS parts (

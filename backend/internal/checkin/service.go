@@ -503,16 +503,18 @@ func (s *Service) EventRegistrationCounts(ctx context.Context, eventID string) (
 	return counts, nil
 }
 
-// QueueFilter narrows the desk review queue (D100/D103). Each value matches one
-// of the state chips the desk works with: the desk's own late mark, a player's
-// self-mark still awaiting verification, players already accepted, and players
-// still waiting for a desk press.
+// QueueFilter narrows the desk review queue (D100/D103/D107). Each value
+// matches one of the state chips the desk works with: the desk's own late mark,
+// a player's self-mark still awaiting verification, players who reported
+// themselves at the desk, players already accepted, and players still waiting
+// for a desk press.
 type QueueFilter string
 
 const (
 	QueueAll      QueueFilter = ""
 	QueueLate     QueueFilter = "late"
 	QueueSelfLate QueueFilter = "self_late"
+	QueueAtDesk   QueueFilter = "at_desk"
 	QueueAccepted QueueFilter = "accepted"
 	QueuePending  QueueFilter = "pending"
 )
@@ -534,7 +536,7 @@ func queueQueryMatches(username, proofCode, query string) bool {
 // rejected by the handler rather than silently treated as "all".
 func ParseQueueFilter(s string) (QueueFilter, error) {
 	switch f := QueueFilter(strings.TrimSpace(s)); f {
-	case QueueAll, QueueLate, QueueSelfLate, QueueAccepted, QueuePending:
+	case QueueAll, QueueLate, QueueSelfLate, QueueAtDesk, QueueAccepted, QueuePending:
 		return f, nil
 	}
 	return "", domain.ErrInvalidInput
@@ -542,13 +544,14 @@ func ParseQueueFilter(s string) (QueueFilter, error) {
 
 // EventQueue builds the R5.1/R5.6 review queue for one event, plus the event
 // itself (so a queue with no registrations still renders the header). The
-// filter returns one of the desk's working sets (D103): the desk's late marks,
-// the self-marks still awaiting verification, accepted players, or players
-// still waiting for a desk press. An optional query (D105) narrows the result
-// to usernames or proof codes containing it, case-insensitively; the desk uses
-// it to find the person in front of them without knowing which state they are
-// in. Late players come first in the unfiltered queue, so the chase lists are
-// also the top of the full one.
+// filter returns one of the desk's working sets (D103/D107): the desk's late
+// marks, the self-marks still awaiting verification, players who pressed I'm at
+// the desk and still await a press, accepted players, or players still waiting
+// for a desk press. An optional query (D105) narrows the result to usernames or
+// proof codes containing it, case-insensitively; the desk uses it to find the
+// person in front of them without knowing which state they are in. Late players
+// come first in the unfiltered queue, so the chase lists are also the top of
+// the full one; the at-desk filter instead orders by arrival time.
 func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFilter, query string) ([]QueueItem, domain.Event, error) {
 	ev, err := s.st.GetEvent(ctx, eventID)
 	if err != nil {
@@ -569,6 +572,13 @@ func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFi
 			}
 		case QueueSelfLate:
 			if !r.SelfLate() {
+				continue
+			}
+		case QueueAtDesk:
+			// The player's own arrival signal, still awaiting a desk press.
+			// Verified rows drop out; a late-marked confirmed row stays until
+			// the fee is settled and the desk presses Verified (D107).
+			if !r.AwaitingDesk() {
 				continue
 			}
 		case QueueAccepted:
@@ -603,8 +613,20 @@ func (s *Service) EventQueue(ctx context.Context, eventID string, filter QueueFi
 		item.HasPhoto = hasPhoto
 		out = append(out, item)
 	}
-	// Stable, so the store's own order (creation order in Postgres) is kept
-	// among the players who are not flagged.
+	// The at-desk list is a physical queue: earliest arrival first. Everything
+	// else keeps the desk's late-first order, stable so the store's own order
+	// (creation order in Postgres) is kept among the players who are not
+	// flagged.
+	if filter == QueueAtDesk {
+		sort.SliceStable(out, func(i, j int) bool {
+			a, b := out[i].Registration.AtDeskAt, out[j].Registration.AtDeskAt
+			if a == nil || b == nil {
+				return false
+			}
+			return a.Before(*b)
+		})
+		return out, ev, nil
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].Registration.CheckinMark.ArrivingLate() && !out[j].Registration.CheckinMark.ArrivingLate()
 	})

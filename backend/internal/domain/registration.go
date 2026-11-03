@@ -82,6 +82,21 @@ func (r Registration) SelfLate() bool {
 		(r.Status == RegStatusRegistered || r.Status == RegStatusSubmitted)
 }
 
+// AtDesk reports whether the player pressed "I'm at the desk" (D107). The
+// timestamp is the arrival signal; it is deliberately not a status or a mark,
+// so it never verifies, pays or brackets anyone by itself.
+func (r Registration) AtDesk() bool { return r.AtDeskAt != nil }
+
+// AwaitingDesk is the desk's at-desk working set: the player said they are
+// present, the registration is live, and the desk has not verified them yet.
+// A Verified press ends it; an Arriving Late press keeps it, because that
+// player is at the table but still owes the entry fee (D102/D107).
+func (r Registration) AwaitingDesk() bool {
+	return r.AtDesk() &&
+		r.Status != RegStatusCancelled &&
+		r.CheckinMark != MarkVerified
+}
+
 // PaymentSettled reports whether the entry fee is settled. There is no payment
 // record and no online payment (D28/D89): the desk's **Verified** press means
 // the player is at the table and paid, while **Arriving Late** deliberately
@@ -106,6 +121,7 @@ type Registration struct {
 	ProofCode              string
 	AdminNote              string
 	CheckinMark            CheckinMark // Verified / Arriving Late at the desk (D55); empty before the desk
+	AtDeskAt               *time.Time  // player's "I'm at the desk" arrival signal (D107); never a verification
 	ChallongeParticipantID string      // Challonge participant id once added to the bracket (R6)
 	CreatedAt              time.Time
 	ConfirmedAt            *time.Time
@@ -118,6 +134,9 @@ var (
 	// D99 — self-service "I'm arriving late" is a one-day switch: only on the
 	// event's own date, and only before the desk has verified the player.
 	ErrLateMarkClosed = errors.New("arriving late can no longer be marked for this registration")
+	// D107 — "I'm at the desk" is only open in the event's ±hour window and
+	// only before the desk verifies the player.
+	ErrAtDeskClosed = errors.New("the at-desk mark is not open for this registration")
 
 	// R6 — Challonge bracket add.
 	ErrNotConfirmed     = errors.New("registration must be confirmed before adding it to the bracket")

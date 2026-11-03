@@ -64,6 +64,12 @@ export type RegistrationView = {
   // press right now (event day, pre-desk). The UI never computes the window.
   checkin_mark?: CheckinMark;
   can_mark_late?: boolean;
+  // D107 — the player's own arrival signal, the timestamp it was pressed, and
+  // whether the server would accept the press right now (event window). It is
+  // never a verification or a payment.
+  at_desk?: boolean;
+  at_desk_at?: string;
+  can_mark_at_desk?: boolean;
   // D102 — a late mark never settles the fee; the desk collects it on arrival.
   paid?: boolean;
 };
@@ -149,6 +155,11 @@ export type AdminRegRow = {
   // D100 — the late mark came from the player and the desk has not verified
   // them yet: this row still needs a verification press.
   self_late: boolean;
+  // D107 — the player pressed "I'm at the desk" and, separately, whether they
+  // are still in the at-desk working set (not yet Verified).
+  at_desk: boolean;
+  awaiting_desk: boolean;
+  at_desk_at?: string;
   // D102 — false for a late player: verified + in the bracket, fee due on
   // arrival.
   paid: boolean;
@@ -158,7 +169,7 @@ export type AdminQueue = { event: EventView; registrations: AdminRegRow[] };
 
 // D100/D103 — the desk queue's `?filter=` working sets: the desk's late mark,
 // self-marks still awaiting verification, accepted players, and unconfirmed ones.
-export type AdminQueueFilter = "late" | "self_late" | "accepted" | "pending";
+export type AdminQueueFilter = "late" | "self_late" | "at_desk" | "accepted" | "pending";
 
 export type AdminRegDetail = {
   id: string;
@@ -176,6 +187,11 @@ export type AdminRegDetail = {
   arriving_late: boolean;
   // D100 — a self-marked-late player the desk still has to verify.
   self_late: boolean;
+  // D107 — the player pressed "I'm at the desk", and whether they are still
+  // waiting for a verification press.
+  at_desk: boolean;
+  awaiting_desk: boolean;
+  at_desk_at?: string;
   // D102 — false for a late player: the fee is collected when they arrive.
   paid: boolean;
   event: EventView;
@@ -499,6 +515,16 @@ export function listUsers(token: string, filter?: AdminUserFilter) {
 export function markArrivingLate(token: string, registrationId: string) {
   return request<{ registration: RegistrationView; message: string }>(
     `/api/registrations/${registrationId}/arriving-late`,
+    token,
+    { method: "POST" },
+  );
+}
+
+// D107 — the player's arrival signal. The server owns the event window; the
+// card only renders the `can_mark_at_desk` answer.
+export function markAtDesk(token: string, registrationId: string) {
+  return request<{ registration: RegistrationView; message: string }>(
+    `/api/registrations/${registrationId}/at-desk`,
     token,
     { method: "POST" },
   );

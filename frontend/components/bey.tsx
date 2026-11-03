@@ -29,6 +29,7 @@ import {
   gFormat,
   listCatalog,
   markArrivingLate,
+  markAtDesk,
   myBeys,
   PartType,
   RegistrationView,
@@ -187,6 +188,9 @@ export function ParticipantBeyCard({
   // D99 — the participant's own late mark, separate from the deck's busy state.
   const [lateBusy, setLateBusy] = useState(false);
   const [lateErr, setLateErr] = useState("");
+  // D107 — the arrival signal is its own press, with its own busy/error state.
+  const [atDeskBusy, setAtDeskBusy] = useState(false);
+  const [atDeskErr, setAtDeskErr] = useState("");
   // The deck is hidden by default while its value is being rethought (D58):
   // an empty deck list and "deck photo missing" read as chores, and nothing
   // about the event requires them. The toggle keeps the whole flow one click
@@ -307,6 +311,22 @@ export function ParticipantBeyCard({
     }
   }
 
+  // D107 — the player tells the desk they have arrived. The server decides
+  // whether the window is open; onChanged reloads the list so the button and
+  // the confirmation note swap in one render.
+  async function markAtDeskNow() {
+    setAtDeskBusy(true);
+    setAtDeskErr("");
+    try {
+      await markAtDesk(token, reg.id);
+      await onChanged();
+    } catch (ex) {
+      setAtDeskErr(ex instanceof Error ? ex.message : t("Could not mark you at the desk"));
+    } finally {
+      setAtDeskBusy(false);
+    }
+  }
+
   async function remove(beyId: string) {
     setBusy(true);
     setErr("");
@@ -408,6 +428,28 @@ export function ParticipantBeyCard({
         </div>
       ) : (
         <p className="muted">{t("This registration was cancelled.")}</p>
+      )}
+
+      {/* D107 — the player's own arrival signal. It is not a verification: the
+          desk still presses a button and collects the fee at the table. */}
+      {reg.at_desk && reg.status !== "cancelled" && (
+        <p className="alert alert--ok" style={{ marginTop: 12 }}>
+          <strong>{t("You're marked at the desk.")}</strong>{" "}
+          {reg.checkin_mark === "verified"
+            ? t("The desk has verified you.")
+            : t("The desk sees you in the At desk filter. A person still verifies you at the table — this is not automatic, and the entry fee is collected there.")}
+        </p>
+      )}
+      {reg.can_mark_at_desk && (
+        <div style={{ marginTop: 12 }}>
+          <button className="btn btn--primary" type="button" onClick={markAtDeskNow} disabled={atDeskBusy}>
+            {atDeskBusy ? t("Marking…") : t("📍 I'm at the desk")}
+          </button>
+          <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+            {t("Only available from 2 hours before the event starts until 3 hours after. The desk sees your arrival without scanning your QR, but a person still verifies you and collects the entry fee at the table.")}
+          </p>
+          {atDeskErr && <p className="alert alert--err">{atDeskErr}</p>}
+        </div>
       )}
 
       {/* D99 — the player's own late mark. The server decides whether it can
@@ -1072,6 +1114,9 @@ export function AdminReview({
   const countsKnown = queueFilter === "" && query === "";
   const lateCount = rows.filter((r) => r.arriving_late && !r.self_late).length;
   const selfLateCount = rows.filter((r) => r.self_late).length;
+  // D107 — the server derives the working set: arrived and not yet Verified.
+  // A row stays flagged `at_desk` after verification as an arrival record.
+  const awaitingDeskCount = rows.filter((r) => r.awaiting_desk).length;
   const acceptedCount = rows.filter(
     (r) => r.status === "confirmed" || r.status === "added_to_bracket",
   ).length;
@@ -1136,6 +1181,16 @@ export function AdminReview({
             ? t("Showing Late Self-Mark")
             : t("Late Self-Mark") + (countsKnown && selfLateCount ? ` (${selfLateCount})` : "")}
         </button>
+        {/* D107 — the players who told the app they are here, so the desk can
+            work the room without scanning each QR. Ordered by arrival time. */}
+        <button
+          className={`btn btn--sm ${queueFilter === "at_desk" ? "btn--primary" : "btn--ghost"}`}
+          onClick={() => setQueueFilter((v) => (v === "at_desk" ? "" : "at_desk"))}
+        >
+          📍 {queueFilter === "at_desk"
+            ? t("Showing At desk")
+            : t("At desk") + (countsKnown && awaitingDeskCount ? ` (${awaitingDeskCount})` : "")}
+        </button>
         <button
           className={`btn btn--sm ${queueFilter === "accepted" ? "btn--primary" : "btn--ghost"}`}
           onClick={() => setQueueFilter((v) => (v === "accepted" ? "" : "accepted"))}
@@ -1162,11 +1217,13 @@ export function AdminReview({
               ? t("No late players marked by the desk.")
               : queueFilter === "self_late"
                 ? t("No self-marked late players are waiting for verification.")
-                : queueFilter === "accepted"
-                  ? t("No one has been confirmed yet.")
-                  : queueFilter === "pending"
-                    ? t("No unconfirmed registrations.")
-                    : t("No registrations yet.")}
+                : queueFilter === "at_desk"
+                  ? t("No players are waiting at the desk.")
+                  : queueFilter === "accepted"
+                    ? t("No one has been confirmed yet.")
+                    : queueFilter === "pending"
+                      ? t("No unconfirmed registrations.")
+                      : t("No registrations yet.")}
         </p>
       )}
 
@@ -1191,6 +1248,7 @@ export function AdminReview({
               {r.self_late
                 ? <span className="chip chip--warn">{t("Late Self-Mark")}</span>
                 : r.arriving_late && <span className="chip chip--warn">{t("Late")}</span>}
+              {r.at_desk && <span className="chip chip--lime">{t("At desk")}</span>}
               <StatusPill status={r.status} />
               <span className="queue-meta muted">
                 {r.has_photo ? `📷 ${r.bey_count}/${deck}` : t("no photo · {count}/{deck}", { count: r.bey_count, deck })}
@@ -1215,7 +1273,13 @@ export function AdminReview({
               {detail.self_late
                 ? <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Late Self-Mark")}</span>
                 : detail.arriving_late && <span className="chip chip--warn" style={{ marginLeft: 8 }}>{t("Arriving late")}</span>}
+              {detail.at_desk && <span className="chip chip--lime" style={{ marginLeft: 8 }}>{t("At desk")}</span>}
             </p>
+            {detail.awaiting_desk && (
+              <p className="alert alert--info">
+                {t("The player pressed I'm at the desk. That is an arrival signal, not a check-in: press Verified or Arriving late and collect the entry fee when they reach the table.")}
+              </p>
+            )}
             <p className="muted">
               {t("Format:")} <strong>{gFormat(deck)}</strong>
             </p>

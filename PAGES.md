@@ -262,6 +262,14 @@ of the desk page.
   (`can_mark_late`), not the UI — outside the event date the button simply is not
   there. Checking in and paying still happen at the table, where the desk marks
   them Verified.
+- From **2 hours before the event starts until 3 hours after**, the card also
+  offers **📍 I'm at the desk** (D107). It is a one-press arrival signal, not a
+  verification: the server stores `at_desk_at` and the desk's **At desk** filter
+  picks the player up without a scan. The button then becomes a "you're marked at
+  the desk" note that says a person still verifies them at the table — the mark is
+  not automatic and does not settle the fee. The server decides the window
+  (`can_mark_at_desk`), so the button simply is not there outside it; the at-desk
+  press also hides the late button.
 - Optional deck: **declare/edit your deck** (only `deck_size` rows, all at once),
   upload the deck photo, and see the desk's **retake request note** when there is
   one. Once verified, the edit controls lock but the **photo stays visible** (R4.1).
@@ -363,11 +371,13 @@ the one page they need on the day.
 **What it is for:** running the day, and closing it out.
 
 - **Verification queue**: every registration with its **mark** (Verified / Arriving
-  Late), a **flag** on the late-but-not-yet-arrived, and **four filters** matching
-  the desk's working sets (D103): **Late** (`?filter=late`, the desk's own late
+  Late), a **flag** on the late-but-not-yet-arrived, and **five filters** matching
+  the desk's working sets (D103/D107): **Late** (`?filter=late`, the desk's own late
   mark — the "who do we chase" list), **Late Self-Mark** (`?filter=self_late`,
   players who marked themselves and still need a verification press, D100),
-  **Confirmed / in bracket** (`?filter=accepted`), and **Unconfirmed / registered**
+  **At desk** (`?filter=at_desk`, players who pressed I'm at the desk and are still
+  waiting for a verification press, ordered by arrival time), **Confirmed / in
+  bracket** (`?filter=accepted`), and **Unconfirmed / registered**
   (`?filter=pending`). Each button carries a count while the unfiltered queue is
   loaded. A **search field + Search button** (`?q=`, D105) finds a player by
   username or proof code, and clears the active state chip so it searches the
@@ -375,7 +385,10 @@ the one page they need on the day.
   mark may have been set by the desk **or by the player themselves on the event
   day** (D99), so the list fills before anyone reaches the desk. A self-marked
   row shows **Late Self-Mark** (pre-desk, unpaid, not in the bracket) rather than
-  **Late** (the desk already verified them), and the detail says exactly that.
+  **Late** (the desk already verified them), and the detail says exactly that. A
+  row whose player pressed **I'm at the desk** carries an **At desk** chip in both
+  the queue and the detail; the chip stays after verification as a record of the
+  arrival signal, while the filter keeps only those still awaiting a press (D107).
   The desk press verifies and automatically adds the player to a linked bracket;
   **Verified** also settles the fee, while a late row keeps the fee due until the
   player arrives and is marked Verified (D102); the state has no separate chip

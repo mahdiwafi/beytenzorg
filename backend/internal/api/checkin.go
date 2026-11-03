@@ -140,15 +140,16 @@ func (s *Server) handleDeckPhoto(w http.ResponseWriter, r *http.Request) {
 // --- admin queue & actions (R5) ---
 
 func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
-	// R5.6/D103 — the queue filters match the desk's four working sets:
+	// R5.6/D103/D107 — the queue filters match the desk's five working sets:
 	// `late` (the desk's own late mark), `self_late` (players who marked
-	// themselves and still need a verification press), `accepted` (confirmed
-	// or in the bracket), and `pending` (registered but not yet handled). With
-	// no filter the late players are listed first, so those chase lists are
-	// also the top of the full one.
+	// themselves and still need a verification press), `at_desk` (players who
+	// pressed I'm at the desk and await a press), `accepted` (confirmed or in
+	// the bracket), and `pending` (registered but not yet handled). With no
+	// filter the late players are listed first, so those chase lists are also
+	// the top of the full one.
 	filter, err := checkin.ParseQueueFilter(r.URL.Query().Get("filter"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, `filter must be "late", "self_late", "accepted", or "pending"`)
+		writeError(w, http.StatusBadRequest, `filter must be "late", "self_late", "at_desk", "accepted", or "pending"`)
 		return
 	}
 	// D105 — `?q=` searches the selected set (or the whole event when no filter
@@ -172,8 +173,15 @@ func (s *Server) handleEventQueue(w http.ResponseWriter, r *http.Request) {
 			// D100 — self-marked and still pre-desk: this row still needs the
 			// desk's verification press, unlike a desk late mark.
 			"self_late": it.Registration.SelfLate(),
+			// D107 — the player's own arrival signal, and whether they are
+			// still in the at-desk working set (not yet Verified).
+			"at_desk":       it.Registration.AtDesk(),
+			"awaiting_desk": it.Registration.AwaitingDesk(),
 			// D102 — a late-marked player is verified but has not paid yet.
 			"paid": it.Registration.PaymentSettled(),
+		}
+		if it.Registration.AtDeskAt != nil {
+			m["at_desk_at"] = it.Registration.AtDeskAt
 		}
 		// D91 — the desk works a player, not an account. Email is account data
 		// and stays on the superadmin switchboard; a staff token never sees it.
@@ -515,6 +523,8 @@ func adminRegistrationView(d checkin.AdminDetailView, includeEmail bool) map[str
 		"mark":           d.Registration.CheckinMark,
 		"arriving_late":  d.Registration.CheckinMark.ArrivingLate(),
 		"self_late":      d.Registration.SelfLate(),
+		"at_desk":        d.Registration.AtDesk(),
+		"awaiting_desk":  d.Registration.AwaitingDesk(),
 		"paid":           d.Registration.PaymentSettled(),
 		"admin_note":     d.Registration.AdminNote,
 		"created_at":     d.Registration.CreatedAt,
@@ -530,6 +540,9 @@ func adminRegistrationView(d checkin.AdminDetailView, includeEmail bool) map[str
 	// The admin manages the proof code; it is only ever exposed over HTTPS to
 	// authorized sessions and still hidden from the participant until confirmed.
 	m["proof_code"] = d.Registration.ProofCode
+	if d.Registration.AtDeskAt != nil {
+		m["at_desk_at"] = d.Registration.AtDeskAt
+	}
 	if d.Registration.ConfirmedAt != nil {
 		m["confirmed_at"] = d.Registration.ConfirmedAt
 	}

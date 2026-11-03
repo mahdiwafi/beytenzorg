@@ -39,6 +39,10 @@ type View struct {
 	// button right now?" (D99): registered/submitted, not yet marked, and the
 	// club calendar says today is the event date. The UI never decides this.
 	CanMarkLate bool
+	// CanMarkAtDesk is the same answer for the "I'm at the desk" button (D107):
+	// the player is inside [event.date−2h, event.date+3h], the event is live,
+	// and the desk has not verified them.
+	CanMarkAtDesk bool
 }
 
 // proofCodeLen is the length of the desk code; it shares its alphabet with the
@@ -168,7 +172,8 @@ func (s *Service) view(ctx context.Context, r domain.Registration, name string) 
 	}
 	return View{
 		Registration: r, Event: ev, ShowProof: showProof(r.Status), Username: name,
-		CanMarkLate: s.canMarkLate(r, ev),
+		CanMarkLate:   s.canMarkLate(r, ev),
+		CanMarkAtDesk: s.canMarkAtDesk(r, ev),
 	}, nil
 }
 
@@ -191,13 +196,76 @@ func (s *Service) canMarkLate(r domain.Registration, ev domain.Event) bool {
 	default:
 		return false
 	}
-	if r.CheckinMark != "" {
+	if r.CheckinMark != "" || r.AtDesk() {
 		return false
 	}
 	if ev.Status != domain.EventStatusOpen && ev.Status != domain.EventStatusClosed {
 		return false
 	}
 	return sameClubDay(ev.Date, s.now())
+}
+
+// The at-desk button is an absolute-time window around the event start (D107),
+// not a calendar day: two hours before through three hours after. Event.Date is
+// a full timestamp, so no timezone conversion is involved; the comparison is
+// between instants.
+const (
+	atDeskOpenBefore = 2 * time.Hour
+	atDeskOpenAfter  = 3 * time.Hour
+)
+
+// canMarkAtDesk is the whole rule for the participant's arrival signal. It is
+// open to a row the desk still has to press — pre-desk, or a late-marked player
+// who is confirmed but has not paid — and closes as soon as the desk verifies
+// them. The at-desk press never changes the mark or the fee.
+func (s *Service) canMarkAtDesk(r domain.Registration, ev domain.Event) bool {
+	if r.AtDesk() || r.CheckinMark == domain.MarkVerified {
+		return false
+	}
+	switch r.Status {
+	case domain.RegStatusRegistered, domain.RegStatusSubmitted:
+	case domain.RegStatusConfirmed, domain.RegStatusAddedToBracket:
+		// A late arrival is verified but still owes the fee. Coming to the desk
+		// is exactly the moment to signal (D102/D107); an ordinary Verified row
+		// has nothing left to signal.
+		if r.CheckinMark != domain.MarkArrivingLate {
+			return false
+		}
+	default:
+		return false
+	}
+	if ev.Status != domain.EventStatusOpen && ev.Status != domain.EventStatusClosed {
+		return false
+	}
+	now := s.now()
+	return !now.Before(ev.Date.Add(-atDeskOpenBefore)) && !now.After(ev.Date.Add(atDeskOpenAfter))
+}
+
+// MarkAtDesk records the participant's "I'm at the desk" arrival signal
+// (D107). It is owner-only and one-press-only; it deliberately leaves status,
+// checkin_mark and payment untouched, because the desk still verifies the
+// player and collects the fee at the table.
+func (s *Service) MarkAtDesk(ctx context.Context, userID, regID string) (View, error) {
+	r, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return View{}, err
+	}
+	if r.UserID != userID {
+		return View{}, domain.ErrNotFound
+	}
+	ev, err := s.st.GetEvent(ctx, r.EventID)
+	if err != nil {
+		return View{}, err
+	}
+	if !s.canMarkAtDesk(r, ev) {
+		return View{}, domain.ErrAtDeskClosed
+	}
+	now := s.now().UTC()
+	r.AtDeskAt = &now
+	if err := s.st.UpdateRegistration(ctx, r); err != nil {
+		return View{}, err
+	}
+	return s.view(ctx, r, "")
 }
 
 // MarkArrivingLate lets the owner flag themselves as not-yet-arrived (D99).

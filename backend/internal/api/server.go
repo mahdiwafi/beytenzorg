@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me/registrations/{id}", s.requireAuth(s.handleMyRegistration))
 	// D99 — the player flags themselves as arriving late, on the event day only.
 	mux.HandleFunc("POST /api/registrations/{id}/arriving-late", s.requireAuth(s.handleMarkArrivingLate))
+	mux.HandleFunc("POST /api/registrations/{id}/at-desk", s.requireAuth(s.handleMarkAtDesk))
 
 	// R4 bey parts + deck photo submission (D18: one photo per deck, not per bey)
 	mux.HandleFunc("POST /api/registrations/{id}/beys", s.requireAuth(s.handleSubmitBey))
@@ -436,6 +437,22 @@ func (s *Server) handleMarkArrivingLate(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// handleMarkAtDesk is the participant's "I'm at the desk" arrival signal (D107).
+// The service owns the ±hour window and the ownership check, so hiding the
+// button is never what enforces the rule.
+func (s *Server) handleMarkAtDesk(w http.ResponseWriter, r *http.Request) {
+	v, err := s.regSvc.MarkAtDesk(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"registration": registrationView(v),
+		"message": "You're marked at the desk. A person still verifies you and collects the entry fee at the table — " +
+			"the mark is not automatic. The desk sees you in the At desk filter.",
+	})
+}
+
 // --- views ---
 
 func seasonView(s domain.Season) map[string]any {
@@ -487,11 +504,16 @@ func registrationView(v registration.View) map[string]any {
 		"created_at": v.Registration.CreatedAt,
 		// D99 — the player's card shows whether they are flagged late and
 		// whether the server would accept the late press right now.
-		"checkin_mark":  string(v.Registration.CheckinMark),
-		"can_mark_late": v.CanMarkLate,
+		"checkin_mark":     string(v.Registration.CheckinMark),
+		"can_mark_late":    v.CanMarkLate,
+		"at_desk":          v.Registration.AtDesk(),
+		"can_mark_at_desk": v.CanMarkAtDesk,
 		// D102 — only a Verified-at-the-table press settles the fee; a late
 		// player is in the bracket but still pays when they arrive.
 		"paid": v.Registration.PaymentSettled(),
+	}
+	if v.Registration.AtDeskAt != nil {
+		m["at_desk_at"] = v.Registration.AtDeskAt
 	}
 	if v.Registration.ConfirmedAt != nil {
 		m["confirmed_at"] = v.Registration.ConfirmedAt
@@ -645,7 +667,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "authentication failed")
 	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
 		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults),
-		errors.Is(err, domain.ErrLateMarkClosed):
+		errors.Is(err, domain.ErrLateMarkClosed), errors.Is(err, domain.ErrAtDeskClosed):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
