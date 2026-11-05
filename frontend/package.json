@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "design": "python3 -m http.server 4173 --directory design"
   },
   "dependencies": {
     "next": "16.3.8",
