@@ -120,9 +120,10 @@ one screen without an account, and a player looks for their own name.
     awards and the percentile pool are the real result; provisional players do not
     occupy a place here.
 - Each view: rank, **avatar** (the uploaded image for a signed-in visitor; initials
-  for a signed-out one, D75), username, **RP**, **band**, **win %**; the **top 10**
-  highlighted regardless of band; bands are **Top 20%**, **Top 60%**, Participant
-  (no award), sized over that view's own pool.
+  for a signed-out one, D75), username, **RP**, **band**, **win %**; the podium's
+  three slots show the same record and RP, because ranks 1–3 are not repeated in
+  the bands; the **top 10** highlighted regardless of band; bands are **Top 20%**,
+  **Top 60%**, Participant (no award), sized over that view's own pool.
 - The header states the difference in one line ("N provisional players marked —
   placements are a preview") so nobody mistakes the Everyone placement for an award.
 - The subtitle carries **How are ratings counted?**, linking to the guide's RP

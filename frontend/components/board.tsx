@@ -381,6 +381,7 @@ function Slot({ player, place }: { player: LeaderboardPlayer; place: 1 | 2 | 3 }
         {t(place === 1 ? "Champion" : place === 2 ? "2nd place" : "3rd place")}
         {player.provisional && <span className="ptag__prov">{t("Provisional")}</span>}
       </div>
+      <div className="prec">{record(player)}</div>
       <div className="ppts">{player.rating.toLocaleString(localeTag(locale))}</div>
       <div className={`pedestal pedestal--${place}`}>
         <b>{place}</b>
