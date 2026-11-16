@@ -288,6 +288,46 @@ func (s *Service) Disband(ctx context.Context, managerID string) error {
 	return s.st.DisbandFamily(ctx, f.ID)
 }
 
+// editableFamilyStatuses are the states in which a roster can change without
+// invalidating an in-flight admin review (R15.8).
+var editableFamilyStatuses = []domain.FamilyStatus{
+	domain.FamilyStatusDraft, domain.FamilyStatusRejected, domain.FamilyStatusActive,
+}
+
+// Leave ends the caller's own membership (R15.8). A non-leader leaves only
+// themselves; the leader leaves by disbanding the family for everyone, which
+// also withdraws any pending review. Returns whether the family was disbanded.
+func (s *Service) Leave(ctx context.Context, userID string) (bool, error) {
+	if _, err := s.enabledUser(ctx, userID); err != nil {
+		return false, err
+	}
+	f, err := s.st.GetFamilyByUser(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if f.ManagerUserID == userID {
+		return true, s.st.DisbandFamily(ctx, f.ID)
+	}
+	return false, s.st.RemoveFamilyMember(ctx, f.ID, userID, editableFamilyStatuses)
+}
+
+// RemoveMember lets the manager remove one non-leader member (R15.8). This is
+// an access change, not a privilege grant, so it needs no admin review; the
+// store still enforces the review lock atomically.
+func (s *Service) RemoveMember(ctx context.Context, managerID, memberID string) (View, error) {
+	f, err := s.managerFamily(ctx, managerID)
+	if err != nil {
+		return View{}, err
+	}
+	if managerID == memberID {
+		return View{}, domain.ErrFamilyLeaderRemove
+	}
+	if err := s.st.RemoveFamilyMember(ctx, f.ID, memberID, editableFamilyStatuses); err != nil {
+		return View{}, err
+	}
+	return s.view(ctx, f, true)
+}
+
 // IsActiveManagerOf is the registration service's authorization check: the
 // caller manages a live family and the target member is active in it. A manager
 // may also act for itself through the ordinary owner path.

@@ -22,8 +22,10 @@ import {
   family,
   familyRegistrations,
   generateFamilyInvite,
+  leaveFamily,
   markArrivingLate,
   markAtDesk,
+  removeFamilyMember,
   registerForEvent,
   RegistrationView,
   rejectFamily,
@@ -171,6 +173,40 @@ export function FamilySettingsCard({ token }: { token: string }) {
     });
   }
 
+  function leave() {
+    if (!fam) return;
+    const isLeader = fam.is_manager;
+    const famName = familyDisplayName(fam.leader_username, locale);
+    const question = isLeader
+      ? t("Leave and disband {family}? Every member will be freed and any pending review withdrawn.", { family: famName })
+      : t("Leave {family}? The manager will no longer be able to register for you or mark you late or at the desk. Your registrations, Rank Points and history stay yours.", { family: famName });
+    if (typeof window !== "undefined" && !window.confirm(question)) return;
+    return act(async () => {
+      const res = await leaveFamily(token);
+      setFam(null);
+      setInvite(null);
+      setNotice(
+        res.disbanded
+          ? t("You left the family. It was disbanded and every member is free to join another family.")
+          : t("You left the family."),
+      );
+    });
+  }
+
+  function removeMember(m: FamilyMember) {
+    if (!fam) return;
+    const question = t("Remove @{member} from {family}? They will lose family manager coverage. Their registrations, Rank Points and history stay theirs.", {
+      member: m.username,
+      family: familyDisplayName(fam.leader_username, locale),
+    });
+    if (typeof window !== "undefined" && !window.confirm(question)) return;
+    return act(async () => {
+      const res = await removeFamilyMember(token, m.user_id);
+      setFam(res.family);
+      setNotice(t("Member removed. Their manager coverage ended immediately."));
+    });
+  }
+
   async function copyInvite() {
     if (!invite || typeof window === "undefined") return;
     try {
@@ -234,12 +270,23 @@ export function FamilySettingsCard({ token }: { token: string }) {
       </p>
 
       <ul className="family-members">
-        {fam.members.map((m) => (
-          <li key={m.user_id}>
-            <span>@{m.username}</span>
-            <span className="chip">{memberState(m, fam.status, t)}</span>
-          </li>
-        ))}
+        {fam.members.map((m) => {
+          const canRemove =
+            fam.is_manager && !m.is_leader && fam.status !== "pending_review" && fam.status !== "update_pending";
+          return (
+            <li key={m.user_id}>
+              <span>@{m.username}</span>
+              <span className="row" style={{ alignItems: "center", gap: 6 }}>
+                <span className="chip">{memberState(m, fam.status, t)}</span>
+                {canRemove && (
+                  <button className="btn btn--ghost btn--sm" disabled={busy} onClick={() => removeMember(m)}>
+                    {t("Remove")}
+                  </button>
+                )}
+              </span>
+            </li>
+          );
+        })}
       </ul>
 
       {fam.admin_note && (
@@ -252,8 +299,24 @@ export function FamilySettingsCard({ token }: { token: string }) {
       {notice && <p className="alert alert--ok">{notice}</p>}
 
       {!fam.is_manager ? (
-        <p className="muted">{t("Only the family manager can change this family.")}</p>
-      ) : fam.status === "pending_review" || fam.status === "update_pending" ? (
+        <>
+          <p className="muted">{t("Only the family manager can change this family.")}</p>
+          {fam.status !== "update_pending" && (
+            <button className="btn btn--ghost" disabled={busy} onClick={leave}>
+              {t("Leave family")}
+            </button>
+          )}
+        </>
+      ) : fam.status === "pending_review" ? (
+        <>
+          <p className="alert alert--info" style={{ margin: 0 }}>
+            {t("Waiting for an admin to review the family. Inviting and submitting are closed until they decide.")}
+          </p>
+          <button className="btn btn--ghost" style={{ marginTop: 12 }} disabled={busy} onClick={leave}>
+            {t("Leave family")}
+          </button>
+        </>
+      ) : fam.status === "update_pending" ? (
         <p className="alert alert--info" style={{ margin: 0 }}>
           {t("Waiting for an admin to review the family. Inviting and submitting are closed until they decide.")}
         </p>
@@ -318,6 +381,9 @@ export function FamilySettingsCard({ token }: { token: string }) {
             <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
               <button className="btn btn--primary" disabled={busy || !fam.can_submit_update} onClick={submitUpdate}>
                 {t("Submit family update")}
+              </button>
+              <button className="btn btn--ghost" disabled={busy} onClick={leave}>
+                {t("Leave family")}
               </button>
             </div>
           )}

@@ -925,4 +925,13 @@ const ID: Record<string, string> = {
   "This invite is no longer usable. Ask the family manager for a new link.": "Undangan ini tidak dapat digunakan lagi. Minta tautan baru kepada manajer keluarga.",
   "This family is not accepting members right now — it may already be waiting for admin review.": "Keluarga ini sedang tidak menerima anggota — mungkin sudah menunggu peninjauan admin.",
   "This invite is not available.": "Undangan ini tidak tersedia.",
+  // R15.8 — leaving and removing
+  "Leave family": "Keluar dari keluarga",
+  "Remove": "Hapus",
+  "Leave and disband {family}? Every member will be freed and any pending review withdrawn.": "Keluar dan bubarkan {family}? Setiap anggota akan dibebaskan dan peninjauan yang sedang berjalan dibatalkan.",
+  "Leave {family}? The manager will no longer be able to register for you or mark you late or at the desk. Your registrations, Rank Points and history stay yours.": "Keluar dari {family}? Manajer tidak lagi dapat mendaftarkanmu atau menandaimu terlambat atau di meja. Pendaftaran, Poin Peringkat, dan riwayatmu tetap milikmu.",
+  "Remove @{member} from {family}? They will lose family manager coverage. Their registrations, Rank Points and history stay theirs.": "Hapus @{member} dari {family}? Mereka akan kehilangan cakupan manajer keluarga. Pendaftaran, Poin Peringkat, dan riwayat mereka tetap milik mereka.",
+  "You left the family.": "Kamu sudah keluar dari keluarga.",
+  "You left the family. It was disbanded and every member is free to join another family.": "Kamu keluar dari keluarga. Keluarga dibubarkan dan setiap anggota bebas bergabung dengan keluarga lain.",
+  "Member removed. Their manager coverage ended immediately.": "Anggota dihapus. Cakupan manajer atas mereka langsung berakhir.",
 };

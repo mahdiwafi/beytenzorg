@@ -112,6 +112,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/family", s.requireAuth(s.handleFamily))
 	mux.HandleFunc("POST /api/family", s.requireAuth(s.handleCreateFamily))
 	mux.HandleFunc("DELETE /api/family", s.requireAuth(s.handleDisbandFamily))
+	mux.HandleFunc("DELETE /api/family/membership", s.requireAuth(s.handleLeaveFamily))
+	mux.HandleFunc("DELETE /api/family/members/{id}", s.requireAuth(s.handleRemoveFamilyMember))
 	mux.HandleFunc("POST /api/family/invites", s.requireAuth(s.handleCreateFamilyInvite))
 	mux.HandleFunc("GET /api/family/invites/{token}", s.handleFamilyInvitePreview)
 	mux.HandleFunc("POST /api/family/invites/{token}/accept", s.requireAuth(s.handleAcceptFamilyInvite))
@@ -720,7 +722,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		errors.Is(err, domain.ErrAlreadyInFamily), errors.Is(err, domain.ErrAlreadyFamilyManager),
 		errors.Is(err, domain.ErrFamilyNotDraft), errors.Is(err, domain.ErrFamilyNotActive),
 		errors.Is(err, domain.ErrFamilyPending), errors.Is(err, domain.ErrFamilyLeader),
-		errors.Is(err, domain.ErrFamilyMemberInactive), errors.Is(err, domain.ErrNotCancellable):
+		errors.Is(err, domain.ErrFamilyMemberInactive), errors.Is(err, domain.ErrNotCancellable),
+		errors.Is(err, domain.ErrFamilyReviewLocked), errors.Is(err, domain.ErrFamilyLeaderRemove):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrFamilyNeedsMember), errors.Is(err, domain.ErrFamilyUpdateEmpty):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())

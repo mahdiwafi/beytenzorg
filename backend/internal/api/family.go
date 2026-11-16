@@ -69,6 +69,30 @@ func (s *Server) handleDisbandFamily(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Family cancelled. Every member is free to join another family."})
 }
 
+func (s *Server) handleLeaveFamily(w http.ResponseWriter, r *http.Request) {
+	disbanded, err := s.familySvc.Leave(r.Context(), currentUser(r).Subject)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	message := "You left the family."
+	if disbanded {
+		message = "You left the family. It was disbanded and every member is free to join another family."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"family": nil, "disbanded": disbanded, "message": message})
+}
+
+func (s *Server) handleRemoveFamilyMember(w http.ResponseWriter, r *http.Request) {
+	v, err := s.familySvc.RemoveMember(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"family": familyView(v), "message": "Member removed. Their manager powers ended immediately.",
+	})
+}
+
 func (s *Server) handleCreateFamilyInvite(w http.ResponseWriter, r *http.Request) {
 	raw, expires, err := s.familySvc.GenerateInvite(r.Context(), currentUser(r).Subject)
 	if err != nil {

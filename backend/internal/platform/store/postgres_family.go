@@ -315,6 +315,34 @@ UPDATE families SET status = $2, admin_note = $3, reviewed_at = $4 WHERE id = $1
 	return f, nil
 }
 
+func (p *PostgresStore) RemoveFamilyMember(ctx context.Context, familyID, userID string, allowedStatuses []domain.FamilyStatus) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	f, err := scanFamily(tx.QueryRow(ctx, `
+SELECT id, manager_user_id, status, admin_note, created_at, submitted_at, reviewed_at
+FROM families WHERE id = $1 FOR UPDATE`, familyID))
+	if err != nil {
+		return err
+	}
+	if f.ManagerUserID == userID {
+		return domain.ErrFamilyLeaderRemove
+	}
+	if !statusAllowed(f.Status, allowedStatuses) {
+		return domain.ErrFamilyReviewLocked
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM family_members WHERE family_id = $1 AND user_id = $2`, familyID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return tx.Commit(ctx)
+}
+
 func (p *PostgresStore) DisbandFamily(ctx context.Context, familyID string) error {
 	tag, err := p.pool.Exec(ctx, `DELETE FROM families WHERE id = $1`, familyID)
 	if err != nil {

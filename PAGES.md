@@ -206,9 +206,21 @@ queue.
     rejection note is shown here.
   - **Pending review:** a read-only summary — "Waiting for an admin to review
     the family" — with members listed; inviting and resubmitting are closed.
+    Every member still sees **Leave family**; a non-leader's leave waits for the
+    review (`409`), while the leader's leave disbands the family and withdraws
+    the request.
   - **Active:** member list, **Add member** (generates the next one-at-a-time
     link), and the pending additions list. If additions are waiting, **Submit
     family update**; once submitted, a read-only "waiting for review" state.
+    Each non-leader row has **Remove** for the manager. The leader sees **Leave
+    family**, which disbands the family for everyone; a member sees **Leave
+    family**, which removes only their own membership. Leaving/removing is not
+    offered during `update_pending`.
+  - **Confirmation copy (R15.8):** a member's Leave says the manager will no
+    longer be able to register for them or mark them late/at-desk, while their
+    own registrations and RP stay theirs. The leader's Leave says the family
+    will be disbanded, every member freed, and any pending review withdrawn.
+    Remove member names the member and says they lose manager coverage.
   - No custom family name is offered: the name follows the leader's username.
 - Rate-limited (R1.8): the `429` state needs copy — "too many attempts, try again in
   a minute".

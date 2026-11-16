@@ -442,3 +442,151 @@ func TestFamily_ManagerAttendanceAudit(t *testing.T) {
 		t.Fatalf("at-desk owner=%q actor=%q at=%v", reg.UserID, reg.AttendanceByUserID, reg.AtDeskAt)
 	}
 }
+
+// AC-R15.8 — leave/remove is immediate while the family is not under review.
+func TestFamily_LeaveAndRemoveMembers(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "admin")
+	manager := registerToken(t, h, "manager@example.com", "manager")
+	m1 := registerToken(t, h, "m1@example.com", "memberone")
+	m2 := registerToken(t, h, "m2@example.com", "membertwo")
+	outsider := registerToken(t, h, "out@example.com", "outsider")
+	m2ID := meID(t, h, m2)
+	m1ID := meID(t, h, m1)
+
+	familyCreate(t, h, manager)
+	tok, _ := familyInvite(t, h, manager)
+	acceptFamily(t, h, m1, tok)
+	tok, _ = familyInvite(t, h, manager)
+	acceptFamily(t, h, m2, tok)
+	rec, body := doJSON(t, h, http.MethodPost, "/api/family/submit", "", manager)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit: %d %v", rec.Code, body)
+	}
+	_, body = doJSON(t, h, http.MethodGet, "/api/admin/families", "", admin)
+	fid := body["families"].([]any)[0].(map[string]any)["id"].(string)
+	if rec, body = doJSON(t, h, http.MethodPost, "/api/admin/families/"+fid+"/approve", "", admin); rec.Code != http.StatusOK {
+		t.Fatalf("approve: %d %v", rec.Code, body)
+	}
+
+	// Give the member a registration so removal's loss of manager coverage is
+	// observable: the manager may read it before removal, never after.
+	seasonID := createSeason(t, h, admin)
+	rec, body = doJSON(t, h, http.MethodPost, "/api/events", eventBody(seasonID, "open", ""), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create event: %d %v", rec.Code, body)
+	}
+	eventID := body["id"].(string)
+	rec, body = doJSON(t, h, http.MethodPost, "/api/events/"+eventID+"/register", `{"user_id":"`+m2ID+`"}`, manager)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("manager register member: %d %v", rec.Code, body)
+	}
+	regID := body["registration"].(map[string]any)["id"].(string)
+	if rec, body = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", manager); rec.Code != http.StatusOK {
+		t.Fatalf("manager read before removal: %d %v", rec.Code, body)
+	}
+
+	// A non-manager cannot use the manager's remove route.
+	rec, _ = doJSON(t, h, http.MethodDelete, "/api/family/members/"+m1ID, "", outsider)
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
+		t.Fatalf("outsider remove: got %d", rec.Code)
+	}
+	// The manager cannot remove the leader; the leader leaves instead.
+	rec, _ = doJSON(t, h, http.MethodDelete, "/api/family/members/"+meID(t, h, manager), "", manager)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("remove leader: got %d", rec.Code)
+	}
+
+	// The manager removes one member. The family and the other member stay.
+	rec, body = doJSON(t, h, http.MethodDelete, "/api/family/members/"+m2ID, "", manager)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manager remove member: %d %v", rec.Code, body)
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/family", "", m2)
+	if rec.Code != http.StatusOK || body["family"] != nil {
+		t.Fatalf("removed member family: %d %v", rec.Code, body)
+	}
+	// Manager coverage ended; the registration is still the member's own.
+	if rec, body = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", manager); rec.Code != http.StatusNotFound {
+		t.Fatalf("manager read after removal: %d %v", rec.Code, body)
+	}
+	if rec, body = doJSON(t, h, http.MethodGet, "/api/me/registrations/"+regID, "", m2); rec.Code != http.StatusOK {
+		t.Fatalf("member own registration after removal: %d %v", rec.Code, body)
+	}
+	if got := familyStatus(t, h, manager); got != "active" {
+		t.Fatalf("family status after remove = %q", got)
+	}
+	members := familyMembers(t, h, manager)
+	if len(members) != 2 {
+		t.Fatalf("members after remove = %v", members)
+	}
+
+	// A member may leave; only their membership goes.
+	rec, body = doJSON(t, h, http.MethodDelete, "/api/family/membership", "", m1)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("member leave: %d %v", rec.Code, body)
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/family", "", m1)
+	if rec.Code != http.StatusOK || body["family"] != nil {
+		t.Fatalf("left member family: %d %v", rec.Code, body)
+	}
+	if got := familyStatus(t, h, manager); got != "active" {
+		t.Fatalf("family status after member leave = %q", got)
+	}
+	if rec, _ = doJSON(t, h, http.MethodPost, "/api/family", "", m1); rec.Code != http.StatusCreated {
+		t.Fatalf("left member create family: got %d", rec.Code)
+	}
+
+	// The leader leaving disbands the family for everyone.
+	rec, body = doJSON(t, h, http.MethodDelete, "/api/family/membership", "", manager)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("leader leave: %d %v", rec.Code, body)
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/family", "", manager)
+	if rec.Code != http.StatusOK || body["family"] != nil {
+		t.Fatalf("leader family after leave: %d %v", rec.Code, body)
+	}
+	if rec, _ = doJSON(t, h, http.MethodPost, "/api/family", "", m2); rec.Code != http.StatusCreated {
+		t.Fatalf("freed member create family: got %d", rec.Code)
+	}
+}
+
+// AC-R15.8 — a non-leader cannot leave or be removed mid-review; the leader's
+// leave withdraws the review by disbanding.
+func TestFamily_LeaveFrozenDuringReview(t *testing.T) {
+	h, _ := newApp(t)
+	admin := registerToken(t, h, "admin@example.com", "admin")
+	manager := registerToken(t, h, "manager@example.com", "manager")
+	member := registerToken(t, h, "member@example.com", "member")
+	memberID := meID(t, h, member)
+
+	familyCreate(t, h, manager)
+	tok, _ := familyInvite(t, h, manager)
+	acceptFamily(t, h, member, tok)
+	doJSON(t, h, http.MethodPost, "/api/family/submit", "", manager)
+
+	rec, body := doJSON(t, h, http.MethodDelete, "/api/family/membership", "", member)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("member leave pending review: %d %v", rec.Code, body)
+	}
+	rec, body = doJSON(t, h, http.MethodDelete, "/api/family/members/"+memberID, "", manager)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("manager remove pending review: %d %v", rec.Code, body)
+	}
+	if got := familyStatus(t, h, manager); got != "pending_review" {
+		t.Fatalf("status after refused leave = %q", got)
+	}
+
+	// The leader can withdraw the request by leaving.
+	rec, body = doJSON(t, h, http.MethodDelete, "/api/family/membership", "", manager)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("leader leave pending review: %d %v", rec.Code, body)
+	}
+	rec, body = doJSON(t, h, http.MethodGet, "/api/admin/families", "", admin)
+	if rec.Code != http.StatusOK || len(body["families"].([]any)) != 0 {
+		t.Fatalf("admin queue after withdrawal: %d %v", rec.Code, body)
+	}
+	if rec, _ = doJSON(t, h, http.MethodPost, "/api/family", "", member); rec.Code != http.StatusCreated {
+		t.Fatalf("member freed after withdrawal: got %d", rec.Code)
+	}
+}

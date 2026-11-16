@@ -154,6 +154,10 @@ type Store interface {
 	// for an update_pending family it removes only the pending additions and
 	// returns the family to active. The note is visible to the leader.
 	RejectFamily(ctx context.Context, familyID, note string, now time.Time) (domain.Family, error)
-	// DisbandFamily deletes a draft/rejected family and frees its members.
+	// RemoveFamilyMember deletes one non-leader membership. The status guard is
+	// part of the same write so a roster change cannot race a review submission
+	// (R15.8).
+	RemoveFamilyMember(ctx context.Context, familyID, userID string, allowedStatuses []domain.FamilyStatus) error
+	// DisbandFamily deletes a family and frees all of its members.
 	DisbandFamily(ctx context.Context, familyID string) error
 }

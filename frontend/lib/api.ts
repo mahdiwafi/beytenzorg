@@ -694,6 +694,26 @@ export function disbandFamily(token: string) {
   return request<{ message: string }>("/api/family", token, { method: "DELETE" });
 }
 
+// R15.8 — any member may leave. A leader's leave disbands the family for
+// everyone; a member's leave removes only their own membership.
+export function leaveFamily(token: string) {
+  return request<{ family: null; disbanded: boolean; message: string }>(
+    "/api/family/membership",
+    token,
+    { method: "DELETE" },
+  );
+}
+
+// R15.8 — the manager removes one non-leader member. The server refuses this
+// while a review is in flight and refuses any attempt to remove the leader.
+export function removeFamilyMember(token: string, userId: string) {
+  return request<{ family: FamilyView; message: string }>(
+    `/api/family/members/${userId}`,
+    token,
+    { method: "DELETE" },
+  );
+}
+
 export function generateFamilyInvite(token: string) {
   return request<{ invite: FamilyInvite }>("/api/family/invites", token, { method: "POST" });
 }

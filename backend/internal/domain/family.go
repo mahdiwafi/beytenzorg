@@ -78,6 +78,8 @@ var (
 	ErrFamilyLeader         = errors.New("the family leader cannot join as a member")
 	ErrFamilyMemberInactive = errors.New("that family member is not active yet")
 	ErrFamilyManagerOnly    = errors.New("only the family manager can do that")
+	ErrFamilyReviewLocked   = errors.New("the family is waiting for admin review; try again after the review")
+	ErrFamilyLeaderRemove   = errors.New("the leader cannot be removed from their own family")
 	ErrInviteUnavailable    = errors.New("this family invite is invalid, expired or already used")
 	ErrInviteExpired        = errors.New("this family invite has expired")
 	ErrInviteUsed           = errors.New("this family invite has already been used")

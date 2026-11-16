@@ -277,6 +277,46 @@ func (m *MemoryStore) RejectFamily(_ context.Context, familyID, note string, at 
 	return f, nil
 }
 
+func (m *MemoryStore) RemoveFamilyMember(_ context.Context, familyID, userID string, allowedStatuses []domain.FamilyStatus) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, ok := m.familiesByID[familyID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if f.ManagerUserID == userID {
+		return domain.ErrFamilyLeaderRemove
+	}
+	if !statusAllowed(f.Status, allowedStatuses) {
+		return domain.ErrFamilyReviewLocked
+	}
+	mems := m.familyMembers[familyID]
+	found := false
+	kept := mems[:0]
+	for _, mem := range mems {
+		if mem.UserID == userID {
+			found = true
+			continue
+		}
+		kept = append(kept, mem)
+	}
+	if !found {
+		return domain.ErrNotFound
+	}
+	m.familyMembers[familyID] = kept
+	delete(m.familyByMember, userID)
+	return nil
+}
+
+func statusAllowed(status domain.FamilyStatus, allowed []domain.FamilyStatus) bool {
+	for _, s := range allowed {
+		if s == status {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *MemoryStore) DisbandFamily(_ context.Context, familyID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
