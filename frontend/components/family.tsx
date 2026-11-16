@@ -235,7 +235,7 @@ export function FamilySettingsCard({ token }: { token: string }) {
           {t("A family lets one manager register and manage existing accounts — children, a spouse, or anyone in the household — without signing in and out of each account. Every member keeps their own username, Rank Points, match history and leaderboard row.")}
         </p>
         <p className="muted">
-          {t("The family manager can register members for events, cancel an unverified registration, and mark members arriving late or at the desk. The manager cannot change a password, Rank Points, rank or match results, and cannot sign in as a member.")}
+          {t("The family manager can only register members for events, cancel a registration the desk has not verified, and mark members arriving late or at the desk. They cannot sign in as a member, change a password or profile, or alter match results. Rank Points and rank are calculated from matches; no family setting edits them.")}
         </p>
         {error && <p className="alert alert--err">{error}</p>}
         {notice && <p className="alert alert--ok">{notice}</p>}

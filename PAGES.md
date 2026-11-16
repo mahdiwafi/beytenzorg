@@ -237,9 +237,11 @@ joined and *who* is joining before the one button that changes anything.
   return to this invite after auth. No acceptance is possible while signed out.
 - Signed in: the same family summary, then the identity sentence in the reader's
   language — **"You are signed in as @{account}. Accepting will add @{account} to
-  {family}."** — followed by the manager's actual powers (register, cancel an
-  unverified registration, mark arriving late/at the desk) and limits (cannot
-  change password, RP, rank or results; cannot sign in as you). The single
+  {family}."** — then the manager's three powers and nothing else (register,
+  cancel a registration the desk has not verified, mark arriving late/at the
+  desk), followed by the limits stated as limits: they cannot sign in as you,
+  change your password or profile, or alter match results; RP and rank are
+  calculated from matches and are not editable from any family setting. The single
   **Accept invitation** button follows. The page also offers **Sign out and use
   another account**, and there is no extra wrong-account confirmation step.
 - Success: "You're in {family}. {leader} still needs to submit the family for

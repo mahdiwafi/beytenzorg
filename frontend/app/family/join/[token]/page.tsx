@@ -183,7 +183,7 @@ export default function FamilyJoinPage() {
                   </strong>
                 </p>
                 <p className="muted">
-                  {t("The family manager can register you for events, cancel an unverified registration, and mark you arriving late or at the desk. They cannot change your password, Rank Points, rank or match results, and they cannot sign in as you.")}
+                  {t("The family manager can only register you for events, cancel a registration the desk has not verified, and mark you arriving late or at the desk. They cannot sign in as you, change your password or profile, or alter your match results. Rank Points and rank are calculated from your matches; no family setting edits them.")}
                 </p>
               </div>
               {error && <p className="alert alert--err">{error}</p>}
