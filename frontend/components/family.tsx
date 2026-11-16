@@ -216,9 +216,16 @@ export function FamilySettingsCard({ token }: { token: string }) {
     <section className="card">
       <div className="between">
         <h3 className="card-title">{name}</h3>
-        <span className={`chip ${fam.status === "active" ? "chip--lime" : fam.status === "rejected" ? "chip--warn" : ""}`}>
-          {familyStatusLabel(fam.status, t)}
-        </span>
+        <div className="row" style={{ alignItems: "center" }}>
+          {fam.is_manager && (
+            <button className="btn btn--ghost btn--sm" onClick={load} disabled={busy}>
+              {t("Refresh")}
+            </button>
+          )}
+          <span className={`chip ${fam.status === "active" ? "chip--lime" : fam.status === "rejected" ? "chip--warn" : ""}`}>
+            {familyStatusLabel(fam.status, t)}
+          </span>
+        </div>
       </div>
       <p className="muted">
         {t("Leader: @{leader}", { leader: fam.leader_username })} ·{" "}
