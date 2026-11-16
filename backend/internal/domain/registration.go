@@ -125,6 +125,10 @@ type Registration struct {
 	ChallongeParticipantID string      // Challonge participant id once added to the bracket (R6)
 	CreatedAt              time.Time
 	ConfirmedAt            *time.Time
+	// R15/D108 audit. The registration always belongs to UserID; these name the
+	// family manager who acted, and stay empty/nil when the owner acted alone.
+	CreatedByUserID    string
+	AttendanceByUserID string
 }
 
 // Sentinel errors for registrations.

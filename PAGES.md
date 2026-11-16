@@ -192,9 +192,51 @@ queue.
   exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
   differently.
 - Signed-in `/account`: change password (this is also how a temporary password from
-  an admin is replaced), log out.
+  an admin is replaced), log out. It is also the only home of the **Family** card
+  (R15/D108), so the feature never takes a main-nav slot:
+  - **No family:** one short card explaining that a family lets one manager
+    register for existing accounts without switching logins, with a **Create
+    family** button. The copy names the manager's powers and limits before the
+    button.
+  - **Draft/rejected:** the computed heading **`{leader}'s Family`** /
+    **`Keluarga {leader}`**, a member list with **confirmed**/**pending** chips,
+    **Generate invite link** (shown raw once, with copy and a 24-hour notice),
+    **Submit family for review** (disabled until at least one other member is
+    confirmed), and **Cancel family** for a draft/rejected family. An admin
+    rejection note is shown here.
+  - **Pending review:** a read-only summary — "Waiting for an admin to review
+    the family" — with members listed; inviting and resubmitting are closed.
+  - **Active:** member list, **Add member** (generates the next one-at-a-time
+    link), and the pending additions list. If additions are waiting, **Submit
+    family update**; once submitted, a read-only "waiting for review" state.
+  - No custom family name is offered: the name follows the leader's username.
 - Rate-limited (R1.8): the `429` state needs copy — "too many attempts, try again in
   a minute".
+
+---
+
+## 4b. `/family/join/<token>` — Family invite (public entry) **[new]**
+
+**What it is for:** the page a manager shares. It has to say *what* is being
+joined and *who* is joining before the one button that changes anything.
+
+- Signed out: the computed family name and leader username, one sentence saying
+  the link expires and works once, and **Sign in / Create account** links that
+  return to this invite after auth. No acceptance is possible while signed out.
+- Signed in: the same family summary, then the identity sentence in the reader's
+  language — **"You are signed in as @{account}. Accepting will add @{account} to
+  {family}."** — followed by the manager's actual powers (register, cancel an
+  unverified registration, mark arriving late/at the desk) and limits (cannot
+  change password, RP, rank or results; cannot sign in as you). The single
+  **Accept invitation** button follows. The page also offers **Sign out and use
+  another account**, and there is no extra wrong-account confirmation step.
+- Success: "You're in {family}. {leader} still needs to submit the family for
+  admin review." Then a link to `/account`.
+- Invalid states each get their own copy, and none consumes the token: unknown
+  (404), expired (410), already used (410), revoked (410), family under review
+  or active (409), account already in a family (409), leader's own account (409).
+- The raw token is never echoed into the page title or analytics; it is only the
+  path segment used for the preview/accept calls.
 
 ---
 
@@ -209,6 +251,12 @@ queue.
   link to that registration's card on `/me/registrations` (D83). A **cancelled**
   registration is ignored here, so Join returns and the API reactivates the row
   with a fresh proof code (R3.1/AC-R3.2).
+- For an **active family manager** only, an open event card also carries a small
+  **Register family…** text link under the main action (R15.7). It opens a modal
+  listing the manager and active members with checkboxes and each one's current
+  state (already registered rows disabled); **Select all unregistered** is one
+  tap. Submitting registers the selected members through the normal registration
+  endpoint and reports per-member results. Non-managers never see the link.
 - Closed/completed → read-only, link to the matches.
 
 **Login-only** (D63). The public door into a single event is its join link —
@@ -277,6 +325,23 @@ of the desk page.
 - Registration states to design: `registered` → `submitted` → `confirmed` →
   `added_to_bracket`, plus `cancelled` and "retake requested".
 
+**Family card (R15.7/D108).** An active family manager sees one extra card above
+the normal per-registration cards, not a duplicate card per member:
+
+- Heading **`{leader}'s Family`** / **`Keluarga {leader}`**, member chips and a
+  compact per-event list of each active member's registration state.
+- **Show QR for [member ▾]** — exactly one member QR at a time, with that
+  member's username above it (D62). Switching the dropdown replaces the QR; the
+  page never lays out several full-size codes at once.
+- **Family actions** opens a checkbox sheet of active members and the cards'
+  available actions for the current event/window: **I'm running late**,
+  **I'm at the desk**, and **Cancel registration** (only pre-desk rows). The
+  sheet submits one member at a time or the selected set and reports each result;
+  it disappears when no action is open.
+- The manager's own registration still renders as its usual card below the family
+  card. A member who opens `/me/registrations` sees no family controls — only
+  their own cards.
+
 `/me/registrations/<id>` is the same thing for one registration, big enough to show
 the QR at full size.
 
@@ -338,6 +403,18 @@ the one page they need on the day.
   still receives them, but they stay out of the working grid until **Show
   completed (N)** is pressed; the same button hides them again. History, match
   data and registrations are not deleted.
+- **Family requests (N)** (R15/D108) — admin only, one family per card. Each card
+  shows the computed family name, leader, members with confirmed/active/pending
+  chips, submitted time and either **Approve family** or **Reject family** (with
+  a note field). There is deliberately no checkbox or "approve all" across
+  families: one review action covers exactly the family in front of the admin.
+  The card also carries **update** requests — only the newly added pending
+  members are listed under "Adds after approval" — and approving it leaves the
+  already-active members untouched. Staff do not see this panel and their token
+  gets `403` from the routes.
+- **No family-member approvals in the registration queue.** The desk queue stays
+  about one registration and its desk check; family approval is a separate,
+  admin-only unit and never turns into a per-member click in `/admin/events/<id>`.
 - Create season (name, start, end); create event (season, name, date, location,
   **price**, status, **format**, optional **Challonge link**) — admin only. The
   link may be left empty and added later (R2.8/D92): the app never creates a

@@ -72,7 +72,55 @@ export type RegistrationView = {
   can_mark_at_desk?: boolean;
   // D102 — a late mark never settles the fee; the desk collects it on arrival.
   paid?: boolean;
+  // R15/D108 — the owner of this registration and, when it is the caller's own,
+  // the fields a family manager needs to act on it. `owner_id` is always
+  // present; the server still authorizes every manager action.
+  owner_id: string;
+  owner_username?: string;
+  can_cancel?: boolean;
 };
+
+// --- family (R15/D108) ---
+// A family is one manager plus accepted accounts. Members keep their own
+// identity, RP and history; the family is only who may act for whom.
+export type FamilyStatus = "draft" | "pending_review" | "active" | "update_pending" | "rejected";
+
+export type FamilyMember = {
+  user_id: string;
+  username: string;
+  is_leader: boolean;
+  // `active` means an admin has approved this membership. In a draft every
+  // accepted member is confirmed but not active yet; in an active family an
+  // accepted addition stays inactive until its update review is approved.
+  active: boolean;
+  joined_at: string;
+  active_at?: string;
+};
+
+export type FamilyView = {
+  id: string;
+  status: FamilyStatus;
+  // The stored name is always the English form; the page renders the Indonesian
+  // form from `leader_username` (R15.1).
+  name: string;
+  leader_username: string;
+  is_manager: boolean;
+  members: FamilyMember[];
+  pending_count: number;
+  active_count: number;
+  can_invite: boolean;
+  can_submit: boolean;
+  can_submit_update: boolean;
+  can_cancel: boolean;
+  admin_note: string;
+  created_at: string;
+  submitted_at?: string;
+  reviewed_at?: string;
+  invite_expires_at?: string;
+};
+
+export type FamilyInvite = { token: string; path: string; expires_at: string };
+export type FamilyInvitePreview = { family_name: string; leader_username: string; expires_at: string };
 
 // The desk's verify mark (D55). Both mean verified; only Verified settles the
 // entry fee (D102). The mark records whether the player was at the table, and
@@ -614,11 +662,85 @@ export function updateEvent(
 }
 
 // --- registrations (R3) ---
-export function registerForEvent(token: string, eventId: string) {
+// `userID` is the family-manager form (R15.6): the server creates the row for
+// that active member and records the manager in created_by_user_id. Without it
+// the caller registers themselves.
+export function registerForEvent(token: string, eventId: string, userID?: string) {
   return request<{ registration: RegistrationView; message: string }>(
     `/api/events/${eventId}/register`,
     token,
+    { method: "POST", body: JSON.stringify(userID ? { user_id: userID } : {}) },
+  );
+}
+
+export function cancelRegistration(token: string, registrationId: string) {
+  return request<{ registration: RegistrationView; message: string }>(
+    `/api/registrations/${registrationId}/cancel`,
+    token,
     { method: "POST" },
+  );
+}
+
+// --- family (R15/D108) ---
+export function family(token: string) {
+  return request<{ family: FamilyView | null }>("/api/family", token);
+}
+
+export function createFamily(token: string) {
+  return request<{ family: FamilyView }>("/api/family", token, { method: "POST" });
+}
+
+export function disbandFamily(token: string) {
+  return request<{ message: string }>("/api/family", token, { method: "DELETE" });
+}
+
+export function generateFamilyInvite(token: string) {
+  return request<{ invite: FamilyInvite }>("/api/family/invites", token, { method: "POST" });
+}
+
+// Public: the invite page reads this before anyone is signed in.
+export function previewFamilyInvite(inviteToken: string) {
+  return request<FamilyInvitePreview>(`/api/family/invites/${inviteToken}`, null);
+}
+
+export function acceptFamilyInvite(token: string, inviteToken: string) {
+  return request<{ family: FamilyView; message: string }>(
+    `/api/family/invites/${inviteToken}/accept`,
+    token,
+    { method: "POST" },
+  );
+}
+
+export function submitFamily(token: string) {
+  return request<{ family: FamilyView; message: string }>("/api/family/submit", token, { method: "POST" });
+}
+
+export function submitFamilyUpdate(token: string) {
+  return request<{ family: FamilyView; message: string }>("/api/family/submit-update", token, { method: "POST" });
+}
+
+// The manager's read side: active family members and their live registrations.
+export function familyRegistrations(token: string) {
+  return request<{ family: FamilyView; registrations: RegistrationView[] }>("/api/family/registrations", token);
+}
+
+export function adminFamilies(token: string) {
+  return request<{ families: FamilyView[] }>("/api/admin/families", token);
+}
+
+export function approveFamily(token: string, familyId: string, note = "") {
+  return request<{ family: FamilyView; message: string }>(
+    `/api/admin/families/${familyId}/approve`,
+    token,
+    { method: "POST", body: JSON.stringify({ note }) },
+  );
+}
+
+export function rejectFamily(token: string, familyId: string, note: string) {
+  return request<{ family: FamilyView; message: string }>(
+    `/api/admin/families/${familyId}/reject`,
+    token,
+    { method: "POST", body: JSON.stringify({ note }) },
   );
 }
 

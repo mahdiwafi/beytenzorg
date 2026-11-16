@@ -12,6 +12,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/family"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
@@ -34,11 +35,12 @@ func newAppWithStore(t *testing.T, st store.Store) http.Handler {
 	issuer := auth.NewTokenIssuer([]byte("test-secret-32-bytes-minimum!!"), time.Hour)
 	authSvc := auth.NewAccountService(st, issuer, nil, auth.Config{BootstrapAdmin: true})
 	eventsSvc := events.NewService(st)
-	regSvc := registration.NewService(st)
+	familySvc := family.NewService(st)
+	regSvc := registration.NewService(st, familySvc)
 	checkSvc := checkin.NewService(st)
 	bracketSvc := bracket.NewService(st)
 	standingsSvc := standings.NewService(st)
-	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc)).Handler()
+	return NewServer(authSvc, eventsSvc, regSvc, checkSvc, bracketSvc, standingsSvc, ratingsync.NewService(st, bracketSvc, standingsSvc), profile.NewService(st, standingsSvc), familySvc).Handler()
 }
 
 func registerToken(t *testing.T, h http.Handler, email, username string) string {

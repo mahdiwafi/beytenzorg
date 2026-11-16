@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navbar";
 import { AdminPanel, AdminReviewModal } from "@/components/admin";
+import { AdminFamilyPanel } from "@/components/family";
 import { ApiAuthError, EventView, listAllEvents, listSeasons, Season, updateEvent } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { signOut, useRequireAuth } from "@/lib/session";
@@ -97,6 +98,7 @@ export default function AdminPage() {
           {notice && <p className="alert alert--err">{notice}</p>}
           {token && account && canDesk ? (
             <>
+              {isAdmin && <AdminFamilyPanel token={token} />}
               <AdminPanel
                 token={token}
                 seasons={seasons}

@@ -38,6 +38,16 @@ type MemoryStore struct {
 	ratingsByKey map[string]domain.PlayerRating // "<seasonID>|<userID>" -> rating
 	matchesByID  map[string]domain.MatchResult
 	matchByExt   map[string]string // "<source>|<externalID>" -> match id
+
+	// R15/D108 families. membersByID is keyed by user id, which is what makes
+	// "one family per player" a property of the store rather than a service
+	// convention.
+	familiesByID      map[string]domain.Family
+	familyByManager   map[string]string // manager user id -> family id
+	familyByMember    map[string]string // member user id -> family id (incl. leader)
+	familyMembers     map[string][]domain.FamilyMember // family id -> members in join order
+	familyInvitesByID map[string]domain.FamilyInvite
+	familyInviteByHash map[string]string // token hash -> invite id
 }
 
 type regPhoto struct {
@@ -68,6 +78,13 @@ func NewMemoryStore() *MemoryStore {
 		ratingsByKey: map[string]domain.PlayerRating{},
 		matchesByID:  map[string]domain.MatchResult{},
 		matchByExt:   map[string]string{},
+
+		familiesByID:       map[string]domain.Family{},
+		familyByManager:    map[string]string{},
+		familyByMember:     map[string]string{},
+		familyMembers:      map[string][]domain.FamilyMember{},
+		familyInvitesByID:  map[string]domain.FamilyInvite{},
+		familyInviteByHash: map[string]string{},
 	}
 }
 

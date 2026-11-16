@@ -125,6 +125,40 @@ func (p *PostgresStore) ensureSchema(ctx context.Context) error {
 		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS at_desk_at TIMESTAMPTZ;`,
 		// R6 stores the Challonge participant id on the registration.
 		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS challonge_participant_id TEXT NOT NULL DEFAULT '';`,
+		// R15/D108 — audit who acted when a family manager registered or marked
+		// attendance for another account. user_id stays the member.
+		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS created_by_user_id TEXT REFERENCES users(id);`,
+		`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS attendance_by_user_id TEXT REFERENCES users(id);`,
+		// R15/D108 — a family is one manager and accepted members. Every player
+		// has at most one membership, enforced by the unique user_id index.
+		`CREATE TABLE IF NOT EXISTS families (
+		    id               TEXT PRIMARY KEY,
+		    manager_user_id  TEXT NOT NULL UNIQUE REFERENCES users(id),
+		    status           TEXT NOT NULL,
+		    admin_note       TEXT NOT NULL DEFAULT '',
+		    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+		    submitted_at     TIMESTAMPTZ,
+		    reviewed_at      TIMESTAMPTZ
+		);`,
+		`CREATE TABLE IF NOT EXISTS family_members (
+		    family_id  TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+		    user_id    TEXT NOT NULL UNIQUE REFERENCES users(id),
+		    joined_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+		    active_at  TIMESTAMPTZ,
+		    PRIMARY KEY (family_id, user_id)
+		);`,
+		// Only the hash is stored. A partial unique index guarantees one live
+		// link per family; generating another revokes the old one first.
+		`CREATE TABLE IF NOT EXISTS family_invites (
+		    id          TEXT PRIMARY KEY,
+		    family_id   TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+		    token_hash  TEXT NOT NULL UNIQUE,
+		    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+		    expires_at  TIMESTAMPTZ NOT NULL,
+		    used_at     TIMESTAMPTZ,
+		    revoked_at  TIMESTAMPTZ
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_family_invite_live ON family_invites (family_id) WHERE used_at IS NULL AND revoked_at IS NULL;`,
 		`CREATE TABLE IF NOT EXISTS parts (
 		    id         TEXT PRIMARY KEY,
 		    type       TEXT NOT NULL,

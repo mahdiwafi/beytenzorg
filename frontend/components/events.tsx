@@ -9,7 +9,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { EventMatchesResult, eventMatches, EventView, gFormat, MatchPlayer, MatchRow, RegistrationView } from "@/lib/api";
+import { EventMatchesResult, eventMatches, EventView, FamilyView, gFormat, MatchPlayer, MatchRow, RegistrationView } from "@/lib/api";
+import { RegisterFamilyButton } from "@/components/family";
 import { localeTag, useT } from "@/lib/i18n";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
@@ -19,7 +20,9 @@ export function EventsPanel(props: {
   busy: boolean;
   token: string;
   username: string;
+  family?: FamilyView | null;
   onRegister: (id: string) => void;
+  onFamilyRegistered: () => void;
   onRefresh: () => void;
 }) {
   const [viewingId, setViewingId] = useState<string | null>(null);
@@ -85,6 +88,15 @@ export function EventsPanel(props: {
                     <span className="muted">{t("Registration closed")}</span>
                   )}
                 </div>
+                {/* R15.7 — a small manager-only link, never a family section on
+                    every card. The modal does the checkbox work. */}
+                {open && props.family?.is_manager &&
+                  (props.family.status === "active" || props.family.status === "update_pending") && (
+                    <div style={{ marginTop: 10 }}>
+                      <RegisterFamilyButton token={props.token} eventId={ev.id}
+                        onRegistered={props.onFamilyRegistered} />
+                    </div>
+                  )}
               </article>
             );
           })}

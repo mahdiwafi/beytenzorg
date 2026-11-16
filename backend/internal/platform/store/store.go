@@ -123,4 +123,37 @@ type Store interface {
 	// ListEventsBySeason returns one season's events in date order — the outer
 	// loop of the rebuild (R9.5).
 	ListEventsBySeason(ctx context.Context, seasonID string) ([]domain.Event, error)
+
+	// Families (R15/D108). A family is a manager plus accepted members; every
+	// player has at most one membership, enforced by a unique user id.
+	// CreateFamily writes the family and its leader's draft membership together,
+	// so a family can never exist without a leader.
+	CreateFamily(ctx context.Context, f domain.Family, leader domain.FamilyMember) (domain.Family, error)
+	GetFamily(ctx context.Context, id string) (domain.Family, error)
+	GetFamilyByManager(ctx context.Context, managerUserID string) (domain.Family, error) // ErrNotFound when none
+	GetFamilyByUser(ctx context.Context, userID string) (domain.Family, error)           // any membership, incl. leader
+	// ListFamiliesByStatus is the admin review queue. Passing no statuses returns
+	// every family, newest submission first.
+	ListFamiliesByStatus(ctx context.Context, statuses []domain.FamilyStatus) ([]domain.Family, error)
+	UpdateFamily(ctx context.Context, f domain.Family) error
+	ListFamilyMembers(ctx context.Context, familyID string) ([]domain.FamilyMember, error)
+	GetFamilyMember(ctx context.Context, familyID, userID string) (domain.FamilyMember, error)
+	// CreateFamilyInvite replaces the family's live invite in one transaction:
+	// any unused, unrevoked invite is revoked first, so at most one link works.
+	CreateFamilyInvite(ctx context.Context, inv domain.FamilyInvite) (domain.FamilyInvite, error)
+	GetFamilyInviteByHash(ctx context.Context, tokenHash string) (domain.FamilyInvite, error) // ErrNotFound when unknown
+	CurrentFamilyInvite(ctx context.Context, familyID string) (domain.FamilyInvite, error)    // ErrNotFound when none live
+	// AcceptFamilyInvite consumes the invite atomically and inserts the member.
+	// It refuses an invite that is no longer usable, a duplicate membership, and
+	// an active family whose pending addition is already awaiting review.
+	AcceptFamilyInvite(ctx context.Context, inviteID, userID string, now time.Time) (domain.Family, domain.FamilyMember, error)
+	// ApproveFamily activates every member that is still pending and marks the
+	// family active. Existing active members are untouched.
+	ApproveFamily(ctx context.Context, familyID, note string, now time.Time) (domain.Family, error)
+	// RejectFamily sends a pending family back to draft with all members intact;
+	// for an update_pending family it removes only the pending additions and
+	// returns the family to active. The note is visible to the leader.
+	RejectFamily(ctx context.Context, familyID, note string, now time.Time) (domain.Family, error)
+	// DisbandFamily deletes a draft/rejected family and frees its members.
+	DisbandFamily(ctx context.Context, familyID string) error
 }

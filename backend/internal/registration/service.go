@@ -16,14 +16,26 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/platform/store"
 )
 
-// Service contains the registration use-cases of SPEC R3.
-type Service struct {
-	st  store.Store
-	now func() time.Time
+// ManagerAuthorizer is the family service's narrow surface (R15/D108). Keeping
+// it an interface avoids a package cycle and lets tests that do not use a
+// family keep the old owner-only rules.
+type ManagerAuthorizer interface {
+	IsActiveManagerOf(ctx context.Context, managerID, memberID string) (bool, error)
 }
 
-func NewService(st store.Store) *Service {
-	return &Service{st: st, now: time.Now}
+// Service contains the registration use-cases of SPEC R3.
+type Service struct {
+	st       store.Store
+	now      func() time.Time
+	families ManagerAuthorizer
+}
+
+func NewService(st store.Store, families ...ManagerAuthorizer) *Service {
+	s := &Service{st: st, now: time.Now}
+	if len(families) > 0 {
+		s.families = families[0]
+	}
+	return s
 }
 
 // View is a registration joined with its event, plus whether the proof code is
@@ -35,6 +47,10 @@ type View struct {
 	Event        domain.Event
 	ShowProof    bool
 	Username     string
+	// OwnerID is the account the registration belongs to. For a family
+	// manager's Family card it is what distinguishes the rows; it is never a
+	// replacement for the owner's own view of the registration.
+	OwnerID string
 	// CanMarkLate is the server's answer to "may this card show the late
 	// button right now?" (D99): registered/submitted, not yet marked, and the
 	// club calendar says today is the event date. The UI never decides this.
@@ -54,6 +70,22 @@ func newProofCode() string { return id.Code(proofCodeLen) }
 // Register signs the participant up for an open event (AC-R3.1) and refuses
 // duplicates (AC-R3.2) and draft/closed events (AC-R2.3).
 func (s *Service) Register(ctx context.Context, userID, eventID string) (domain.Registration, error) {
+	return s.RegisterAs(ctx, userID, userID, eventID)
+}
+
+// RegisterAs lets a family manager register an active member (R15.6). The
+// member is still the registration's owner; the manager is only the actor, and
+// is recorded in created_by_user_id when the two differ.
+func (s *Service) RegisterAs(ctx context.Context, actorID, userID, eventID string) (domain.Registration, error) {
+	if actorID != userID {
+		ok, err := s.canManage(ctx, actorID, userID)
+		if err != nil {
+			return domain.Registration{}, err
+		}
+		if !ok {
+			return domain.Registration{}, domain.ErrNotFound
+		}
+	}
 	// R1.8 — a disabled account cannot register, even holding a token issued
 	// before the disable: the switch has to mean something to the one caller
 	// who is already signed in (D60's honest limit is only that it cannot
@@ -75,7 +107,7 @@ func (s *Service) Register(ctx context.Context, userID, eventID string) (domain.
 			return domain.Registration{}, domain.ErrAlreadyRegistered
 		}
 		// A cancelled registration may register again: reactivate the same row.
-		return s.activate(ctx, existing)
+		return s.activate(ctx, existing, actorID)
 	}
 	if !errors.Is(err, domain.ErrNotFound) {
 		return domain.Registration{}, err
@@ -84,6 +116,9 @@ func (s *Service) Register(ctx context.Context, userID, eventID string) (domain.
 	base := domain.Registration{
 		ID: id.New(), EventID: eventID, UserID: userID,
 		Status: domain.RegStatusRegistered, CreatedAt: s.now().UTC(),
+	}
+	if actorID != userID {
+		base.CreatedByUserID = actorID
 	}
 	for i := 0; i < 10; i++ {
 		base.ProofCode = newProofCode()
@@ -99,12 +134,18 @@ func (s *Service) Register(ctx context.Context, userID, eventID string) (domain.
 }
 
 // activate re-issues a new proof code for a previously cancelled registration.
-func (s *Service) activate(ctx context.Context, r domain.Registration) (domain.Registration, error) {
+func (s *Service) activate(ctx context.Context, r domain.Registration, actorID string) (domain.Registration, error) {
 	for i := 0; i < 10; i++ {
 		r.Status = domain.RegStatusRegistered
 		r.ProofCode = newProofCode()
 		r.AdminNote = ""
 		r.ConfirmedAt = nil
+		r.AttendanceByUserID = ""
+		if actorID != r.UserID {
+			r.CreatedByUserID = actorID
+		} else {
+			r.CreatedByUserID = ""
+		}
 		if err := s.st.UpdateRegistration(ctx, r); err == nil {
 			return r, nil
 		} else if !errors.Is(err, domain.ErrProofCodeTaken) {
@@ -125,6 +166,32 @@ func (s *Service) OwnRegistration(ctx context.Context, userID, regID string) (Vi
 		return View{}, domain.ErrNotFound
 	}
 	return s.view(ctx, r, "")
+}
+
+// ViewFor returns a registration to its owner or to that account's active
+// family manager (R15.6). An unauthorized caller sees not-found, never a hint
+// that the registration exists.
+func (s *Service) ViewFor(ctx context.Context, actorID, regID string) (View, error) {
+	r, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return View{}, err
+	}
+	if r.UserID != actorID {
+		ok, err := s.canManage(ctx, actorID, r.UserID)
+		if err != nil {
+			return View{}, err
+		}
+		if !ok {
+			return View{}, domain.ErrNotFound
+		}
+	}
+	return s.view(ctx, r, "")
+}
+
+// ListForUser is the manager-side read of one member's live registrations. The
+// caller (the API handler) has already checked that the actor manages them.
+func (s *Service) ListForUser(ctx context.Context, userID string) ([]View, error) {
+	return s.ListOwn(ctx, userID)
 }
 
 // ListOwn returns the participant's registrations for events that are not
@@ -171,7 +238,7 @@ func (s *Service) view(ctx context.Context, r domain.Registration, name string) 
 		}
 	}
 	return View{
-		Registration: r, Event: ev, ShowProof: showProof(r.Status), Username: name,
+		Registration: r, Event: ev, ShowProof: showProof(r.Status), Username: name, OwnerID: r.UserID,
 		CanMarkLate:   s.canMarkLate(r, ev),
 		CanMarkAtDesk: s.canMarkAtDesk(r, ev),
 	}, nil
@@ -246,12 +313,26 @@ func (s *Service) canMarkAtDesk(r domain.Registration, ev domain.Event) bool {
 // checkin_mark and payment untouched, because the desk still verifies the
 // player and collects the fee at the table.
 func (s *Service) MarkAtDesk(ctx context.Context, userID, regID string) (View, error) {
+	return s.MarkAtDeskAs(ctx, userID, regID)
+}
+
+// MarkAtDeskAs lets the owner or an active family manager signal arrival
+// (R15.6). The manager is recorded in attendance_by_user_id; the registration
+// still belongs to the member.
+func (s *Service) MarkAtDeskAs(ctx context.Context, actorID, regID string) (View, error) {
 	r, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		return View{}, err
 	}
-	if r.UserID != userID {
-		return View{}, domain.ErrNotFound
+	if r.UserID != actorID {
+		ok, err := s.canManage(ctx, actorID, r.UserID)
+		if err != nil {
+			return View{}, err
+		}
+		if !ok {
+			return View{}, domain.ErrNotFound
+		}
+		r.AttendanceByUserID = actorID
 	}
 	ev, err := s.st.GetEvent(ctx, r.EventID)
 	if err != nil {
@@ -272,12 +353,26 @@ func (s *Service) MarkAtDesk(ctx context.Context, userID, regID string) (View, e
 // The desk's Verified press later upgrades the mark (R5.3); this never marks
 // anyone paid or verified, and never touches another player's row.
 func (s *Service) MarkArrivingLate(ctx context.Context, userID, regID string) (View, error) {
+	return s.MarkArrivingLateAs(ctx, userID, regID)
+}
+
+// MarkArrivingLateAs is the manager-aware counterpart of the D99 press. The
+// window rules are identical; only the actor check widens to an active family
+// manager.
+func (s *Service) MarkArrivingLateAs(ctx context.Context, actorID, regID string) (View, error) {
 	r, err := s.st.GetRegistrationByID(ctx, regID)
 	if err != nil {
 		return View{}, err
 	}
-	if r.UserID != userID {
-		return View{}, domain.ErrNotFound
+	if r.UserID != actorID {
+		ok, err := s.canManage(ctx, actorID, r.UserID)
+		if err != nil {
+			return View{}, err
+		}
+		if !ok {
+			return View{}, domain.ErrNotFound
+		}
+		r.AttendanceByUserID = actorID
 	}
 	ev, err := s.st.GetEvent(ctx, r.EventID)
 	if err != nil {
@@ -287,6 +382,43 @@ func (s *Service) MarkArrivingLate(ctx context.Context, userID, regID string) (V
 		return View{}, domain.ErrLateMarkClosed
 	}
 	r.CheckinMark = domain.MarkArrivingLate
+	if err := s.st.UpdateRegistration(ctx, r); err != nil {
+		return View{}, err
+	}
+	return s.view(ctx, r, "")
+}
+
+// canManage is the single family-authorization gate for registration and
+// attendance actions. It is false when no family authorizer is wired in.
+func (s *Service) canManage(ctx context.Context, actorID, ownerID string) (bool, error) {
+	if s.families == nil {
+		return false, nil
+	}
+	return s.families.IsActiveManagerOf(ctx, actorID, ownerID)
+}
+
+// Cancel marks a registration cancelled on behalf of its owner or an active
+// family manager (R15.6). Only a pre-desk row may be cancelled: once the desk
+// has confirmed and/or bracketed a player, cancellation would desynchronise the
+// bracket and RP, so it is refused.
+func (s *Service) Cancel(ctx context.Context, actorID, regID string) (View, error) {
+	r, err := s.st.GetRegistrationByID(ctx, regID)
+	if err != nil {
+		return View{}, err
+	}
+	if r.UserID != actorID {
+		ok, err := s.canManage(ctx, actorID, r.UserID)
+		if err != nil {
+			return View{}, err
+		}
+		if !ok {
+			return View{}, domain.ErrNotFound
+		}
+	}
+	if r.Status != domain.RegStatusRegistered && r.Status != domain.RegStatusSubmitted {
+		return View{}, domain.ErrNotCancellable
+	}
+	r.Status = domain.RegStatusCancelled
 	if err := s.st.UpdateRegistration(ctx, r); err != nil {
 		return View{}, err
 	}

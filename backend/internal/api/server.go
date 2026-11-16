@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/mahdiwafi/beytenzorg/backend/internal/checkin"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/domain"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/events"
+	"github.com/mahdiwafi/beytenzorg/backend/internal/family"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/profile"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratelimit"
 	"github.com/mahdiwafi/beytenzorg/backend/internal/ratingsync"
@@ -31,6 +33,7 @@ type Server struct {
 	standingsSvc *standings.Service
 	ratingSync   *ratingsync.Service
 	profileSvc   *profile.Service
+	familySvc    *family.Service
 	// boards memoizes the rendered leaderboard per season (R9.6/D59).
 	boards *boardCache
 	// limiter bounds the unauthenticated endpoints a bot hammers (R1.8/D60).
@@ -38,11 +41,11 @@ type Server struct {
 }
 
 // NewServer wires the HTTP handlers.
-func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service, ratingSync *ratingsync.Service, profileSvc *profile.Service) *Server {
+func NewServer(authSvc *auth.AccountService, eventsSvc *events.Service, regSvc *registration.Service, checkSvc *checkin.Service, bracketSvc *bracket.Service, standingsSvc *standings.Service, ratingSync *ratingsync.Service, profileSvc *profile.Service, familySvc *family.Service) *Server {
 	return &Server{
 		authSvc: authSvc, eventsSvc: eventsSvc, regSvc: regSvc, checkSvc: checkSvc,
 		bracketSvc: bracketSvc, standingsSvc: standingsSvc, ratingSync: ratingSync,
-		profileSvc: profileSvc, boards: newBoardCache(),
+		profileSvc: profileSvc, familySvc: familySvc, boards: newBoardCache(),
 		limiter: ratelimit.New(rateLimitPerMinute, time.Minute),
 	}
 }
@@ -101,6 +104,23 @@ func (s *Server) Handler() http.Handler {
 	// D99 — the player flags themselves as arriving late, on the event day only.
 	mux.HandleFunc("POST /api/registrations/{id}/arriving-late", s.requireAuth(s.handleMarkArrivingLate))
 	mux.HandleFunc("POST /api/registrations/{id}/at-desk", s.requireAuth(s.handleMarkAtDesk))
+	mux.HandleFunc("POST /api/registrations/{id}/cancel", s.requireAuth(s.handleCancelRegistration))
+
+	// R15/D108 — family settings, invitations and admin review. The preview is
+	// public because the shared link may be opened before sign-in; accepting is
+	// authenticated and the raw token is never accepted from a body.
+	mux.HandleFunc("GET /api/family", s.requireAuth(s.handleFamily))
+	mux.HandleFunc("POST /api/family", s.requireAuth(s.handleCreateFamily))
+	mux.HandleFunc("DELETE /api/family", s.requireAuth(s.handleDisbandFamily))
+	mux.HandleFunc("POST /api/family/invites", s.requireAuth(s.handleCreateFamilyInvite))
+	mux.HandleFunc("GET /api/family/invites/{token}", s.handleFamilyInvitePreview)
+	mux.HandleFunc("POST /api/family/invites/{token}/accept", s.requireAuth(s.handleAcceptFamilyInvite))
+	mux.HandleFunc("POST /api/family/submit", s.requireAuth(s.handleSubmitFamily))
+	mux.HandleFunc("POST /api/family/submit-update", s.requireAuth(s.handleSubmitFamilyUpdate))
+	mux.HandleFunc("GET /api/family/registrations", s.requireAuth(s.handleFamilyRegistrations))
+	mux.HandleFunc("GET /api/admin/families", s.requireAdmin(s.handleAdminFamilies))
+	mux.HandleFunc("POST /api/admin/families/{id}/approve", s.requireAdmin(s.handleApproveFamily))
+	mux.HandleFunc("POST /api/admin/families/{id}/reject", s.requireAdmin(s.handleRejectFamily))
 
 	// R4 bey parts + deck photo submission (D18: one photo per deck, not per bey)
 	mux.HandleFunc("POST /api/registrations/{id}/beys", s.requireAuth(s.handleSubmitBey))
@@ -383,19 +403,41 @@ func (s *Server) handleListAllEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRegisterForEvent(w http.ResponseWriter, r *http.Request) {
-	reg, err := s.regSvc.Register(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	actor := currentUser(r).Subject
+	var in struct {
+		UserID string `json:"user_id"`
+	}
+	// The body is optional: the original owner-only call posts none. A manager
+	// names the active member in user_id (R15.6).
+	if r.Body != nil {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	target := strings.TrimSpace(in.UserID)
+	if target == "" {
+		target = actor
+	}
+	reg, err := s.regSvc.RegisterAs(r.Context(), actor, target, r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	v, err := s.regSvc.OwnRegistration(r.Context(), reg.UserID, reg.ID)
+	v, err := s.regSvc.ViewFor(r.Context(), actor, reg.ID)
 	if err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	msg := "registered — declare your deck's bey parts + one deck photo for admin confirmation"
+	if target != actor {
+		msg = "member registered — they can declare their own deck from their account"
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"registration": registrationView(v),
-		"message":      "registered — declare your deck's bey parts + one deck photo for admin confirmation",
+		"message":      msg,
 	})
 }
 
@@ -413,7 +455,9 @@ func (s *Server) handleMyRegistrations(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMyRegistration(w http.ResponseWriter, r *http.Request) {
-	v, err := s.regSvc.OwnRegistration(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	// Owners and an active family manager can open the same card (R15.6); an
+	// unrelated caller still gets 404.
+	v, err := s.regSvc.ViewFor(r.Context(), currentUser(r).Subject, r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -425,7 +469,7 @@ func (s *Server) handleMyRegistration(w http.ResponseWriter, r *http.Request) {
 // (D99). The service enforces both halves — ownership and the event-day window
 // — so a client cannot open it early by hiding the button.
 func (s *Server) handleMarkArrivingLate(w http.ResponseWriter, r *http.Request) {
-	v, err := s.regSvc.MarkArrivingLate(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	v, err := s.regSvc.MarkArrivingLateAs(r.Context(), currentUser(r).Subject, r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -441,7 +485,7 @@ func (s *Server) handleMarkArrivingLate(w http.ResponseWriter, r *http.Request) 
 // The service owns the ±hour window and the ownership check, so hiding the
 // button is never what enforces the rule.
 func (s *Server) handleMarkAtDesk(w http.ResponseWriter, r *http.Request) {
-	v, err := s.regSvc.MarkAtDesk(r.Context(), currentUser(r).Subject, r.PathValue("id"))
+	v, err := s.regSvc.MarkAtDeskAs(r.Context(), currentUser(r).Subject, r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -518,6 +562,11 @@ func registrationView(v registration.View) map[string]any {
 	if v.Registration.ConfirmedAt != nil {
 		m["confirmed_at"] = v.Registration.ConfirmedAt
 	}
+	m["owner_id"] = v.OwnerID
+	m["owner_username"] = v.Username
+	// The server still authorizes the cancel; this flag only decides whether the
+	// card offers the action.
+	m["can_cancel"] = v.Registration.Status == domain.RegStatusRegistered || v.Registration.Status == domain.RegStatusSubmitted
 	if v.ShowProof {
 		m["proof_code"] = v.Registration.ProofCode
 		// The desk QR is labelled with the name it stands for (D62): the code
@@ -667,8 +716,19 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "authentication failed")
 	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
 		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults),
-		errors.Is(err, domain.ErrLateMarkClosed), errors.Is(err, domain.ErrAtDeskClosed):
+		errors.Is(err, domain.ErrLateMarkClosed), errors.Is(err, domain.ErrAtDeskClosed),
+		errors.Is(err, domain.ErrAlreadyInFamily), errors.Is(err, domain.ErrAlreadyFamilyManager),
+		errors.Is(err, domain.ErrFamilyNotDraft), errors.Is(err, domain.ErrFamilyNotActive),
+		errors.Is(err, domain.ErrFamilyPending), errors.Is(err, domain.ErrFamilyLeader),
+		errors.Is(err, domain.ErrFamilyMemberInactive), errors.Is(err, domain.ErrNotCancellable):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, domain.ErrFamilyNeedsMember), errors.Is(err, domain.ErrFamilyUpdateEmpty):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, domain.ErrInviteExpired), errors.Is(err, domain.ErrInviteUsed),
+		errors.Is(err, domain.ErrInviteRevoked), errors.Is(err, domain.ErrInviteUnavailable):
+		writeError(w, http.StatusGone, err.Error())
+	case errors.Is(err, domain.ErrFamilyManagerOnly):
+		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrAccountDisabled):

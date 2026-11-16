@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { Navbar } from "@/components/navbar";
+import { FamilyRegistrationsCard } from "@/components/family";
 import { MyPanel } from "@/components/registrations";
 import { ApiAuthError, myRegistrations, RegistrationView } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -67,6 +68,7 @@ export default function MyRegistrationsPage() {
       <main className="app">
         <div className="stack">
           {notice && <p className="alert alert--err">{notice}</p>}
+          <FamilyRegistrationsCard token={token} onChanged={refresh} />
           <MyPanel registrations={registrations} token={token} onChanged={refresh} />
         </div>
       </main>

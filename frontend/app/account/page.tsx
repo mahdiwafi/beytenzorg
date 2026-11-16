@@ -9,6 +9,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navbar";
+import { FamilySettingsCard } from "@/components/family";
 import { changePassword } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/session";
@@ -64,6 +65,8 @@ export default function AccountPage() {
                   </Link>
                 </div>
               </section>
+
+              {token && <FamilySettingsCard token={token} />}
 
               <section className="card">
                 <h3 className="card-title">{t("Change password")}</h3>
