@@ -75,7 +75,11 @@ async function proxy(request: Request, path: string[]) {
   // Caching is the backend's call: it owns the board snapshot and its ETag
   // (D59) and marks avatars private (D75). Without these the proxy's own
   // defaults applied and every board poll paid for a fresh render.
-  for (const name of ["etag", "cache-control", "last-modified", "vary"]) {
+  //
+  // retry-after is forwarded for the rate-limited doors (R1.10/D111): the
+  // sign-in form quotes those seconds back to the reader, and a proxy that
+  // dropped the header would leave every throttled attempt guessing.
+  for (const name of ["etag", "cache-control", "last-modified", "vary", "retry-after"]) {
     const v = upstream.headers.get(name);
     if (v) outHeaders.set(name, v);
   }
