@@ -22,7 +22,9 @@ func (s *Server) limited(action string, next http.HandlerFunc) http.HandlerFunc 
 			// client told "0 seconds" would hammer immediately.
 			secs := int(retry.Seconds()) + 1
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
-			writeError(w, http.StatusTooManyRequests, "too many attempts — try again in a moment")
+			// R1.10 — the form quotes the wait back to the reader instead of
+			// pretending the credentials were wrong.
+			writeErrorCode(w, http.StatusTooManyRequests, "too many attempts — try again in a moment", "too_many_attempts")
 			return
 		}
 		next(w, r)

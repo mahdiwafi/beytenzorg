@@ -8,8 +8,9 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthLayout, Field } from "@/components/auth";
-import { ApiAuthError, login } from "@/lib/api";
-import { useT, type Translate } from "@/lib/i18n";
+import { login } from "@/lib/api";
+import { authFailureMessage } from "@/lib/auth-error";
+import { useT } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
 
 export default function LoginPage() {
@@ -38,7 +39,7 @@ export default function LoginPage() {
       setSession(res.token, res.user);
       router.replace(next);
     } catch (err) {
-      setError(authMessage(err, t));
+      setError(authFailureMessage(err, t));
       setBusy(false);
     }
   }
@@ -136,13 +137,3 @@ export default function LoginPage() {
   );
 }
 
-// The API's own words when it has a useful one ("invalid email or password"),
-// and something plainer when the failure was the network.
-function authMessage(err: unknown, t: Translate): string {
-  if (err instanceof ApiAuthError) return t("Your session expired — sign in again.");
-  const msg = err instanceof Error ? err.message : "";
-  if (!msg || msg.startsWith("HTTP") || msg === "Failed to fetch") {
-    return t("Could not reach the server. Check your connection and try again.");
-  }
-  return msg;
-}

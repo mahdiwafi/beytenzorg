@@ -696,6 +696,16 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// writeErrorCode is writeError with a stable machine-readable `code` beside the
+// human message (R1.10). The code is what a form reacts to — "wrong password"
+// and "this account is disabled" need different sentences — so it must not
+// change casually, and it must never be the thing that reveals whether an
+// email is registered: that is why an unknown email and a wrong password share
+// `wrong_credentials`.
+func writeErrorCode(w http.ResponseWriter, status int, msg, code string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
 func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrEmailTaken), errors.Is(err, domain.ErrUsernameTaken),
@@ -715,8 +725,14 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		errors.Is(err, domain.ErrBeyComposition), errors.Is(err, domain.ErrOverBladeNeedsExpand),
 		errors.Is(err, domain.ErrRatchetRestricted), errors.Is(err, domain.ErrPartRepeated):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
-	case errors.Is(err, domain.ErrWrongPassword), errors.Is(err, domain.ErrGoogleMismatch):
-		writeError(w, http.StatusUnauthorized, "authentication failed")
+	// R1.10 — the sign-in door says which kind of refusal this was, so the form
+	// can answer in the reader's language. An unknown email and a wrong password
+	// deliberately share one message and one code (no account-existence oracle,
+	// D84's spirit); the shelved Google door is its own kind, not a bad password.
+	case errors.Is(err, domain.ErrWrongPassword):
+		writeErrorCode(w, http.StatusUnauthorized, "authentication failed", "wrong_credentials")
+	case errors.Is(err, domain.ErrGoogleMismatch):
+		writeErrorCode(w, http.StatusUnauthorized, "google sign-in is not available", "google_unavailable")
 	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
 		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults),
 		errors.Is(err, domain.ErrLateMarkClosed), errors.Is(err, domain.ErrAtDeskClosed),
@@ -738,7 +754,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrAccountDisabled):
 		// R1.8 — losing access is 403, not 401: the credentials were fine, the
 		// account is switched off. Recovering means an admin re-enabling it.
-		writeError(w, http.StatusForbidden, err.Error())
+		// R1.10 — the form names that recovery instead of saying "wrong password".
+		writeErrorCode(w, http.StatusForbidden, err.Error(), "account_disabled")
 	case errors.Is(err, domain.ErrNotConfirmed):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrChallonge):

@@ -256,24 +256,33 @@ async function request<T>(path: string, token: string | null, init?: RequestInit
   const res = await fetch(path, { ...init, headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = (body as { error?: string }).error;
+    const { error: msg, code } = body as { error?: string; code?: string };
+    // R1.10 — the retry wait rides on the response, not in the prose, so the
+    // form can quote it back as a number in the reader's language.
+    const retryAfter = Number(res.headers.get("Retry-After")) || undefined;
     if (res.status === 401 && (msg === "invalid or expired token" || msg === "missing bearer token")) {
-      throw new ApiAuthError(res.status, msg);
+      throw new ApiAuthError(res.status, msg, code, retryAfter);
     }
-    throw new ApiError(res.status, msg || `HTTP ${res.status}`);
+    throw new ApiError(res.status, msg || `HTTP ${res.status}`, code, retryAfter);
   }
   return body as T;
 }
 
 // The status is kept on the error so a form can react to the kind of refusal
 // (422 field rules, 409 taken name) without parsing prose. The message stays
-// the server's, which is already written for a person.
+// the server's, which is already written for a person. `code` is the stable
+// machine-readable kind the auth forms branch on (R1.10/D111); it is absent on
+// errors that have nothing finer to say than their status.
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  retryAfter?: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string, retryAfter?: number) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 

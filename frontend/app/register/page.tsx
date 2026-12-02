@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthLayout, Field } from "@/components/auth";
 import { ApiError, register } from "@/lib/api";
+import { authFailureMessage } from "@/lib/auth-error";
 import { useT } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
 import { normalizeUsername, usernameProblem } from "@/lib/username";
@@ -76,7 +77,10 @@ export default function RegisterPage() {
         setUsernameTouched(true);
         setError("");
       } else {
-        setError(err instanceof Error ? err.message : t("Could not create the account."));
+        // R1.10 — the same refusal vocabulary as sign-in: a disabled account
+        // names its fix, a throttled one quotes the wait, and the API's
+        // field-named 422s are kept as they are.
+        setError(authFailureMessage(err, t));
       }
       setBusy(false);
     }

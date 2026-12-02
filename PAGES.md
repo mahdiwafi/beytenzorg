@@ -189,6 +189,14 @@ queue.
   admin, give only the **email on the account**, the admin knows the **username**
   and checks the request, then hands over a one-time temporary password. Nobody
   needs to remember or supply a username to ask.
+- Both auth forms **say which kind of refusal happened**, in the page's language
+  (R1.10/D111), from the API's `code`: a wrong email/password answers with one
+  sentence naming the reset route above it; a disabled account says an admin must
+  switch it back on; a throttled attempt says how many seconds to wait; anything
+  else is a plain "could not sign in". The wrong-email and wrong-password cases
+  are deliberately the **same** sentence — the form must not become a way to test
+  whether an address has an account. The disabled case is the one exception, and
+  only because the server reaches it after the password has already verified.
 - `/forgot`: request a reset. The copy must be **identical whether or not the email
   exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
   differently.

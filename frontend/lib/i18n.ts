@@ -215,6 +215,18 @@ const ID: Record<string, string> = {
   "Your session expired — sign in again.": "Sesimu berakhir — masuk lagi.",
   "Could not reach the server. Check your connection and try again.":
     "Tidak bisa menghubungi server. Periksa koneksimu dan coba lagi.",
+  // R1.10/D111 — one sentence per kind of sign-in refusal. The wrong-email and
+  // wrong-password cases share the first one on purpose: the form must not tell
+  // those apart.
+  "Email or password is wrong. If you have forgotten it, ask the admin for a reset.":
+    "Email atau kata sandi salah. Kalau kamu lupa, minta reset ke admin.",
+  "This account is disabled. Ask an admin to switch it back on.":
+    "Akun ini dinonaktifkan. Minta admin mengaktifkannya lagi.",
+  "Too many tries. Wait {seconds} seconds, then try again.":
+    "Terlalu banyak percobaan. Tunggu {seconds} detik, lalu coba lagi.",
+  "Could not sign in. Try again in a moment.": "Tidak bisa masuk. Coba lagi sebentar lagi.",
+  "The server had a problem. Try again in a moment.":
+    "Server sedang bermasalah. Coba lagi sebentar lagi.",
 
   // ---- register ----
   "Create your account": "Buat akunmu",
