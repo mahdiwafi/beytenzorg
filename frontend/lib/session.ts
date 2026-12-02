@@ -10,7 +10,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { me, User } from "@/lib/api";
+import { ApiAuthError, me, User } from "@/lib/api";
 import { useBrowserValue } from "@/lib/scan";
 
 const TOKEN_KEY = "beytenzorg_token";
@@ -49,13 +49,38 @@ function adopt() {
     return;
   }
   emit({ token, account: null, ready: false });
+  loadAccount(token);
+}
+
+// loadAccount fills in the account behind a stored token. Only a *verdict* on
+// the token signs the reader out: a 401 means it is expired or revoked, while a
+// dropped connection says nothing about it. Signing someone out because their
+// phone lost one packet is worse than one retry, so a network failure keeps the
+// token and asks once more; pages that need the account simply wait.
+//
+// A later sign-in or sign-out must win over an answer that arrives late, so the
+// reply is dropped when the session is no longer the one it was asked for.
+function loadAccount(token: string, attempt = 0) {
+  const settle = (next: Session) => {
+    if (snapshot.token !== token) return;
+    emit(next);
+  };
   me(token).then(
-    (account) => emit({ token, account, ready: true }),
-    // An expired or revoked token is not an error the user can act on — drop it
-    // and let the page fall back to its signed-out state.
-    () => {
-      localStorage.removeItem(TOKEN_KEY);
-      emit({ token: "", account: null, ready: true });
+    (account) => settle({ token, account, ready: true }),
+    (err) => {
+      if (snapshot.token !== token) return;
+      if (err instanceof ApiAuthError) {
+        localStorage.removeItem(TOKEN_KEY);
+        emit({ token: "", account: null, ready: true });
+        return;
+      }
+      if (attempt < 1) {
+        setTimeout(() => loadAccount(token, attempt + 1), 1500);
+        return;
+      }
+      // Still unreachable. Keep the session so the next page load retries, and
+      // let the app render signed-in chrome with the name still unknown.
+      emit({ token, account: null, ready: true });
     },
   );
 }
