@@ -176,8 +176,9 @@ name with the QR** (D62).
 **What it is for:** getting an account in under a minute, on a phone, possibly in a
 queue.
 
-- `username` + email + password; **Google** as the alternative; one link between
-  login and register.
+- `username` + email + password; one link between login and register. **Google
+  sign-in is shelved** (D110): there is no button, and no copy on this page may
+  mention Google until the feature ships — the reset note stays silent about it.
 - The username field states its rule under the input and checks the **shape** as
   you type (3–20, allowed characters, start/end) — the message appears under the
   field and disappears when fixed, never as a submit-only rejection. **Taken**

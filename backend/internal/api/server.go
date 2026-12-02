@@ -61,9 +61,10 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 
-	// R1 auth. The three endpoints a stranger can reach without a token are
-	// rate-limited per IP (R1.8/D60); Google's code exchange is not, because it
-	// is not something a bot can hammer the same way.
+	// R1 auth. The endpoints a stranger can reach without a token are
+	// rate-limited per IP (R1.8/D60). Google's code exchange is shelved (D110)
+	// — the production service is built with a no-op verifier — but the route
+	// and its limit stay, so re-enabling it never opens an unthrottled door.
 	mux.HandleFunc("POST /api/auth/register", s.limited("register", s.handleRegister))
 	mux.HandleFunc("POST /api/auth/login", s.limited("login", s.handleLogin))
 	mux.HandleFunc("POST /api/auth/google", s.limited("google", s.handleGoogleLogin))
