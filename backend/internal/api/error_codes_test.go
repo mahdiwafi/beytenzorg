@@ -139,3 +139,32 @@ func TestR1_11_RoleRefusalsCarryACode(t *testing.T) {
 		t.Fatalf("desk route as a participant: %d %v, want 403 staff_only", rec.Code, body["code"])
 	}
 }
+
+// R1.11 — a session that is missing or expired is its own code too, so the app
+// drops the stale token without comparing the server's English.
+func TestR1_11_TokenRefusalsCarryACode(t *testing.T) {
+	h := newTestServer(t)
+
+	rec, body := doJSON(t, h, http.MethodGet, "/api/auth/me", "", "")
+	if rec.Code != http.StatusUnauthorized || body["code"] != "token_missing" {
+		t.Fatalf("no token: %d %v, want 401 token_missing", rec.Code, body["code"])
+	}
+
+	rec, body = doJSON(t, h, http.MethodGet, "/api/auth/me", "", "not.a.real.token")
+	if rec.Code != http.StatusUnauthorized || body["code"] != "token_invalid" {
+		t.Fatalf("bad token: %d %v, want 401 token_invalid", rec.Code, body["code"])
+	}
+}
+
+// R1.11 — the admin's reject refusal is one of the few that lives outside
+// writeDomainError and is still shown on a screen: the note is checked before
+// the family is looked up, so the admin gets a sentence instead of prose.
+func TestR1_11_HandlerRefusalsCarryACode(t *testing.T) {
+	h := newTestServer(t)
+	admin := registerToken(t, h, "admin@example.com", "theadmin")
+
+	rec, body := doJSON(t, h, http.MethodPost, "/api/admin/families/whatever/reject", `{"note":""}`, admin)
+	if rec.Code != http.StatusUnprocessableEntity || body["code"] != "note_required" {
+		t.Fatalf("reject without a note: %d %v, want 422 note_required", rec.Code, body["code"])
+	}
+}

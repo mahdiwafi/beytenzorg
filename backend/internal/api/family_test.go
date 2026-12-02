@@ -377,9 +377,11 @@ func TestFamily_NonManagerCannotManage(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("other cancel: got %d", rec.Code)
 	}
-	rec, _ = doJSON(t, h, http.MethodGet, "/api/family/registrations", "", member)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("member family registrations: got %d", rec.Code)
+	// R1.11 — the Family card hides itself on this code, so the refusal must
+	// carry it (a message-only 403 would surface as a red error).
+	rec, body = doJSON(t, h, http.MethodGet, "/api/family/registrations", "", member)
+	if rec.Code != http.StatusForbidden || body["code"] != "family_manager_only" {
+		t.Fatalf("member family registrations: %d %v, want 403 family_manager_only", rec.Code, body["code"])
 	}
 }
 

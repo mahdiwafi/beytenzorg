@@ -478,18 +478,18 @@ func readBeyJSON(w http.ResponseWriter, r *http.Request) (checkin.BeyInput, bool
 func readPhotoFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(4 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "expected a multipart form with a photo")
+		writeErrorCode(w, http.StatusBadRequest, "expected a multipart form with a photo", "photo_upload_invalid")
 		return nil, false
 	}
 	f, _, err := r.FormFile("photo")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "expected a photo file field")
+		writeErrorCode(w, http.StatusBadRequest, "expected a photo file field", "photo_upload_invalid")
 		return nil, false
 	}
 	defer f.Close()
 	data, err := io.ReadAll(f)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "could not read photo")
+		writeErrorCode(w, http.StatusBadRequest, "could not read photo", "photo_upload_invalid")
 		return nil, false
 	}
 	return data, true

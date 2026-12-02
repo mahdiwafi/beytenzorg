@@ -260,8 +260,15 @@ async function request<T>(path: string, token: string | null, init?: RequestInit
     // R1.10 — the retry wait rides on the response, not in the prose, so the
     // form can quote it back as a number in the reader's language.
     const retryAfter = Number(res.headers.get("Retry-After")) || undefined;
-    if (res.status === 401 && (msg === "invalid or expired token" || msg === "missing bearer token")) {
-      throw new ApiAuthError(res.status, msg, code, retryAfter);
+    // R1.11 — the code decides; the message check stays so an older API (which
+    // sends no code) still produces a sign-out instead of a stale session.
+    const sessionRefused =
+      code === "token_invalid" ||
+      code === "token_missing" ||
+      msg === "invalid or expired token" ||
+      msg === "missing bearer token";
+    if (res.status === 401 && sessionRefused) {
+      throw new ApiAuthError(res.status, msg ?? "", code, retryAfter);
     }
     throw new ApiError(res.status, msg || `HTTP ${res.status}`, code, retryAfter);
   }

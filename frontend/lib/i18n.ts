@@ -286,6 +286,12 @@ const ID: Record<string, string> = {
   "That bracket is not finished yet.": "Bracket itu belum selesai.",
   "That player is already in the bracket.": "Pemain itu sudah ada di bracket.",
   "We could not find that.": "Kami tidak menemukan itu.",
+  "This needs a desk or admin account.": "Ini butuh akun meja atau admin.",
+  "This needs an admin account.": "Ini butuh akun admin.",
+  "Add a note so the leader knows what to fix before resubmitting.":
+    "Tambahkan catatan supaya pemimpin tahu apa yang harus diperbaiki sebelum mengirim ulang.",
+  "That photo did not upload properly. Choose the file again.":
+    "Fotonya tidak terunggah dengan benar. Pilih lagi berkasnya.",
 
   // ---- register ----
   "Create your account": "Buat akunmu",

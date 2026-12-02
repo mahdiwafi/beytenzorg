@@ -77,6 +77,12 @@ const FAILURES: Record<string, string> = {
   bracket_unfinished: "That bracket is not finished yet.",
   already_in_bracket: "That player is already in the bracket.",
   not_found: "We could not find that.",
+  // Role guards (R1.6/D87) — the desk may verify and push to the bracket, only
+  // an admin may manage seasons, events, accounts and the ratings sync.
+  staff_only: "This needs a desk or admin account.",
+  admin_only: "This needs an admin account.",
+  note_required: "Add a note so the leader knows what to fix before resubmitting.",
+  photo_upload_invalid: "That photo did not upload properly. Choose the file again.",
 };
 
 export function failureMessage(err: unknown, t: Translate, fallback?: string): string {

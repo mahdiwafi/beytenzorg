@@ -586,12 +586,12 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := bearerToken(r)
 		if token == "" {
-			writeError(w, http.StatusUnauthorized, "missing bearer token")
+			writeErrorCode(w, http.StatusUnauthorized, "missing bearer token", "token_missing")
 			return
 		}
 		claims, err := s.authSvc.VerifyToken(token)
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "invalid or expired token")
+			writeErrorCode(w, http.StatusUnauthorized, "invalid or expired token", "token_invalid")
 			return
 		}
 		next(w, r.WithContext(withClaims(r.Context(), claims)))

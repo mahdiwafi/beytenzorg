@@ -162,7 +162,7 @@ func (s *Server) handleFamilyRegistrations(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !v.IsManager {
-		writeError(w, http.StatusForbidden, "only the family manager can list family registrations")
+		writeErrorCode(w, http.StatusForbidden, "only the family manager can list family registrations", "family_manager_only")
 		return
 	}
 	views := []registration.View{}
@@ -227,7 +227,7 @@ func (s *Server) handleRejectFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(note) == "" {
-		writeError(w, http.StatusUnprocessableEntity, "add a note explaining the rejection")
+		writeErrorCode(w, http.StatusUnprocessableEntity, "add a note explaining the rejection", "note_required")
 		return
 	}
 	v, err := s.familySvc.Reject(r.Context(), r.PathValue("id"), note)

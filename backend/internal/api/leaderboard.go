@@ -75,11 +75,11 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 	if named {
 		token := bearerToken(r)
 		if token == "" {
-			writeError(w, http.StatusUnauthorized, "missing bearer token")
+			writeErrorCode(w, http.StatusUnauthorized, "missing bearer token", "token_missing")
 			return
 		}
 		if _, err := s.authSvc.VerifyToken(token); err != nil {
-			writeError(w, http.StatusUnauthorized, "invalid or expired token")
+			writeErrorCode(w, http.StatusUnauthorized, "invalid or expired token", "token_invalid")
 			return
 		}
 	}

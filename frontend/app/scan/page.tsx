@@ -28,9 +28,9 @@ const AdminReview = dynamic(
   { ssr: false },
 );
 
-// Turn a failed desk lookup into something the admin can act on. The backend
-// sends a bare message ("not found", "staff role required"); ApiAuthError is an
-// expired session, and "timeout" comes from withScanTimeout.
+// Turn a failed desk lookup into something the admin can act on: the API's code
+// says what went wrong (R1.11), ApiAuthError is an expired session, and
+// "timeout" comes from withScanTimeout.
 // The effect stores the phrase, not the rendered sentence: `t` changes with the
 // locale, and using it inside the loader would make the effect retry itself.
 type LookupError = { phrase: string; vars?: Record<string, string> };
