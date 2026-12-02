@@ -12,6 +12,7 @@ import { Navbar } from "@/components/navbar";
 import { FamilySettingsCard } from "@/components/family";
 import { changePassword } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { useRequireAuth } from "@/lib/session";
 
 export default function AccountPage() {
@@ -35,7 +36,7 @@ export default function AccountPage() {
       setCurrent("");
       setNext("");
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Could not change the password"));
+      setErr(failureMessage(ex, t, t("Could not change the password")));
     } finally {
       setBusy(false);
     }

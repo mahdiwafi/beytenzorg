@@ -21,6 +21,7 @@ import {
   RegistrationView,
 } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { signOut, useRequireAuth } from "@/lib/session";
 
 export default function EventsPage() {
@@ -56,7 +57,7 @@ export default function EventsPage() {
         if (err instanceof ApiAuthError) signOut();
         else {
           setNoticeOK(false);
-          setNotice(err instanceof Error ? err.message : t("Could not load the events."));
+          setNotice(failureMessage(err, t, t("Could not load the events.")));
         }
       }
     }
@@ -75,7 +76,7 @@ export default function EventsPage() {
       if (err instanceof ApiAuthError) signOut();
       else {
         setNoticeOK(false);
-        setNotice(err instanceof Error ? err.message : t("Could not load the events."));
+        setNotice(failureMessage(err, t, t("Could not load the events.")));
       }
     }
   }
@@ -102,7 +103,7 @@ export default function EventsPage() {
       await reloadMine();
     } catch (err) {
       setNoticeOK(false);
-      setNotice(err instanceof Error ? err.message : t("Registration failed"));
+      setNotice(failureMessage(err, t, t("Registration failed")));
     } finally {
       setBusy(false);
     }

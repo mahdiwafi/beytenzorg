@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { EventMatchesResult, eventMatches, EventView, FamilyView, gFormat, MatchPlayer, MatchRow, RegistrationView } from "@/lib/api";
 import { RegisterFamilyButton } from "@/components/family";
 import { localeTag, useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
 export function EventsPanel(props: {
@@ -130,7 +131,7 @@ export function EventMatchesPanel(props: { token: string; ev: EventView; usernam
         setError("");
       } catch (ex) {
         if (!alive) return;
-        setError(ex instanceof Error ? ex.message : t("Failed to load matches"));
+        setError(failureMessage(ex, t, t("Failed to load matches")));
       } finally {
         if (alive) setLoading(false);
       }

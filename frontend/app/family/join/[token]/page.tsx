@@ -20,7 +20,8 @@ import {
   FamilyView,
   previewFamilyInvite,
 } from "@/lib/api";
-import { localeTag, useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
+import { localeTag, useT, type Translate } from "@/lib/i18n";
 import { signOut, useSession } from "@/lib/session";
 import { fmtDateTime } from "@/lib/ui";
 
@@ -35,7 +36,7 @@ export default function FamilyJoinPage() {
 
   const [state, setState] = useState<InviteState>("loading");
   const [preview, setPreview] = useState<FamilyInvitePreview | null>(null);
-  const [invalid, setInvalid] = useState<{ status: number; message: string } | null>(null);
+  const [invalid, setInvalid] = useState<{ code?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [accepted, setAccepted] = useState<FamilyView | null>(null);
@@ -51,8 +52,8 @@ export default function FamilyJoinPage() {
       },
       (ex) => {
         if (!alive) return;
-        const status = ex instanceof ApiError ? ex.status : 0;
-        setInvalid({ status, message: ex instanceof Error ? ex.message : "" });
+        // R1.11 — the API's code decides the sentence, not its English prose.
+        setInvalid({ code: ex instanceof ApiError ? ex.code : undefined });
         setState("invalid");
       },
     );
@@ -70,7 +71,7 @@ export default function FamilyJoinPage() {
       setAccepted(res.family);
     } catch (ex) {
       if (ex instanceof ApiAuthError) signOut();
-      else setError(ex instanceof Error ? ex.message : t("Could not join this family."));
+      else setError(failureMessage(ex, t, t("Could not join this family.")));
     } finally {
       setBusy(false);
     }
@@ -89,7 +90,7 @@ export default function FamilyJoinPage() {
         <main className="auth-wrap">
           <section className="auth-card rise">
             <h1 className="h2">{t("This family invite doesn't work")}</h1>
-            <p className="muted">{inviteErrorCopy(invalid?.status ?? 0, invalid?.message ?? "", t)}</p>
+            <p className="muted">{inviteErrorCopy(invalid?.code, t)}</p>
             <p className="muted">
               {t("An invite link works once and expires after 24 hours. Ask the family manager for a new link.")}
             </p>
@@ -201,18 +202,24 @@ export default function FamilyJoinPage() {
   );
 }
 
-function inviteErrorCopy(status: number, message: string, t: (s: string) => string): string {
-  switch (status) {
-    case 404:
+// R1.11 — one sentence per code the invite lookup can answer with, so the page
+// never shows the API's English and never has to read its prose with a regex.
+function inviteErrorCopy(code: string | undefined, t: Translate): string {
+  switch (code) {
+    case "not_found":
       return t("We couldn't find this family invite. Check that the whole link was copied.");
-    case 410:
-      if (/expired/i.test(message)) return t("This invite has expired. Ask the family manager for a new link.");
-      if (/already been used/i.test(message)) return t("This invite has already been used. Ask the family manager for a new link.");
-      if (/replaced/i.test(message)) return t("This invite was replaced by a newer link. Use the newest one from the family manager.");
+    case "invite_expired":
+      return t("This invite has expired. Ask the family manager for a new link.");
+    case "invite_used":
+      return t("This invite has already been used. Ask the family manager for a new link.");
+    case "invite_revoked":
+      return t("This invite was replaced by a newer link. Use the newest one from the family manager.");
+    case "invite_unavailable":
       return t("This invite is no longer usable. Ask the family manager for a new link.");
-    case 409:
+    case "family_pending":
+    case "family_not_active":
       return t("This family is not accepting members right now — it may already be waiting for admin review.");
     default:
-      return message || t("This invite is not available.");
+      return t("This invite is not available.");
   }
 }

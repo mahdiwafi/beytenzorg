@@ -606,7 +606,7 @@ func (s *Server) requireStaff(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		role := domain.Role(currentUser(r).Role)
 		if role != domain.RoleAdmin && role != domain.RoleStaff {
-			writeError(w, http.StatusForbidden, "staff role required")
+			writeErrorCode(w, http.StatusForbidden, "staff role required", "staff_only")
 			return
 		}
 		next(w, r)
@@ -616,7 +616,7 @@ func (s *Server) requireStaff(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if domain.Role(currentUser(r).Role) != domain.RoleAdmin {
-			writeError(w, http.StatusForbidden, "admin role required")
+			writeErrorCode(w, http.StatusForbidden, "admin role required", "admin_only")
 			return
 		}
 		next(w, r)
@@ -708,23 +708,47 @@ func writeErrorCode(w http.ResponseWriter, status int, msg, code string) {
 
 func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, domain.ErrEmailTaken), errors.Is(err, domain.ErrUsernameTaken),
-		errors.Is(err, domain.ErrSeasonNameTaken), errors.Is(err, domain.ErrAlreadyRegistered),
-		errors.Is(err, domain.ErrPartNameTaken):
-		writeError(w, http.StatusConflict, err.Error())
+	// R1.11 — every refusal a screen shows carries a code, so the screen can
+	// write it in the reader's language instead of printing this English prose.
+	case errors.Is(err, domain.ErrEmailTaken):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "email_taken")
+	case errors.Is(err, domain.ErrUsernameTaken):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "username_taken")
+	case errors.Is(err, domain.ErrSeasonNameTaken):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "season_name_taken")
+	case errors.Is(err, domain.ErrPartNameTaken):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "part_name_taken")
+	case errors.Is(err, domain.ErrAlreadyRegistered):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "already_registered")
 	case errors.Is(err, domain.ErrInvalidInput):
-		writeError(w, http.StatusUnprocessableEntity, "invalid input")
+		writeErrorCode(w, http.StatusUnprocessableEntity, "invalid input", "invalid_input")
 	// Registration named the field, so the player can fix it (R1.1).
-	case errors.Is(err, domain.ErrInvalidEmail), errors.Is(err, domain.ErrInvalidUsername),
-		errors.Is(err, domain.ErrWeakPassword):
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-	case errors.Is(err, domain.ErrEventNotOpen), errors.Is(err, domain.ErrPartUnavailable),
-		errors.Is(err, domain.ErrInvalidImage),
-		errors.Is(err, domain.ErrBeyNotEditable), errors.Is(err, domain.ErrDeckFull),
-		// Bey composition (D49) — each error names the rule that was broken.
-		errors.Is(err, domain.ErrBeyComposition), errors.Is(err, domain.ErrOverBladeNeedsExpand),
-		errors.Is(err, domain.ErrRatchetRestricted), errors.Is(err, domain.ErrPartRepeated):
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, domain.ErrInvalidEmail):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "invalid_email")
+	case errors.Is(err, domain.ErrInvalidUsername):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "invalid_username")
+	case errors.Is(err, domain.ErrWeakPassword):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "weak_password")
+	case errors.Is(err, domain.ErrEventNotOpen):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "event_not_open")
+	case errors.Is(err, domain.ErrPartUnavailable):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "part_unavailable")
+	case errors.Is(err, domain.ErrInvalidImage):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "invalid_image")
+	case errors.Is(err, domain.ErrBeyNotEditable):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "bey_not_editable")
+	case errors.Is(err, domain.ErrDeckFull):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "deck_full")
+	// Bey composition (D49) — each error names the rule that was broken, so the
+	// deck editor keeps the server's sentence rather than a generic one.
+	case errors.Is(err, domain.ErrBeyComposition):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "bey_composition")
+	case errors.Is(err, domain.ErrOverBladeNeedsExpand):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "over_blade_needs_expand")
+	case errors.Is(err, domain.ErrRatchetRestricted):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "ratchet_restricted")
+	case errors.Is(err, domain.ErrPartRepeated):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "part_repeated")
 	// R1.10 — the sign-in door says which kind of refusal this was, so the form
 	// can answer in the reader's language. An unknown email and a wrong password
 	// deliberately share one message and one code (no account-existence oracle,
@@ -733,37 +757,68 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeErrorCode(w, http.StatusUnauthorized, "authentication failed", "wrong_credentials")
 	case errors.Is(err, domain.ErrGoogleMismatch):
 		writeErrorCode(w, http.StatusUnauthorized, "google sign-in is not available", "google_unavailable")
-	case errors.Is(err, domain.ErrAlreadyInBracket), errors.Is(err, domain.ErrBracketUnfinished),
-		errors.Is(err, domain.ErrNoBracket), errors.Is(err, domain.ErrEventHasResults),
-		errors.Is(err, domain.ErrLateMarkClosed), errors.Is(err, domain.ErrAtDeskClosed),
-		errors.Is(err, domain.ErrAlreadyInFamily), errors.Is(err, domain.ErrAlreadyFamilyManager),
-		errors.Is(err, domain.ErrFamilyNotDraft), errors.Is(err, domain.ErrFamilyNotActive),
-		errors.Is(err, domain.ErrFamilyPending), errors.Is(err, domain.ErrFamilyLeader),
-		errors.Is(err, domain.ErrFamilyMemberInactive), errors.Is(err, domain.ErrNotCancellable),
-		errors.Is(err, domain.ErrFamilyReviewLocked), errors.Is(err, domain.ErrFamilyLeaderRemove):
-		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, domain.ErrFamilyNeedsMember), errors.Is(err, domain.ErrFamilyUpdateEmpty):
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-	case errors.Is(err, domain.ErrInviteExpired), errors.Is(err, domain.ErrInviteUsed),
-		errors.Is(err, domain.ErrInviteRevoked), errors.Is(err, domain.ErrInviteUnavailable):
-		writeError(w, http.StatusGone, err.Error())
-	case errors.Is(err, domain.ErrFamilyManagerOnly):
-		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, domain.ErrAlreadyInBracket):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "already_in_bracket")
+	case errors.Is(err, domain.ErrBracketUnfinished):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "bracket_unfinished")
+	case errors.Is(err, domain.ErrNoBracket):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "no_bracket")
+	case errors.Is(err, domain.ErrEventHasResults):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "event_has_results")
+	case errors.Is(err, domain.ErrLateMarkClosed):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "late_mark_closed")
+	case errors.Is(err, domain.ErrAtDeskClosed):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "at_desk_closed")
+	case errors.Is(err, domain.ErrAlreadyInFamily):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "already_in_family")
+	case errors.Is(err, domain.ErrAlreadyFamilyManager):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "already_family_manager")
+	case errors.Is(err, domain.ErrFamilyNotDraft):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_not_draft")
+	case errors.Is(err, domain.ErrFamilyNotActive):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_not_active")
+	case errors.Is(err, domain.ErrFamilyPending):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_pending")
+	case errors.Is(err, domain.ErrFamilyLeader):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_leader")
+	case errors.Is(err, domain.ErrFamilyMemberInactive):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_member_inactive")
+	case errors.Is(err, domain.ErrNotCancellable):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "not_cancellable")
+	case errors.Is(err, domain.ErrFamilyReviewLocked):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_review_locked")
+	case errors.Is(err, domain.ErrFamilyLeaderRemove):
+		writeErrorCode(w, http.StatusConflict, err.Error(), "family_leader_remove")
 	case errors.Is(err, domain.ErrLastAdmin):
-		writeError(w, http.StatusConflict, err.Error())
+		writeErrorCode(w, http.StatusConflict, err.Error(), "last_admin")
+	case errors.Is(err, domain.ErrFamilyNeedsMember):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "family_needs_member")
+	case errors.Is(err, domain.ErrFamilyUpdateEmpty):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "family_update_empty")
+	case errors.Is(err, domain.ErrNotConfirmed):
+		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "not_confirmed")
+	case errors.Is(err, domain.ErrInviteExpired):
+		writeErrorCode(w, http.StatusGone, err.Error(), "invite_expired")
+	case errors.Is(err, domain.ErrInviteUsed):
+		writeErrorCode(w, http.StatusGone, err.Error(), "invite_used")
+	case errors.Is(err, domain.ErrInviteRevoked):
+		writeErrorCode(w, http.StatusGone, err.Error(), "invite_revoked")
+	case errors.Is(err, domain.ErrInviteUnavailable):
+		writeErrorCode(w, http.StatusGone, err.Error(), "invite_unavailable")
+	case errors.Is(err, domain.ErrFamilyManagerOnly):
+		writeErrorCode(w, http.StatusForbidden, err.Error(), "family_manager_only")
 	case errors.Is(err, domain.ErrAccountDisabled):
 		// R1.8 — losing access is 403, not 401: the credentials were fine, the
 		// account is switched off. Recovering means an admin re-enabling it.
 		// R1.10 — the form names that recovery instead of saying "wrong password".
 		writeErrorCode(w, http.StatusForbidden, err.Error(), "account_disabled")
-	case errors.Is(err, domain.ErrNotConfirmed):
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, domain.ErrChallonge):
 		// Challonge is a downstream system — tell the admin what happened and
-		// leave the registration retryable (AC-R6.3).
+		// leave the registration retryable (AC-R6.3). The detail is the third
+		// party's own words, so this one stays uncoded and untranslated.
 		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, domain.ErrNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
+		writeErrorCode(w, http.StatusNotFound, err.Error(), "not_found")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}

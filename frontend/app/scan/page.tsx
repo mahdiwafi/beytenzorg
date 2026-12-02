@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { adminRegistrationByProof, AdminRegDetail, ApiAuthError } from "@/lib/api";
+import { adminRegistrationByProof, AdminRegDetail, ApiAuthError, ApiError } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import {
   readStoredToken,
@@ -39,12 +39,17 @@ function describeLookupError(err: unknown, code: string): LookupError {
   if (err instanceof ApiAuthError) {
     return { phrase: "Your session has expired — sign in again and rescan." };
   }
-  const msg = err instanceof Error ? err.message : "";
-  if (msg === "not found") return { phrase: "No registration matches code {code}.", vars: { code } };
-  if (msg === "staff role required" || msg === "admin role required") {
-    return { phrase: "Code {code} is a desk scan — it needs a desk or admin account to open.", vars: { code } };
+  // R1.11 — the kind comes from the API's code, not from reading its English.
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case "not_found":
+        return { phrase: "No registration matches code {code}.", vars: { code } };
+      case "staff_only":
+      case "admin_only":
+        return { phrase: "Code {code} is a desk scan — it needs a desk or admin account to open.", vars: { code } };
+    }
   }
-  if (msg === "timeout") {
+  if (err instanceof Error && err.message === "timeout") {
     return { phrase: "The desk lookup timed out — check the connection and scan again." };
   }
   return { phrase: "Could not open the scanned code." };

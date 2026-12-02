@@ -17,6 +17,7 @@ import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { HistoryMatch, PlayerProfile as Card, playerMatches, playerProfile, uploadAvatar } from "@/lib/api";
 import { localeTag, useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { useSession } from "@/lib/session";
 
 export type ProfileView = "full" | "history";
@@ -51,7 +52,7 @@ export function PlayerProfile({
       },
       (err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : t("Could not load this profile."));
+        setError(failureMessage(err, t, t("Could not load this profile.")));
       },
     );
     return () => {
@@ -145,7 +146,7 @@ function Hero({
       await uploadAvatar(token, f);
       onUploaded();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t("Could not upload that image."));
+      setErr(failureMessage(e, t, t("Could not upload that image.")));
     } finally {
       setBusy(false);
     }

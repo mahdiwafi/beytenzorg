@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ApiAuthError,
+  ApiError,
   approveFamily,
   adminFamilies,
   cancelRegistration,
@@ -32,6 +33,7 @@ import {
   submitFamily,
   submitFamilyUpdate,
 } from "@/lib/api";
+import { failureMessage } from "@/lib/failure";
 import { localeTag, useT, type Locale, type Translate } from "@/lib/i18n";
 import { signOut } from "@/lib/session";
 import { fmtDateTime, statusLabel } from "@/lib/ui";
@@ -63,8 +65,10 @@ function memberState(m: FamilyMember, familyStatus: FamilyView["status"], t: Tra
   return t("Pending");
 }
 
+// R1.11 — the refusal comes from the API's `code`, so the sentence is written
+// in the reader's language instead of showing the server's English prose.
 function errorText(ex: unknown, t: Translate, fallback: string): string {
-  return ex instanceof Error ? ex.message : t(fallback);
+  return failureMessage(ex, t, t(fallback));
 }
 
 // The Family card on /account. It is the only place family creation, invites
@@ -569,9 +573,10 @@ export function FamilyRegistrationsCard(props: { token: string; onChanged?: () =
       setRegs(res.registrations);
       setError("");
     } catch (ex) {
-      // A member or a player with no family simply has no Family card.
+      // A member or a player with no family simply has no Family card: the API
+      // answers `family_manager_only`, which is not a message to show here.
       if (ex instanceof ApiAuthError) signOut();
-      else if (!(ex instanceof Error) || !/only the family manager/.test(ex.message)) {
+      else if (!(ex instanceof ApiError && ex.code === "family_manager_only")) {
         setError(errorText(ex, t, "Could not load the family registrations."));
       }
     }

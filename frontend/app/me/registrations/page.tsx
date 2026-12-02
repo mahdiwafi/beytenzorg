@@ -12,6 +12,7 @@ import { FamilyRegistrationsCard } from "@/components/family";
 import { MyPanel } from "@/components/registrations";
 import { ApiAuthError, myRegistrations, RegistrationView } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { signOut, useRequireAuth } from "@/lib/session";
 
 export default function MyRegistrationsPage() {
@@ -30,7 +31,7 @@ export default function MyRegistrationsPage() {
       } catch (err) {
         if (!alive) return;
         if (err instanceof ApiAuthError) signOut();
-        else setNotice(err instanceof Error ? err.message : t("Could not load your registrations."));
+        else setNotice(failureMessage(err, t, t("Could not load your registrations.")));
       }
     }
     load();

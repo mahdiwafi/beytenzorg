@@ -31,6 +31,7 @@ import {
 } from "@/lib/api";
 import { EventMatchesPanel } from "@/components/events";
 import { localeTag, useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
 const AdminReview = dynamic(
@@ -81,7 +82,7 @@ export function AdminPanel(props: {
       const res = await adminSyncRatings(props.token, evId);
       setRatingMsg({ id: evId, text: res.message, ok: true });
     } catch (ex) {
-      setRatingMsg({ id: evId, text: ex instanceof Error ? ex.message : t("Rating sync failed"), ok: false });
+      setRatingMsg({ id: evId, text: failureMessage(ex, t, t("Rating sync failed")), ok: false });
     } finally {
       setSyncing(null);
     }
@@ -98,7 +99,7 @@ export function AdminPanel(props: {
       setSyncMsg({ id: evId, text: res.message, ok: true, bracketUrl: res.bracket_url });
       props.onAdminEvents(); // refresh so the card shows the new bracket link
     } catch (ex) {
-      setSyncMsg({ id: evId, text: ex instanceof Error ? ex.message : t("Challonge sync failed"), ok: false });
+      setSyncMsg({ id: evId, text: failureMessage(ex, t, t("Challonge sync failed")), ok: false });
     } finally {
       setSyncing(null);
     }
@@ -326,7 +327,7 @@ export function UsersCard(props: { token: string }) {
         setUsers(res.users);
         setLoadedFilter(filter);
       })
-      .catch((ex) => { if (alive) setErr(ex instanceof Error ? ex.message : t("Could not load users")); });
+      .catch((ex) => { if (alive) setErr(failureMessage(ex, t, t("Could not load users"))); });
     return () => { alive = false; };
   }, [props.token, filter, t]);
 
@@ -357,7 +358,7 @@ export function UsersCard(props: { token: string }) {
       applyRow(res.user);
       setMsg(res.message);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Could not change the role"));
+      setErr(failureMessage(ex, t, t("Could not change the role")));
     } finally {
       setBusy(null);
     }
@@ -374,7 +375,7 @@ export function UsersCard(props: { token: string }) {
       applyRow(res.user);
       setMsg(res.message);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Could not change the account"));
+      setErr(failureMessage(ex, t, t("Could not change the account")));
     } finally {
       setBusy(null);
     }
@@ -393,7 +394,7 @@ export function UsersCard(props: { token: string }) {
       setMsg(res.message);
       setRenaming(null);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Could not change the username"));
+      setErr(failureMessage(ex, t, t("Could not change the username")));
     } finally {
       setBusy(null);
     }
@@ -413,7 +414,7 @@ export function UsersCard(props: { token: string }) {
       // second copy at the bottom of the card would only be another scroll.
       setTemp({ id: u.id, username: res.user.username, password: res.password });
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Could not reset the password"));
+      setErr(failureMessage(ex, t, t("Could not reset the password")));
     } finally {
       setBusy(null);
     }
@@ -556,7 +557,7 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
       setName(""); setStart(""); setEnd("");
       props.onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Failed to create season"));
+      setErr(failureMessage(ex, t, t("Failed to create season")));
     }
   }
 
@@ -592,7 +593,7 @@ function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
         setEffective(res.effective_season);
       })
       .catch((ex) => {
-        if (live) setErr(ex instanceof Error ? ex.message : t("Could not load the default season"));
+        if (live) setErr(failureMessage(ex, t, t("Could not load the default season")));
       });
     return () => {
       live = false;
@@ -614,7 +615,7 @@ function DefaultSeasonForm(props: { token: string; seasons: Season[] }) {
           : t("Saved — create a season to give the public board something to show."),
       );
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Could not save the default season"));
+      setErr(failureMessage(ex, t, t("Could not save the default season")));
     } finally {
       setSaving(false);
     }
@@ -677,7 +678,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
       setName(""); setDate(""); setLocation(""); setLink(""); setStatus("draft");
       props.onCreated();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Failed to create event"));
+      setErr(failureMessage(ex, t, t("Failed to create event")));
     }
   }
 
@@ -760,7 +761,7 @@ function EventEditForm(props: {
       });
       props.onSaved();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Failed to save event"));
+      setErr(failureMessage(ex, t, t("Failed to save event")));
     } finally {
       setSaving(false);
     }

@@ -228,6 +228,65 @@ const ID: Record<string, string> = {
   "The server had a problem. Try again in a moment.":
     "Server sedang bermasalah. Coba lagi sebentar lagi.",
 
+  // ---- R1.11/D112 — every refusal a screen shows, one sentence per code ----
+  "That email already has an account. Sign in instead, or ask the admin for a reset.":
+    "Email itu sudah punya akun. Masuk saja, atau minta reset ke admin.",
+  "Enter a valid email address.": "Masukkan alamat email yang valid.",
+  "The username must be 3–20 characters: letters, numbers, spaces, dots, dashes, apostrophes or underscores, starting and ending with a letter, number or underscore.":
+    "Nama pengguna harus 3–20 karakter: huruf, angka, spasi, titik, tanda hubung, apostrof, atau garis bawah; diawali dan diakhiri huruf, angka, atau garis bawah.",
+  "The password must be at least 8 characters.": "Kata sandi minimal 8 karakter.",
+  "Some of those details are not valid. Check them and try again.":
+    "Ada data yang tidak valid. Periksa lagi lalu coba.",
+  "That is not your current password.": "Itu bukan kata sandi kamu yang sekarang.",
+  "This event is not open for registration.": "Event ini belum dibuka untuk pendaftaran.",
+  "You are already registered for this event.": "Kamu sudah terdaftar di event ini.",
+  "This registration can no longer be cancelled — the desk has already confirmed it.":
+    "Pendaftaran ini tidak bisa dibatalkan lagi — meja sudah mengonfirmasinya.",
+  "Arriving late can no longer be marked for this registration.":
+    "Tanda datang terlambat sudah tidak bisa dipakai untuk pendaftaran ini.",
+  "The at-desk mark is not open for this registration.":
+    "Tanda sudah di meja belum dibuka untuk pendaftaran ini.",
+  "That registration is not confirmed yet.": "Pendaftaran itu belum dikonfirmasi.",
+  "One of those parts is not in the catalog any more. Pick another.":
+    "Salah satu part itu sudah tidak ada di katalog. Pilih yang lain.",
+  "That photo must be a png, jpeg, gif or webp image up to 5 MB.":
+    "Fotonya harus png, jpeg, gif, atau webp maksimal 5 MB.",
+  "This registration can no longer change its beys.":
+    "Pendaftaran ini sudah tidak bisa mengubah bey-nya.",
+  "This event's format is already full — no more beys can be added.":
+    "Format event ini sudah penuh — tidak bisa menambah bey lagi.",
+  "Those parts do not make a legal bey.": "Part-part itu tidak membentuk bey yang sah.",
+  "An Over Blade only fits a CX Expand (Metal) main blade.":
+    "Over Blade hanya cocok untuk main blade CX Expand (Metal).",
+  "That blade takes a different kind of ratchet.": "Blade itu memakai jenis ratchet yang berbeda.",
+  "A part may only be used once per deck.": "Satu part hanya boleh dipakai sekali per dek.",
+  "This account already belongs to a family.": "Akun ini sudah tergabung dalam keluarga.",
+  "This account already manages a family.": "Akun ini sudah mengelola keluarga.",
+  "The family can no longer be changed in its current state.":
+    "Keluarga ini tidak bisa diubah lagi dalam statusnya sekarang.",
+  "The family is not active yet.": "Keluarga ini belum aktif.",
+  "The family is already waiting for admin review.": "Keluarga ini sedang menunggu review admin.",
+  "The family leader cannot join as a member.":
+    "Pemimpin keluarga tidak bisa ikut sebagai anggota.",
+  "That family member is not active yet.": "Anggota keluarga itu belum aktif.",
+  "The family is waiting for admin review — try again after it.":
+    "Keluarga sedang menunggu review admin — coba lagi setelah selesai.",
+  "The leader cannot be removed from their own family.":
+    "Pemimpin tidak bisa dikeluarkan dari keluarganya sendiri.",
+  "There are no pending family members to submit.":
+    "Tidak ada anggota keluarga baru untuk diajukan.",
+  "That season name is already used.": "Nama musim itu sudah dipakai.",
+  "That part name is already used.": "Nama part itu sudah dipakai.",
+  "The last admin cannot be demoted or disabled.":
+    "Admin terakhir tidak bisa diturunkan atau dinonaktifkan.",
+  "This event already has synced results, so its season cannot change.":
+    "Event ini sudah punya hasil tersinkron, jadi musimnya tidak bisa diganti.",
+  "This event has no Challonge bracket linked yet.":
+    "Event ini belum punya bracket Challonge yang ditautkan.",
+  "That bracket is not finished yet.": "Bracket itu belum selesai.",
+  "That player is already in the bracket.": "Pemain itu sudah ada di bracket.",
+  "We could not find that.": "Kami tidak menemukan itu.",
+
   // ---- register ----
   "Create your account": "Buat akunmu",
   "Your username is what the world sees — on the board, and in the bracket.":
@@ -251,8 +310,6 @@ const ID: Record<string, string> = {
     "Gunakan hanya huruf, angka, spasi, titik, tanda hubung, apostrof, atau garis bawah.",
   "Username must start and end with a letter, number or underscore.":
     "Nama pengguna harus diawali dan diakhiri dengan huruf, angka, atau garis bawah.",
-  "That username is already taken. Try another.":
-    "Nama pengguna itu sudah dipakai. Coba yang lain.",
   "Confirm password": "Konfirmasi kata sandi",
   "I agree to the club rules, and to my match results and username appearing on the public leaderboard.":
     "Saya setuju dengan aturan klub, dan hasil pertandingan serta nama pengguna saya tampil di papan peringkat publik.",
@@ -854,7 +911,6 @@ const ID: Record<string, string> = {
   "{n} active": "{n} aktif",
   "{n} pending": "{n} menunggu",
   "Admin note:": "Catatan admin:",
-  "Only the family manager can change this family.": "Hanya manajer keluarga yang dapat mengubah keluarga ini.",
   "Waiting for an admin to review the family. Inviting and submitting are closed until they decide.": "Menunggu admin meninjau keluarga. Undangan dan pengiriman ditutup sampai admin memutuskan.",
   "The admin sent this family back. Invite or remove members as needed, then submit it again.": "Admin mengembalikan keluarga ini. Undang atau hapus anggota sesuai kebutuhan, lalu kirim lagi.",
   "Generate invite link": "Buat tautan undangan",
@@ -864,7 +920,6 @@ const ID: Record<string, string> = {
   "The raw link is shown only now.": "Tautan mentah hanya ditampilkan sekarang.",
   "Submit family for review": "Kirim keluarga untuk ditinjau",
   "Cancel family": "Batalkan keluarga",
-  "Confirm at least one other member before submitting the family.": "Konfirmasi setidaknya satu anggota lain sebelum mengirim keluarga.",
   "Submit family update": "Kirim pembaruan keluarga",
   "Accepted additions appear here as pending until you submit the family update.": "Anggota yang baru menerima undangan tampil di sini sebagai menunggu sampai kamu mengirim pembaruan keluarga.",
   "Could not load the family.": "Gagal memuat keluarga.",
@@ -914,6 +969,16 @@ const ID: Record<string, string> = {
   "Reject family": "Tolak keluarga",
   "This family invite doesn't work": "Undangan keluarga ini tidak berfungsi",
   "Could not join this family.": "Gagal bergabung dengan keluarga ini.",
+  "That username is already taken. Try another.":
+    "Nama pengguna itu sudah dipakai. Coba yang lain.",
+  "Only the family manager can change this family.":
+    "Hanya manajer keluarga yang dapat mengubah keluarga ini.",
+  "Confirm at least one other member before submitting the family.":
+    "Konfirmasi setidaknya satu anggota lain sebelum mengirim keluarga.",
+  "This invite has expired. Ask the family manager for a new link.":
+    "Undangan ini sudah kedaluwarsa. Minta tautan baru kepada manajer keluarga.",
+  "This invite has already been used. Ask the family manager for a new link.":
+    "Undangan ini sudah pernah digunakan. Minta tautan baru kepada manajer keluarga.",
   "An invite link works once and expires after 24 hours. Ask the family manager for a new link.": "Tautan undangan hanya berfungsi sekali dan kedaluwarsa setelah 24 jam. Minta tautan baru kepada manajer keluarga.",
   "Go to account settings": "Buka pengaturan akun",
   "Opening the family invite…": "Membuka undangan keluarga…",
@@ -931,8 +996,6 @@ const ID: Record<string, string> = {
   "Accept invitation": "Terima undangan",
   "Sign out and use another account": "Keluar dan gunakan akun lain",
   "We couldn't find this family invite. Check that the whole link was copied.": "Kami tidak menemukan undangan keluarga ini. Periksa apakah seluruh tautan sudah disalin.",
-  "This invite has expired. Ask the family manager for a new link.": "Undangan ini sudah kedaluwarsa. Minta tautan baru kepada manajer keluarga.",
-  "This invite has already been used. Ask the family manager for a new link.": "Undangan ini sudah pernah digunakan. Minta tautan baru kepada manajer keluarga.",
   "This invite was replaced by a newer link. Use the newest one from the family manager.": "Undangan ini diganti dengan tautan yang lebih baru. Gunakan tautan terbaru dari manajer keluarga.",
   "This invite is no longer usable. Ask the family manager for a new link.": "Undangan ini tidak dapat digunakan lagi. Minta tautan baru kepada manajer keluarga.",
   "This family is not accepting members right now — it may already be waiting for admin review.": "Keluarga ini sedang tidak menerima anggota — mungkin sudah menunggu peninjauan admin.",

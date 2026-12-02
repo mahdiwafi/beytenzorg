@@ -36,6 +36,7 @@ import {
   submitBey,
   uploadDeckPhoto,
 } from "@/lib/api";
+import { failureMessage } from "@/lib/failure";
 import { localeTag, useT, type Translate } from "@/lib/i18n";
 import { useBrowserValue } from "@/lib/scan";
 import { dot, statusColor, statusLabel } from "@/lib/ui";
@@ -274,7 +275,7 @@ export function ParticipantBeyCard({
       await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Submit failed"));
+      setErr(failureMessage(ex, t, t("Submit failed")));
     } finally {
       setBusy(false);
     }
@@ -290,7 +291,7 @@ export function ParticipantBeyCard({
       await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Deck photo failed"));
+      setErr(failureMessage(ex, t, t("Deck photo failed")));
     } finally {
       setBusy(false);
     }
@@ -305,7 +306,7 @@ export function ParticipantBeyCard({
       await markArrivingLate(token, reg.id);
       await onChanged();
     } catch (ex) {
-      setLateErr(ex instanceof Error ? ex.message : t("Could not mark you late"));
+      setLateErr(failureMessage(ex, t, t("Could not mark you late")));
     } finally {
       setLateBusy(false);
     }
@@ -321,7 +322,7 @@ export function ParticipantBeyCard({
       await markAtDesk(token, reg.id);
       await onChanged();
     } catch (ex) {
-      setAtDeskErr(ex instanceof Error ? ex.message : t("Could not mark you at the desk"));
+      setAtDeskErr(failureMessage(ex, t, t("Could not mark you at the desk")));
     } finally {
       setAtDeskBusy(false);
     }
@@ -335,7 +336,7 @@ export function ParticipantBeyCard({
       await load();
       await onChanged();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Remove failed"));
+      setErr(failureMessage(ex, t, t("Remove failed")));
     } finally {
       setBusy(false);
     }
@@ -981,7 +982,7 @@ export function AdminReview({
       setNotice("");
       setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : t("Failed to load queue"));
+      setNotice(failureMessage(ex, t, t("Failed to load queue")));
     }
   }
 
@@ -993,7 +994,7 @@ export function AdminReview({
       const res = await adminRegistration(token, id);
       setDetail(res.registration);
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : t("Failed to load registration"));
+      setNotice(failureMessage(ex, t, t("Failed to load registration")));
     }
   }
 
@@ -1019,7 +1020,7 @@ export function AdminReview({
     } catch (ex) {
       // A 502 here means the player *is* verified but the Challonge add failed
       // (AC-R6.3): the message says so, and the event-card sync retries it.
-      setNotice(ex instanceof Error ? ex.message : t("Confirm failed"));
+      setNotice(failureMessage(ex, t, t("Confirm failed")));
       await refreshDetailAndQueue().catch(() => {});
     } finally {
       setBusy(false);
@@ -1036,7 +1037,7 @@ export function AdminReview({
       setNotice(t("Retake requested — participant was asked to re-upload the deck photo."));
       await refreshDetailAndQueue();
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : t("Retake failed"));
+      setNotice(failureMessage(ex, t, t("Retake failed")));
     } finally {
       setBusy(false);
     }
@@ -1054,7 +1055,7 @@ export function AdminReview({
       setNotice(res.message);
       await refreshDetailAndQueue();
     } catch (ex) {
-      setNotice(ex instanceof Error ? ex.message : t("Add to bracket failed"));
+      setNotice(failureMessage(ex, t, t("Add to bracket failed")));
     } finally {
       setBusy(false);
     }
@@ -1098,7 +1099,7 @@ export function AdminReview({
         setSelectedId((prev) => (prev && q.registrations.some((r) => r.id === prev) ? prev : null));
       })
       .catch((ex) => {
-        if (alive) setNotice(ex instanceof Error ? ex.message : t("Failed to load queue"));
+        if (alive) setNotice(failureMessage(ex, t, t("Failed to load queue")));
       });
     return () => {
       alive = false;
@@ -1509,7 +1510,7 @@ function AdminAddBeyForm({
       setRow(emptySlot());
       await onDone();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Record failed"));
+      setErr(failureMessage(ex, t, t("Record failed")));
     } finally {
       setBusy(false);
     }
@@ -1549,7 +1550,7 @@ function AdminDeckPhotoForm({
       await adminDeckPhoto(token, regId, f);
       await onDone();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : t("Capture failed"));
+      setErr(failureMessage(ex, t, t("Capture failed")));
     } finally {
       setBusy(false);
     }

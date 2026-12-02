@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthLayout, Field } from "@/components/auth";
 import { login } from "@/lib/api";
-import { authFailureMessage } from "@/lib/auth-error";
+import { failureMessage } from "@/lib/failure";
 import { useT } from "@/lib/i18n";
 import { safeNext, setSession, useQueryParam, useSession } from "@/lib/session";
 
@@ -39,7 +39,7 @@ export default function LoginPage() {
       setSession(res.token, res.user);
       router.replace(next);
     } catch (err) {
-      setError(authFailureMessage(err, t));
+      setError(failureMessage(err, t));
       setBusy(false);
     }
   }

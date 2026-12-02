@@ -28,6 +28,7 @@ import {
   resolveJoinCode,
 } from "@/lib/api";
 import { localeTag, useT } from "@/lib/i18n";
+import { failureMessage } from "@/lib/failure";
 import { signOut, useSession } from "@/lib/session";
 import { dot, fmtDateTime, fmtPrice, statusColor, statusLabel } from "@/lib/ui";
 
@@ -96,7 +97,7 @@ export default function JoinPage() {
       setMine(res.registration);
       setNotice(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not join this event."));
+      setError(failureMessage(err, t, t("Could not join this event.")));
     } finally {
       setBusy(false);
     }

@@ -66,7 +66,8 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	err := s.authSvc.ChangePassword(r.Context(), currentUser(r).Subject, in.Current, in.Next)
 	switch {
 	case errors.Is(err, domain.ErrWrongPassword):
-		writeError(w, http.StatusForbidden, "current password is incorrect")
+		// R1.11 — the account form names this refusal like every other.
+		writeErrorCode(w, http.StatusForbidden, "current password is incorrect", "current_password_wrong")
 	case err != nil:
 		writeDomainError(w, err)
 	default:
