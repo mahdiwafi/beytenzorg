@@ -42,11 +42,11 @@ type MemoryStore struct {
 	// R15/D108 families. membersByID is keyed by user id, which is what makes
 	// "one family per player" a property of the store rather than a service
 	// convention.
-	familiesByID      map[string]domain.Family
-	familyByManager   map[string]string // manager user id -> family id
-	familyByMember    map[string]string // member user id -> family id (incl. leader)
-	familyMembers     map[string][]domain.FamilyMember // family id -> members in join order
-	familyInvitesByID map[string]domain.FamilyInvite
+	familiesByID       map[string]domain.Family
+	familyByManager    map[string]string                // manager user id -> family id
+	familyByMember     map[string]string                // member user id -> family id (incl. leader)
+	familyMembers      map[string][]domain.FamilyMember // family id -> members in join order
+	familyInvitesByID  map[string]domain.FamilyInvite
 	familyInviteByHash map[string]string // token hash -> invite id
 }
 
