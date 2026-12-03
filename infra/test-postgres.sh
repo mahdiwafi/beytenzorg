@@ -30,13 +30,21 @@ docker run -d --name "$CONTAINER" \
   -p "127.0.0.1:${PORT}:5432" "$IMAGE" >/dev/null
 
 # Wait for the server, not just the port: the first connection can arrive before
-# the init scripts have finished.
+# the init scripts have finished. If it never answers, say so and stop — running
+# the suite against a half-started server would look like a contract failure.
+ready=0
 for _ in $(seq 1 60); do
   if docker exec "$CONTAINER" pg_isready -U postgres -d beytenzorg_contract >/dev/null 2>&1; then
+    ready=1
     break
   fi
   sleep 1
 done
+if [ "$ready" -ne 1 ]; then
+  echo "postgres did not become ready in 60s — container logs:" >&2
+  docker logs --tail 30 "$CONTAINER" >&2 || true
+  exit 1
+fi
 
 cd "$(dirname "$0")/../backend"
 TEST_DATABASE_URL="postgres://postgres:contract@127.0.0.1:${PORT}/beytenzorg_contract?sslmode=disable" \
