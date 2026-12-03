@@ -92,26 +92,18 @@ func (s *AccountService) Register(ctx context.Context, in RegisterInput) (domain
 		return domain.User{}, "", err
 	}
 
-	role := domain.RoleParticipant
-	if s.cfg.BootstrapAdmin {
-		n, err := s.st.CountAdmins(ctx)
-		if err != nil {
-			return domain.User{}, "", err
-		}
-		if n == 0 {
-			role = domain.RoleAdmin
-		}
-	}
-
 	u := domain.User{
 		ID: newID(), Email: in.Email, Username: in.Username,
-		PasswordHash: hash, Role: role, CreatedAt: time.Now().UTC(),
+		PasswordHash: hash, Role: domain.RoleParticipant, CreatedAt: time.Now().UTC(),
 	}
-	if err := s.st.CreateUser(ctx, u); err != nil {
+	// R1.3 — the store decides "first account is admin" atomically with the
+	// insert, so two people signing up at the same moment cannot both win it.
+	created, err := s.st.CreateUserBootstrapping(ctx, u, s.cfg.BootstrapAdmin)
+	if err != nil {
 		return domain.User{}, "", err
 	}
-	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
-	return u, tok, err
+	tok, err := s.tokens.Issue(created.ID, created.Email, created.Username, created.Role)
+	return created, tok, err
 }
 
 // LoginWithPassword verifies email+password and returns a session.
@@ -179,17 +171,6 @@ func (s *AccountService) LoginWithGoogle(ctx context.Context, code string) (doma
 		return domain.User{}, "", err
 	}
 
-	role := domain.RoleParticipant
-	if s.cfg.BootstrapAdmin {
-		n, err := s.st.CountAdmins(ctx)
-		if err != nil {
-			return domain.User{}, "", err
-		}
-		if n == 0 {
-			role = domain.RoleAdmin
-		}
-	}
-
 	username, err := s.uniqueUsername(ctx, usernameFromEmail(email))
 	if err != nil {
 		return domain.User{}, "", err
@@ -197,13 +178,14 @@ func (s *AccountService) LoginWithGoogle(ctx context.Context, code string) (doma
 	sub := profile.Sub
 	u := domain.User{
 		ID: newID(), Email: email, Username: username,
-		GoogleSub: &sub, Role: role, CreatedAt: time.Now().UTC(),
+		GoogleSub: &sub, Role: domain.RoleParticipant, CreatedAt: time.Now().UTC(),
 	}
-	if err := s.st.CreateUser(ctx, u); err != nil {
+	created, err := s.st.CreateUserBootstrapping(ctx, u, s.cfg.BootstrapAdmin)
+	if err != nil {
 		return domain.User{}, "", err
 	}
-	tok, err := s.tokens.Issue(u.ID, u.Email, u.Username, u.Role)
-	return u, tok, err
+	tok, err := s.tokens.Issue(created.ID, created.Email, created.Username, created.Role)
+	return created, tok, err
 }
 
 func (s *AccountService) uniqueUsername(ctx context.Context, base string) (string, error) {

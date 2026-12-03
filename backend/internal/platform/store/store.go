@@ -14,6 +14,11 @@ import (
 type Store interface {
 	// Users (R1)
 	CreateUser(ctx context.Context, u domain.User) error
+	// CreateUserBootstrapping inserts the account and, when adminIfNone is set
+	// and no admin exists yet, makes it the admin — as one atomic step (R1.3).
+	// Two people registering at the same moment on a fresh club must not both
+	// win the first-admin race.
+	CreateUserBootstrapping(ctx context.Context, u domain.User, adminIfNone bool) (domain.User, error)
 	GetUserByEmail(ctx context.Context, email string) (domain.User, error)
 	GetUserByUsername(ctx context.Context, username string) (domain.User, error)
 	GetUserByID(ctx context.Context, id string) (domain.User, error)

@@ -289,6 +289,49 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 	return err
 }
 
+// bootstrapLockKey serialises the first-admin decision. It is a constant, not a
+// hash of anything: every registration on a fresh club takes this one lock, and
+// once an admin exists the branch is never taken again.
+const bootstrapLockKey int64 = 0x42545A01 // "BTZ\x01"
+
+// CreateUserBootstrapping makes the count-and-insert one step. Without it two
+// people registering at the same moment both read "no admins" and both become
+// admin — the one rule that hands out superuser.
+func (p *PostgresStore) CreateUserBootstrapping(ctx context.Context, u domain.User, adminIfNone bool) (domain.User, error) {
+	if !adminIfNone {
+		return u, p.CreateUser(ctx, u)
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, bootstrapLockKey); err != nil {
+		return domain.User{}, err
+	}
+	var admins int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = $1`, string(domain.RoleAdmin)).Scan(&admins); err != nil {
+		return domain.User{}, err
+	}
+	if admins == 0 {
+		u.Role = domain.RoleAdmin
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO users (id, email, username, password_hash, google_sub, role, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		u.ID, u.Email, u.Username, u.PasswordHash, u.GoogleSub, string(u.Role), u.CreatedAt); err != nil {
+		if isUniqueViolation(err) {
+			return domain.User{}, whichTaken(ctx, p, u.Email, u.Username)
+		}
+		return domain.User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.User{}, err
+	}
+	return u, nil
+}
+
 func (p *PostgresStore) GetUserByEmail(ctx context.Context, email string) (domain.User, error) {
 	return p.get(ctx, "email = $1", email)
 }

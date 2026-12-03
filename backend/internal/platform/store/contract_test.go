@@ -9,6 +9,9 @@ package store_test
 //
 //	TEST_DATABASE_URL=postgres://…/beytenzorg_test go test ./internal/platform/store/
 //
+// or, with Docker running, `./infra/test-postgres.sh` boots a throwaway
+// database and runs the same suite against it.
+//
 // The Postgres half creates its own rows with unique ids and never assumes the
 // table is empty, so it is safe to run against a database that already has data
 // as long as it is not the live one.
@@ -81,6 +84,29 @@ func contractUsers(t *testing.T, st store.Store) {
 	other.Email = "v-" + s + "@example.com"
 	if err := st.CreateUser(ctx, other); !errors.Is(err, domain.ErrUsernameTaken) {
 		t.Fatalf("duplicate username in another case: got %v, want ErrUsernameTaken", err)
+	}
+
+	// R1.3 — the bootstrap promotion is decided by whoever inserts first. The
+	// assertion is relative, so it holds on a scratch database that already has
+	// an admin: the result must match what CountAdmins said just before.
+	before, err := st.CountAdmins(ctx)
+	if err != nil {
+		t.Fatalf("count admins: %v", err)
+	}
+	boot := domain.User{
+		ID: id.New(), Email: "boot-" + s + "@example.com", Username: "boot_" + s,
+		PasswordHash: "x", Role: domain.RoleParticipant, CreatedAt: time.Now().UTC(),
+	}
+	got, err := st.CreateUserBootstrapping(ctx, boot, true)
+	if err != nil {
+		t.Fatalf("bootstrap insert: %v", err)
+	}
+	want := domain.RoleParticipant
+	if before == 0 {
+		want = domain.RoleAdmin
+	}
+	if got.Role != want {
+		t.Fatalf("bootstrap insert role = %q, want %q (admins before: %d)", got.Role, want, before)
 	}
 }
 

@@ -90,28 +90,11 @@ func NewMemoryStore() *MemoryStore {
 
 // --- users (R1) ---
 
-func (m *MemoryStore) CreateUser(_ context.Context, u domain.User) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if _, ok := m.byEm[u.Email]; ok {
-		return domain.ErrEmailTaken
-	}
-	// D85 — usernames are unique regardless of case: "wafi" and "Wafi" are the
-	// same player name.
-	key := strings.ToLower(u.Username)
-	if _, ok := m.byUn[key]; ok {
-		return domain.ErrUsernameTaken
-	}
-	id := u.ID
-	if id == "" {
-		id = newID()
-	}
-	u.ID = id
-	m.byID[id] = u
-	m.byEm[u.Email] = id
-	m.byUn[key] = id
-	return nil
+// CreateUser is the plain insert; the bootstrap variant below owns the one
+// implementation, so the two can never drift on uniqueness or ID assignment.
+func (m *MemoryStore) CreateUser(ctx context.Context, u domain.User) error {
+	_, err := m.CreateUserBootstrapping(ctx, u, false)
+	return err
 }
 
 func (m *MemoryStore) GetUserByEmail(_ context.Context, email string) (domain.User, error) {
@@ -207,6 +190,38 @@ func (m *MemoryStore) CountUserActivity(_ context.Context) (map[string]domain.Us
 		out[r.UserID] = a
 	}
 	return out, nil
+}
+
+// CreateUserBootstrapping is CreateUser plus the first-admin promotion, under
+// the same lock, so the count and the insert cannot be interleaved.
+func (m *MemoryStore) CreateUserBootstrapping(_ context.Context, u domain.User, adminIfNone bool) (domain.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.byEm[u.Email]; ok {
+		return domain.User{}, domain.ErrEmailTaken
+	}
+	key := strings.ToLower(u.Username)
+	if _, ok := m.byUn[key]; ok {
+		return domain.User{}, domain.ErrUsernameTaken
+	}
+	if adminIfNone {
+		admins := 0
+		for _, existing := range m.byID {
+			if existing.Role == domain.RoleAdmin {
+				admins++
+			}
+		}
+		if admins == 0 {
+			u.Role = domain.RoleAdmin
+		}
+	}
+	if u.ID == "" {
+		u.ID = newID()
+	}
+	m.byID[u.ID] = u
+	m.byEm[u.Email] = u.ID
+	m.byUn[key] = u.ID
+	return u, nil
 }
 
 func (m *MemoryStore) CountAdmins(_ context.Context) (int, error) {
