@@ -797,6 +797,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "family_update_empty")
 	case errors.Is(err, domain.ErrNotConfirmed):
 		writeErrorCode(w, http.StatusUnprocessableEntity, err.Error(), "not_confirmed")
+	case errors.Is(err, domain.ErrRegistrationChanged):
+		// R5.12 — the desk's write lost a race and the fresh row cannot take the
+		// action; the message says so instead of pretending the press worked.
+		writeErrorCode(w, http.StatusConflict, err.Error(), "registration_changed")
 	case errors.Is(err, domain.ErrInviteExpired):
 		writeErrorCode(w, http.StatusGone, err.Error(), "invite_expired")
 	case errors.Is(err, domain.ErrInviteUsed):

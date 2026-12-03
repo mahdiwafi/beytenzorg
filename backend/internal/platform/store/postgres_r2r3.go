@@ -247,15 +247,43 @@ FROM registrations WHERE user_id = $1 ORDER BY created_at`, userID)
 }
 
 func (p *PostgresStore) UpdateRegistration(ctx context.Context, r domain.Registration) error {
+	return p.writeRegistration(ctx, r, nil)
+}
+
+// UpdateRegistrationIfStatus is the desk's write (R5.12). The status guard is a
+// second condition on the same UPDATE, so the check and the write are one
+// statement: a desk that read `registered` cannot overwrite a row another desk
+// has already confirmed.
+func (p *PostgresStore) UpdateRegistrationIfStatus(ctx context.Context, r domain.Registration, allowed []domain.RegistrationStatus) error {
+	return p.writeRegistration(ctx, r, allowed)
+}
+
+func (p *PostgresStore) writeRegistration(ctx context.Context, r domain.Registration, allowed []domain.RegistrationStatus) error {
+	// An empty guard would write nothing, so it is the same as no guard.
+	var guard any
+	if len(allowed) > 0 {
+		statuses := make([]string, 0, len(allowed))
+		for _, a := range allowed {
+			statuses = append(statuses, string(a))
+		}
+		guard = statuses
+	}
 	tag, err := p.pool.Exec(ctx, `
 UPDATE registrations SET status = $2, proof_code = $3, admin_note = $4, checkin_mark = $5, at_desk_at = $6, confirmed_at = $7, challonge_participant_id = $8, created_by_user_id = NULLIF($9, ''), attendance_by_user_id = NULLIF($10, '')
-WHERE id = $1`,
-		r.ID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark), r.AtDeskAt, r.ConfirmedAt, r.ChallongeParticipantID, r.CreatedByUserID, r.AttendanceByUserID)
+WHERE id = $1 AND ($11::text[] IS NULL OR status = ANY($11))`,
+		r.ID, string(r.Status), r.ProofCode, r.AdminNote, string(r.CheckinMark), r.AtDeskAt, r.ConfirmedAt, r.ChallongeParticipantID, r.CreatedByUserID, r.AttendanceByUserID, guard)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return domain.ErrNotFound
+		var exists bool
+		if err := p.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM registrations WHERE id = $1)`, r.ID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return domain.ErrNotFound
+		}
+		return domain.ErrRegistrationChanged
 	}
 	return nil
 }

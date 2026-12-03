@@ -141,6 +141,10 @@ var (
 	// D107 — "I'm at the desk" is only open in the event's ±hour window and
 	// only before the desk verifies the player.
 	ErrAtDeskClosed = errors.New("the at-desk mark is not open for this registration")
+	// R5.12 — the row moved between the desk's read and its write (another desk
+	// pressed first). The service retries against the fresh row; this surfaces
+	// only when the fresh row is in a state the action cannot touch.
+	ErrRegistrationChanged = errors.New("the registration changed while it was being updated")
 
 	// R6 — Challonge bracket add.
 	ErrNotConfirmed     = errors.New("registration must be confirmed before adding it to the bracket")

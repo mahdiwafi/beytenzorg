@@ -61,6 +61,10 @@ type Store interface {
 	ListRegistrationsByUser(ctx context.Context, userID string) ([]domain.Registration, error)
 	ListRegistrationsByEvent(ctx context.Context, eventID string) ([]domain.Registration, error) // admin queue (R5)
 	UpdateRegistration(ctx context.Context, r domain.Registration) error
+	// UpdateRegistrationIfStatus writes the row only while its stored status is
+	// still one of allowed (R5.12). Two desks can read the same `registered` row;
+	// the second write must not silently undo the first.
+	UpdateRegistrationIfStatus(ctx context.Context, r domain.Registration, allowed []domain.RegistrationStatus) error
 
 	// Catalog (R7 seed; R4 part validation)
 	CreatePart(ctx context.Context, p domain.BeyPart) error // ErrPartNameTaken when type+name exists

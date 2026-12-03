@@ -31,6 +31,7 @@ import {
 } from "@/lib/api";
 import { EventMatchesPanel } from "@/components/events";
 import { localeTag, useT } from "@/lib/i18n";
+import { clubDateToISO, clubInputToISO, isoToClubInput } from "@/lib/club-time";
 import { failureMessage } from "@/lib/failure";
 import { dot, fmtDateTime, fmtPrice, stagger, statusColor, statusLabel } from "@/lib/ui";
 
@@ -551,8 +552,8 @@ function SeasonForm(props: { token: string; seasons: Season[]; onChanged: () => 
     try {
       await createSeason(props.token, {
         name,
-        starts_at: new Date(start + "T00:00:00").toISOString(),
-        ends_at: new Date(end + "T00:00:00").toISOString(),
+        starts_at: clubDateToISO(start),
+        ends_at: clubDateToISO(end),
       });
       setName(""); setStart(""); setEnd("");
       props.onChanged();
@@ -667,7 +668,7 @@ function EventForm(props: { token: string; seasons: Season[]; onCreated: () => v
       await createEvent(props.token, {
         season_id: seasonId,
         name,
-        date: new Date(date).toISOString(),
+        date: clubInputToISO(date),
         location,
         price_idr: Number(price) || 0,
         deck_size: deckSize,
@@ -736,7 +737,7 @@ function EventEditForm(props: {
 }) {
   const { t } = useT();
   const [name, setName] = useState(props.ev.name);
-  const [date, setDate] = useState(toLocalDateTime(props.ev.date));
+  const [date, setDate] = useState(isoToClubInput(props.ev.date));
   const [price, setPrice] = useState(String(props.ev.price_idr));
   const [link, setLink] = useState(props.ev.challonge_url || "");
   const [seasonId, setSeasonId] = useState(props.ev.season_id);
@@ -754,7 +755,7 @@ function EventEditForm(props: {
       await updateEvent(props.token, props.ev.id, {
         season_id: seasonId,
         name: name.trim(),
-        date: new Date(date).toISOString(),
+        date: clubInputToISO(date),
         price_idr: Math.round(amount),
         // "" clears the link; the service keeps it when the field is omitted.
         challonge_url: link.trim(),
@@ -800,11 +801,6 @@ function EventEditForm(props: {
   );
 }
 
-// toLocalDateTime turns the API's ISO instant into the value a
-// datetime-local input expects, in the admin's own timezone.
-function toLocalDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+// The datetime-local value is club time (R2.11/D114), so both directions go
+// through lib/club-time — the admin's device timezone never enters the event's
+// instant, which is what the server's late-mark window is measured against.

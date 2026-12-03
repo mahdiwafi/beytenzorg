@@ -16,6 +16,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { HistoryMatch, PlayerProfile as Card, playerMatches, playerProfile, uploadAvatar } from "@/lib/api";
+import { CLUB_ZONE } from "@/lib/club-time";
 import { localeTag, useT } from "@/lib/i18n";
 import { failureMessage } from "@/lib/failure";
 import { useSession } from "@/lib/session";
@@ -503,6 +504,7 @@ export function date(iso: string, locale?: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: CLUB_ZONE,
   });
 }
 
@@ -518,6 +520,7 @@ export function dateTime(iso: string, locale?: string): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: CLUB_ZONE,
   });
 }
 

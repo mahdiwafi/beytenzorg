@@ -5,6 +5,8 @@
 // used to live in two files with two different spellings of the same four
 // states, and the date and price formatters in a third.
 
+import { CLUB_ZONE } from "@/lib/club-time";
+
 import type { CSSProperties } from "react";
 
 // Every status the app shows, an event's and a registration's alike — the two
@@ -43,10 +45,16 @@ export function statusColor(status: string): string {
   return STATUS_COLOR[status] ?? "#6b7060";
 }
 
-// "21 Oct 2026, 09:00" — medium date, local time. The caller passes the app's
-// locale tag (D80) so the date follows the language toggle, not the device.
+// "21 Oct 2026, 09.00 WIB" — medium date, in the club's own time. The caller
+// passes the app's locale tag (D80) so the date follows the language toggle,
+// and the zone (R2.11/D114) so it does not follow the device: an event at 18:00
+// in Bogor is 18:00 WIB for everybody, labelled.
 export function fmtDateTime(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  return `${new Date(iso).toLocaleString(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: CLUB_ZONE,
+  })} WIB`;
 }
 
 // Rupiah, because every price the league charges is in rupiah (R2.2).

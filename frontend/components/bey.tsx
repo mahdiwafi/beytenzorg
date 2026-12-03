@@ -39,7 +39,7 @@ import {
 import { failureMessage } from "@/lib/failure";
 import { localeTag, useT, type Translate } from "@/lib/i18n";
 import { useBrowserValue } from "@/lib/scan";
-import { dot, statusColor, statusLabel } from "@/lib/ui";
+import { dot, fmtDateTime, statusColor, statusLabel } from "@/lib/ui";
 
 function editable(s: string) {
   return s === "registered" || s === "submitted";
@@ -388,7 +388,7 @@ export function ParticipantBeyCard({
       <div className="between">
         <div>
           <h3 className="card-title">{reg.event.name}</h3>
-          <p className="muted">{new Date(reg.event.date).toLocaleString(localeTag(locale), { dateStyle: "medium", timeStyle: "short" })}</p>
+          <p className="muted">{fmtDateTime(reg.event.date, localeTag(locale))}</p>
           {/* D82 — the bracket linked to this event travels with the player's
               card, so they can open it from My registrations without going
               back to the event list. */}

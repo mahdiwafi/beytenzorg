@@ -39,6 +39,7 @@ const FAILURES: Record<string, string> = {
   late_mark_closed: "Arriving late can no longer be marked for this registration.",
   at_desk_closed: "The at-desk mark is not open for this registration.",
   not_confirmed: "That registration is not confirmed yet.",
+  registration_changed: "Someone at the desk already handled this player. Refresh the queue.",
 
   // The deck.
   part_unavailable: "One of those parts is not in the catalog any more. Pick another.",

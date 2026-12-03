@@ -308,6 +308,16 @@ func (m *MemoryStore) RemoveFamilyMember(_ context.Context, familyID, userID str
 	return nil
 }
 
+// regStatusAllowed is the registration twin of statusAllowed (R5.12).
+func regStatusAllowed(status domain.RegistrationStatus, allowed []domain.RegistrationStatus) bool {
+	for _, a := range allowed {
+		if a == status {
+			return true
+		}
+	}
+	return false
+}
+
 func statusAllowed(status domain.FamilyStatus, allowed []domain.FamilyStatus) bool {
 	for _, s := range allowed {
 		if s == status {

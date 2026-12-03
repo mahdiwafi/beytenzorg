@@ -226,8 +226,7 @@ func (m *MemoryStore) CountAdmins(_ context.Context) (int, error) {
 func (m *MemoryStore) CreateSeason(_ context.Context, s domain.Season) (domain.Season, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if id, ok := m.seasonsByName[s.Name]; ok {
-		_ = id
+	if _, ok := m.seasonsByName[s.Name]; ok {
 		return domain.Season{}, domain.ErrSeasonNameTaken
 	}
 	if s.ID == "" {
@@ -474,12 +473,26 @@ func (m *MemoryStore) GetRegistrationByProofCode(_ context.Context, code string)
 	return m.regsByID[id], nil
 }
 
-func (m *MemoryStore) UpdateRegistration(_ context.Context, r domain.Registration) error {
+func (m *MemoryStore) UpdateRegistration(ctx context.Context, r domain.Registration) error {
+	return m.writeRegistration(r, nil)
+}
+
+// UpdateRegistrationIfStatus is the desk's write (R5.12): the status check and
+// the write happen under one lock, so a second desk that read the same row
+// cannot overwrite the first.
+func (m *MemoryStore) UpdateRegistrationIfStatus(_ context.Context, r domain.Registration, allowed []domain.RegistrationStatus) error {
+	return m.writeRegistration(r, allowed)
+}
+
+func (m *MemoryStore) writeRegistration(r domain.Registration, allowed []domain.RegistrationStatus) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	old, ok := m.regsByID[r.ID]
 	if !ok {
 		return domain.ErrNotFound
+	}
+	if allowed != nil && !regStatusAllowed(old.Status, allowed) {
+		return domain.ErrRegistrationChanged
 	}
 	if r.ProofCode != old.ProofCode {
 		if _, dup := m.proofCodeOwner[r.ProofCode]; dup {

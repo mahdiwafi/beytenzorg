@@ -39,6 +39,7 @@ func TestR1_11_EveryRefusalCarriesACode(t *testing.T) {
 		{domain.ErrLateMarkClosed, http.StatusConflict, "late_mark_closed"},
 		{domain.ErrAtDeskClosed, http.StatusConflict, "at_desk_closed"},
 		{domain.ErrNotConfirmed, http.StatusUnprocessableEntity, "not_confirmed"},
+		{domain.ErrRegistrationChanged, http.StatusConflict, "registration_changed"},
 
 		// The deck.
 		{domain.ErrPartUnavailable, http.StatusUnprocessableEntity, "part_unavailable"},

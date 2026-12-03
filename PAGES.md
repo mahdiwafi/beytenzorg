@@ -202,6 +202,10 @@ queue.
 - The consequence for design: no alert may show raw API prose, and a new refusal
   needs a sentence in `lib/failure.ts` (English) plus its translation — not a
   string pasted from a curl response.
+- **Every time on these screens is club time and says so** (R2.11/D114): event
+  cards, the join page, registrations, history and invite expiry render in WIB
+  with a **WIB** label, and the admin's event/season forms read what was typed
+  as WIB — the design's "18:00 WIB" is the contract, not decoration.
 - `/forgot`: request a reset. The copy must be **identical whether or not the email
   exists** (R1.7) — the designer cannot show "we sent it!" and "no such account"
   differently.

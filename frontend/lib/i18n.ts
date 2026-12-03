@@ -247,6 +247,8 @@ const ID: Record<string, string> = {
   "The at-desk mark is not open for this registration.":
     "Tanda sudah di meja belum dibuka untuk pendaftaran ini.",
   "That registration is not confirmed yet.": "Pendaftaran itu belum dikonfirmasi.",
+  "Someone at the desk already handled this player. Refresh the queue.":
+    "Pemain ini sudah ditangani di meja. Muat ulang antreannya.",
   "One of those parts is not in the catalog any more. Pick another.":
     "Salah satu part itu sudah tidak ada di katalog. Pilih yang lain.",
   "That photo must be a png, jpeg, gif or webp image up to 5 MB.":

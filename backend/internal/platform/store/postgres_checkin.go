@@ -186,7 +186,7 @@ func str(s *string) string {
 // --- deck photo (R4/R5) ---
 
 func (p *PostgresStore) SetRegistrationPhoto(ctx context.Context, registrationID string, photo []byte, contentType string) error {
-	tag, err := p.pool.Exec(ctx, `
+	_, err := p.pool.Exec(ctx, `
 INSERT INTO registration_photos (registration_id, photo, content_type)
 VALUES ($1, $2, $3)
 ON CONFLICT (registration_id) DO UPDATE SET photo = EXCLUDED.photo, content_type = EXCLUDED.content_type`,
@@ -197,7 +197,6 @@ ON CONFLICT (registration_id) DO UPDATE SET photo = EXCLUDED.photo, content_type
 		}
 		return err
 	}
-	_ = tag
 	return nil
 }
 

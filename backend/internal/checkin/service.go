@@ -180,9 +180,9 @@ func (s *Service) SubmitBey(ctx context.Context, userID, regID string, in BeyInp
 	}
 	if reg.Status == domain.RegStatusRegistered {
 		reg.Status = domain.RegStatusSubmitted
-		if err := s.st.UpdateRegistration(ctx, reg); err != nil {
-			return domain.Bey{}, err
-		}
+		// R5.12 — only while the row is still `registered`. A desk that verifies
+		// in the same moment wins; the bey is already stored either way.
+		_ = s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{domain.RegStatusRegistered})
 	}
 	return created, nil
 }
@@ -234,7 +234,12 @@ func (s *Service) DeleteOwnBey(ctx context.Context, userID, regID, beyID string)
 	}
 	if len(left) == 0 && !hasPhoto {
 		reg.Status = domain.RegStatusRegistered
-		return s.st.UpdateRegistration(ctx, reg)
+		// R5.12 — a confirmed row is not dragged back to `registered` by a deck
+		// edit that raced the desk.
+		if err := s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{domain.RegStatusSubmitted}); err != nil &&
+			!errors.Is(err, domain.ErrRegistrationChanged) {
+			return err
+		}
 	}
 	return nil
 }
@@ -344,7 +349,24 @@ func (s *Service) Confirm(ctx context.Context, regID string, mark domain.Checkin
 	reg.Status = domain.RegStatusConfirmed
 	reg.CheckinMark = reg.CheckinMark.Upgrade(mark)
 	reg.ConfirmedAt = &now
-	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
+	// R5.12 — only while the row is still pre-desk. Two desks scanning the same
+	// player used to both "win": the second write re-wrote the row it had read.
+	// Losing the race is not an error here — it means somebody verified them, so
+	// this press becomes the mark upgrade a re-scan is.
+	err = s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{
+		domain.RegStatusRegistered, domain.RegStatusSubmitted,
+	})
+	if errors.Is(err, domain.ErrRegistrationChanged) {
+		fresh, readErr := s.st.GetRegistrationByID(ctx, regID)
+		if readErr != nil {
+			return domain.Registration{}, readErr
+		}
+		if fresh.Status == domain.RegStatusConfirmed || fresh.Status == domain.RegStatusAddedToBracket {
+			return s.upgradeMark(ctx, fresh, mark)
+		}
+		return domain.Registration{}, err
+	}
+	if err != nil {
 		return domain.Registration{}, err
 	}
 	s.forward(ctx, reg, beys)
@@ -357,15 +379,29 @@ func (s *Service) Confirm(ctx context.Context, regID string, mark domain.Checkin
 // happens if the admin re-presses the mark they already have. The record is not
 // forwarded again: verification already happened (R5.7).
 func (s *Service) upgradeMark(ctx context.Context, reg domain.Registration, mark domain.CheckinMark) (domain.Registration, error) {
-	next := reg.CheckinMark.Upgrade(mark)
-	if next == reg.CheckinMark {
-		return reg, nil
+	for attempt := 0; attempt < 2; attempt++ {
+		next := reg.CheckinMark.Upgrade(mark)
+		if next == reg.CheckinMark {
+			return reg, nil
+		}
+		reg.CheckinMark = next
+		err := s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{
+			domain.RegStatusConfirmed, domain.RegStatusAddedToBracket,
+		})
+		if err == nil {
+			return reg, nil
+		}
+		if !errors.Is(err, domain.ErrRegistrationChanged) {
+			return domain.Registration{}, err
+		}
+		// Another press moved the row: apply the upgrade to what is there now.
+		fresh, readErr := s.st.GetRegistrationByID(ctx, reg.ID)
+		if readErr != nil {
+			return domain.Registration{}, readErr
+		}
+		reg = fresh
 	}
-	reg.CheckinMark = next
-	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
-		return domain.Registration{}, err
-	}
-	return reg, nil
+	return domain.Registration{}, domain.ErrRegistrationChanged
 }
 
 // Retake attaches an admin note asking the participant to resubmit a photo of
@@ -383,7 +419,20 @@ func (s *Service) Retake(ctx context.Context, regID, note string) (domain.Regist
 		note = "Retake requested — please upload a clearer photo of your whole deck."
 	}
 	reg.AdminNote = note
-	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
+	// R5.12 — only while the row is still `submitted`; a desk press that landed
+	// first is not overwritten by a note.
+	err = s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{domain.RegStatusSubmitted})
+	if errors.Is(err, domain.ErrRegistrationChanged) {
+		fresh, readErr := s.st.GetRegistrationByID(ctx, regID)
+		if readErr != nil {
+			return domain.Registration{}, readErr
+		}
+		if fresh.Status != domain.RegStatusSubmitted {
+			return domain.Registration{}, domain.ErrBeyNotEditable
+		}
+		return domain.Registration{}, err
+	}
+	if err != nil {
 		return domain.Registration{}, err
 	}
 	return reg, nil
@@ -459,7 +508,11 @@ func (s *Service) AdminBey(ctx context.Context, regID, beyID string, in BeyInput
 func (s *Service) becomeSubmitted(ctx context.Context, reg domain.Registration) error {
 	if reg.Status == domain.RegStatusRegistered {
 		reg.Status = domain.RegStatusSubmitted
-		return s.st.UpdateRegistration(ctx, reg)
+		// R5.12 — best effort: a desk press that landed first keeps its status.
+		if err := s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{domain.RegStatusRegistered}); err != nil &&
+			!errors.Is(err, domain.ErrRegistrationChanged) {
+			return err
+		}
 	}
 	return nil
 }
