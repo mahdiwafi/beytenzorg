@@ -385,9 +385,10 @@ func (s *Service) upgradeMark(ctx context.Context, reg domain.Registration, mark
 			return reg, nil
 		}
 		reg.CheckinMark = next
-		err := s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{
-			domain.RegStatusConfirmed, domain.RegStatusAddedToBracket,
-		})
+		// The guard is the exact status that was read: this write only moves the
+		// mark, so a row that became `added_to_bracket` meanwhile must not be
+		// dragged back to `confirmed` by the stale copy.
+		err := s.st.UpdateRegistrationIfStatus(ctx, reg, []domain.RegistrationStatus{reg.Status})
 		if err == nil {
 			return reg, nil
 		}

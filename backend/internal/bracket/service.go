@@ -178,11 +178,22 @@ func (s *Service) AddToBracket(ctx context.Context, regID string) (domain.Regist
 	if err != nil {
 		return domain.Registration{}, wrapChallonge(fmt.Sprintf("adding %s to bracket", name), err)
 	}
-	reg.ChallongeParticipantID = fmt.Sprintf("%d", pid)
-	reg.Status = domain.RegStatusAddedToBracket
-	if err := s.st.UpdateRegistration(ctx, reg); err != nil {
+	// The Challonge round trip is the widest window in the app. Re-read the row
+	// before writing it, so a desk press that upgraded the mark meanwhile is not
+	// reverted by this stale copy (R5.12) — and guard the status for the same
+	// reason.
+	fresh, err := s.st.GetRegistrationByID(ctx, reg.ID)
+	if err != nil {
 		return domain.Registration{}, err
 	}
+	fresh.ChallongeParticipantID = fmt.Sprintf("%d", pid)
+	fresh.Status = domain.RegStatusAddedToBracket
+	if err := s.st.UpdateRegistrationIfStatus(ctx, fresh, []domain.RegistrationStatus{
+		domain.RegStatusConfirmed, domain.RegStatusAddedToBracket,
+	}); err != nil {
+		return domain.Registration{}, err
+	}
+	reg = fresh
 	if existing {
 		s.logf("challonge: linked %s to existing participant %d in tournament %s",
 			user.Username, pid, ev.ChallongeTournamentID)
@@ -369,9 +380,17 @@ func (s *Service) SyncConfirmedToBracket(ctx context.Context, eventID string) (S
 			})
 			continue
 		}
-		reg.ChallongeParticipantID = fmt.Sprintf("%d", pid)
-		reg.Status = domain.RegStatusAddedToBracket
-		if err := s.st.UpdateRegistration(ctx, reg); err != nil {
+		// Same re-read as the single add: the bracket call is slow, and the desk
+		// may have pressed a mark while it was open.
+		fresh, err := s.st.GetRegistrationByID(ctx, reg.ID)
+		if err != nil {
+			return stats, err
+		}
+		fresh.ChallongeParticipantID = fmt.Sprintf("%d", pid)
+		fresh.Status = domain.RegStatusAddedToBracket
+		if err := s.st.UpdateRegistrationIfStatus(ctx, fresh, []domain.RegistrationStatus{
+			domain.RegStatusConfirmed, domain.RegStatusAddedToBracket,
+		}); err != nil {
 			return stats, err
 		}
 		stats.Added++

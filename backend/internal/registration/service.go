@@ -146,9 +146,14 @@ func (s *Service) activate(ctx context.Context, r domain.Registration, actorID s
 		} else {
 			r.CreatedByUserID = ""
 		}
-		if err := s.st.UpdateRegistration(ctx, r); err == nil {
+		err := s.st.UpdateRegistrationIfStatus(ctx, r, []domain.RegistrationStatus{domain.RegStatusCancelled})
+		if err == nil {
 			return r, nil
-		} else if !errors.Is(err, domain.ErrProofCodeTaken) {
+		}
+		if errors.Is(err, domain.ErrRegistrationChanged) {
+			return domain.Registration{}, domain.ErrAlreadyRegistered
+		}
+		if !errors.Is(err, domain.ErrProofCodeTaken) {
 			return domain.Registration{}, err
 		}
 	}
@@ -343,10 +348,31 @@ func (s *Service) MarkAtDeskAs(ctx context.Context, actorID, regID string) (View
 	}
 	now := s.now().UTC()
 	r.AtDeskAt = &now
-	if err := s.st.UpdateRegistration(ctx, r); err != nil {
-		return View{}, err
+	// R5.12 — the row may have been verified while the player was pressing; a
+	// stale write would undo the verification and its bracket id.
+	for attempt := 0; ; attempt++ {
+		// The guard is the exact status that was read: this press only records
+		// the arrival, so a confirmation that landed meanwhile must survive.
+		err := s.st.UpdateRegistrationIfStatus(ctx, r, []domain.RegistrationStatus{r.Status})
+		if err == nil {
+			return s.view(ctx, r, "")
+		}
+		if !errors.Is(err, domain.ErrRegistrationChanged) || attempt > 0 {
+			return View{}, err
+		}
+		fresh, readErr := s.st.GetRegistrationByID(ctx, regID)
+		if readErr != nil {
+			return View{}, readErr
+		}
+		if !s.canMarkAtDesk(fresh, ev) {
+			return View{}, domain.ErrAtDeskClosed
+		}
+		r = fresh
+		if r.UserID != actorID {
+			r.AttendanceByUserID = actorID
+		}
+		r.AtDeskAt = &now
 	}
-	return s.view(ctx, r, "")
 }
 
 // MarkArrivingLate lets the owner flag themselves as not-yet-arrived (D99).
@@ -381,11 +407,29 @@ func (s *Service) MarkArrivingLateAs(ctx context.Context, actorID, regID string)
 	if !s.canMarkLate(r, ev) {
 		return View{}, domain.ErrLateMarkClosed
 	}
-	r.CheckinMark = domain.MarkArrivingLate
-	if err := s.st.UpdateRegistration(ctx, r); err != nil {
-		return View{}, err
+	// R5.12 — a mark written from a stale row could undo a desk press that
+	// landed while this request was in flight.
+	for attempt := 0; ; attempt++ {
+		r.CheckinMark = domain.MarkArrivingLate
+		err := s.st.UpdateRegistrationIfStatus(ctx, r, []domain.RegistrationStatus{r.Status})
+		if err == nil {
+			return s.view(ctx, r, "")
+		}
+		if !errors.Is(err, domain.ErrRegistrationChanged) || attempt > 0 {
+			return View{}, err
+		}
+		fresh, readErr := s.st.GetRegistrationByID(ctx, regID)
+		if readErr != nil {
+			return View{}, readErr
+		}
+		if !s.canMarkLate(fresh, ev) {
+			return View{}, domain.ErrLateMarkClosed
+		}
+		r = fresh
+		if r.UserID != actorID {
+			r.AttendanceByUserID = actorID
+		}
 	}
-	return s.view(ctx, r, "")
 }
 
 // canManage is the single family-authorization gate for registration and
@@ -419,10 +463,28 @@ func (s *Service) Cancel(ctx context.Context, actorID, regID string) (View, erro
 		return View{}, domain.ErrNotCancellable
 	}
 	r.Status = domain.RegStatusCancelled
-	if err := s.st.UpdateRegistration(ctx, r); err != nil {
-		return View{}, err
+	// R5.12 — a desk that confirmed in the same moment keeps the player in: the
+	// cancel write is conditional on the row still being pre-desk.
+	for attempt := 0; ; attempt++ {
+		err := s.st.UpdateRegistrationIfStatus(ctx, r, []domain.RegistrationStatus{
+			domain.RegStatusRegistered, domain.RegStatusSubmitted,
+		})
+		if err == nil {
+			return s.view(ctx, r, "")
+		}
+		if !errors.Is(err, domain.ErrRegistrationChanged) || attempt > 0 {
+			return View{}, err
+		}
+		fresh, readErr := s.st.GetRegistrationByID(ctx, regID)
+		if readErr != nil {
+			return View{}, readErr
+		}
+		if fresh.Status != domain.RegStatusRegistered && fresh.Status != domain.RegStatusSubmitted {
+			return View{}, domain.ErrNotCancellable
+		}
+		r = fresh
+		r.Status = domain.RegStatusCancelled
 	}
-	return s.view(ctx, r, "")
 }
 
 // showProof reports whether the participant may see their desk QR. The deck can

@@ -50,7 +50,9 @@ export function statusColor(status: string): string {
 // and the zone (R2.11/D114) so it does not follow the device: an event at 18:00
 // in Bogor is 18:00 WIB for everybody, labelled.
 export function fmtDateTime(iso: string, locale?: string): string {
-  return `${new Date(iso).toLocaleString(locale, {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.toLocaleString(locale, {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: CLUB_ZONE,

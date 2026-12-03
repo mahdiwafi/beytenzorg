@@ -42,7 +42,9 @@ export function isoToClubInput(iso: string): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    // h23, explicitly: some engines render midnight as "24:00" in the default
+    // 24-hour cycle, and "2026-11-14T24:00" is not a datetime-local value.
+    hourCycle: "h23",
   }).formatToParts(d);
   const at = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${at("year")}-${at("month")}-${at("day")}T${at("hour")}:${at("minute")}`;
